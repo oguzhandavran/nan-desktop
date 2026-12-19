@@ -18,6 +18,7 @@
 # ratio = 0.55                  # master share (mod+h / mod+l)
 # gap = 1                       # cells between windows, 0..4
 # border = "single"             # single | double
+# workspace_names = ["web", "code", "chat"]   # shown as 1:web 2:code 3:chat
 
 [keyboard]
 # layout = "tr,us"              # several layouts: mod+shift+space or a click on the bar switches

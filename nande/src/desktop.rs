@@ -91,16 +91,21 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
         let occupied = !state.workspaces[i].windows.is_empty();
         let elsewhere = state.screens.iter().enumerate().any(|(j, s)| j != si && s.workspace == i);
         let urgent = state.ws_urgent(i);
+        // "3" or "3:web" when the workspace has a name
+        let n = match state.config.general.workspace_names.get(i).filter(|s| !s.is_empty()) {
+            Some(name) => format!("{}:{}", i + 1, name),
+            None => (i + 1).to_string(),
+        };
         let (label, color) = if urgent && i != screen.workspace {
-            (format!("!{}!", i + 1), ORANGE)
+            (format!("!{n}!"), ORANGE)
         } else if i == screen.workspace {
-            (format!("[{}]", i + 1), if active { ACCENT } else { TEXT })
+            (format!("[{n}]"), if active { ACCENT } else { TEXT })
         } else if elsewhere {
-            (format!("<{}>", i + 1), SUBTLE)
+            (format!("<{n}>"), SUBTLE)
         } else if occupied {
-            (format!(" {} ", i + 1), TEXT)
+            (format!(" {n} "), TEXT)
         } else {
-            (format!(" {} ", i + 1), FAINT)
+            (format!(" {n} "), FAINT)
         };
         x = g.text(x, 0, &label, color, None, cols);
         hits.push((si, x0, x, BarHit::Workspace(i)));

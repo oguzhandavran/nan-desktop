@@ -28,6 +28,8 @@ pub enum Action {
     CycleLayout,
     Scratchpad,
     FocusUrgent,
+    /// Back to the previously viewed workspace.
+    WorkspaceBack,
     /// Keep the screen awake (no blanking, locking or suspend while idle).
     Caffeine,
     /// More or fewer windows in the master area.
@@ -146,6 +148,7 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         // the key left of 1: ` on US, " on Turkish Q
         (false, Keysym::grave) | (false, Keysym::quotedbl) => Action::Scratchpad,
         (false, Keysym::u) => Action::FocusUrgent,
+        (false, Keysym::BackSpace) => Action::WorkspaceBack,
         (true, Keysym::c) | (true, Keysym::C) => Action::Caffeine,
         (false, Keysym::comma) => Action::Masters(-1),
         (false, Keysym::period) => Action::Masters(1),
@@ -585,7 +588,18 @@ impl Nan {
                 self.focus_urgent();
                 return;
             }
+            // the current number again goes back, as in i3
+            Action::Workspace(i) if i == self.current_ws() => {
+                if let Some(p) = self.prev_ws {
+                    self.view(p);
+                }
+            }
             Action::Workspace(i) => self.view(i),
+            Action::WorkspaceBack => {
+                if let Some(p) = self.prev_ws {
+                    self.view(p);
+                }
+            }
             Action::NextScreen => {
                 if !self.screens.is_empty() {
                     self.active = (self.active + 1) % self.screens.len();

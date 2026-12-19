@@ -170,6 +170,9 @@ pub struct Nan {
     pub scratch: Option<Window>,
     /// Keep awake: idle never blanks, locks or suspends.
     pub caffeine: bool,
+    /// The workspace viewed before the current one (mod+backspace, or the
+    /// current number again).
+    pub prev_ws: Option<usize>,
     /// Inhibits taken over D-Bus (org.freedesktop.ScreenSaver).
     pub dbus_inhibits: crate::screensaver::Slot,
     /// Now playing (MPRIS), filled by a worker thread.
@@ -323,6 +326,7 @@ impl Nan {
             urgent: Vec::new(),
             scratch: None,
             caffeine: crate::idle::caffeine_marker().exists(),
+            prev_ws: None,
             dbus_inhibits: Default::default(),
             mpris: Default::default(),
             viz: Default::default(),
@@ -470,6 +474,9 @@ impl Nan {
         let Some(cur) = self.screens.get(self.active).map(|s| s.workspace) else {
             return;
         };
+        if cur != i {
+            self.prev_ws = Some(cur);
+        }
         if let Some(other) = self.screens.iter().position(|s| s.workspace == i) {
             self.screens[other].workspace = cur;
         }

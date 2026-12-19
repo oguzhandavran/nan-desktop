@@ -64,6 +64,8 @@ pub struct General {
     pub master: Option<usize>,
     /// Master share of the screen, 0.2..0.8.
     pub ratio: Option<f32>,
+    /// Names shown next to workspace numbers in the bar, in order.
+    pub workspace_names: Vec<String>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -427,6 +429,7 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "scratchpad" => Action::Scratchpad,
         "caffeine" => Action::Caffeine,
         "focus_urgent" => Action::FocusUrgent,
+        "workspace_back" => Action::WorkspaceBack,
         "master_more" => Action::Masters(1),
         "master_less" => Action::Masters(-1),
         "grow" => Action::Grow(0.25),
