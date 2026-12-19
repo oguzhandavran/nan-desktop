@@ -56,6 +56,7 @@ what is done and what is next is in [ROADMAP.md](ROADMAP.md).
 | `mod+1..9`, `mod+shift+1..9`, `mod+o` | workspace, move window, next screen |
 | `mod+f`, mod+drag | float / move (left) and resize (right) |
 | `mod+shift+f`, `mod+t` | fullscreen, monocle |
+| `` mod+` ``, `mod+u`, `mod+shift+c` | scratchpad terminal, jump to urgent window, keep awake |
 | `mod+tab`, `mod+,` / `mod+.` | next layout (tile, bstack, grid, columns), fewer/more masters |
 | `mod+arrows`, `mod+shift+arrows`, `mod+shift+h/l` | focus / swap in a direction, window size |
 | `mod+m`, `mod+shift+m` | minimize, restore |

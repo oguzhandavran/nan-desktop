@@ -26,10 +26,10 @@ Gerçek, her gün kullanılabilir bir masaüstü ortamında olması gerekenler.
 ### Pencere kuralları
 - [x] **P1** Uygulamaya göre kural: "firefox → çalışma alanı 2", "pavucontrol → yüzer",
   "mpv → tam ekran". `app_id` ve başlığa göre eşleşmeli
-- [ ] **P2** Açılışta konum ve boyut hatırlama (yüzen pencereler için)
-- [ ] **P2** Acil (urgent) pencere: bildirim gönderen ya da odak isteyen pencerenin
+- [x] **P2** Açılışta konum ve boyut hatırlama (yüzen pencereler için; uygulamaya göre, `~/.local/state/nande/floats.json`)
+- [x] **P2** Acil (urgent) pencere (turuncu çerçeve, barda `!3!`, `mod+u` ile git): bildirim gönderen ya da odak isteyen pencerenin
   çalışma alanı barda vurgulanmalı
-- [ ] **P3** Scratchpad: kısayolla açılıp kapanan gizli terminal veya not penceresi
+- [x] **P3** Scratchpad (`` mod+` ``): kısayolla açılıp kapanan gizli terminal veya not penceresi
 
 ### Çalışma alanları ve ekranlar
 - [x] 9 çalışma alanı, pencereyi başka alana taşıma

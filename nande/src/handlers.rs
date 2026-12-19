@@ -131,6 +131,8 @@ impl CompositorHandler for Nan {
             if let Some(tl) = window.toplevel() {
                 if !tl.is_initial_configure_sent() {
                     self.apply_rules(&window);
+                    // rules may move, float or hide it: lay out again before the first configure
+                    self.relayout();
                     let tl = window.toplevel().unwrap();
                     tl.send_configure();
                 }
