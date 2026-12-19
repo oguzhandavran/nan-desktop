@@ -24,7 +24,6 @@ struct PamConv {
 extern "C" {
     fn pam_start(service: *const c_char, user: *const c_char, conv: *const PamConv, pamh: *mut *mut c_void) -> c_int;
     fn pam_authenticate(pamh: *mut c_void, flags: c_int) -> c_int;
-    fn pam_acct_mgmt(pamh: *mut c_void, flags: c_int) -> c_int;
     fn pam_setcred(pamh: *mut c_void, flags: c_int) -> c_int;
     fn pam_end(pamh: *mut c_void, status: c_int) -> c_int;
     fn pam_strerror(pamh: *mut c_void, errnum: c_int) -> *const c_char;
@@ -66,6 +65,9 @@ extern "C" fn conversation(
 }
 
 /// Blocking: PAM may sleep for seconds after a wrong password.
+/// Only `auth` runs, like other screen lockers: the account was checked at
+/// login, and a service file without an `account` line falls through to
+/// pam_deny (that locked the user out once).
 pub fn authenticate(service: &str, user: &str, password: &str) -> Result<(), String> {
     let service = CString::new(service).map_err(|e| e.to_string())?;
     let user = CString::new(user).map_err(|e| e.to_string())?;
@@ -76,9 +78,6 @@ pub fn authenticate(service: &str, user: &str, password: &str) -> Result<(), Str
         let mut rc = pam_start(service.as_ptr(), user.as_ptr(), &conv, &mut h);
         if rc == PAM_SUCCESS {
             rc = pam_authenticate(h, 0);
-        }
-        if rc == PAM_SUCCESS {
-            rc = pam_acct_mgmt(h, 0);
         }
         if rc == PAM_SUCCESS {
             // refresh e.g. kerberos tickets; failure here is not fatal

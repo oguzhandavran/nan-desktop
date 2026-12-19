@@ -154,6 +154,14 @@ impl Nan {
                 })
                 .unwrap_or_default()
         });
+        if app_id == crate::windows::SCRATCH_ID {
+            for ws in &mut self.workspaces {
+                ws.remove(w);
+            }
+            self.scratch = Some(w.clone());
+            self.place_scratch(w);
+            return;
+        }
         let rules: Vec<config::Rule> =
             self.config.rules.iter().filter(|r| r.matches(&app_id, &title)).cloned().collect();
         if rules.is_empty() {

@@ -163,6 +163,15 @@ pub struct Nan {
     pub tray_menu_rect: std::cell::Cell<Option<(usize, crate::grid::CellRect)>>,
     /// Bar column of the last tray click: the menu hangs from it.
     pub tray_anchor: i32,
+    pub float_memory: crate::windows::FloatMemory,
+    /// Windows that asked for attention, oldest first.
+    pub urgent: Vec<Window>,
+    /// The scratchpad terminal (shown or hidden).
+    pub scratch: Option<Window>,
+    /// Keep awake: idle never blanks, locks or suspends.
+    pub caffeine: bool,
+    /// Inhibits taken over D-Bus (org.freedesktop.ScreenSaver).
+    pub dbus_inhibits: crate::screensaver::Slot,
     /// Now playing (MPRIS), filled by a worker thread.
     pub mpris: crate::mpris::Slot,
     pub viz: crate::viz::Slot,
@@ -217,6 +226,8 @@ pub enum BarHit {
     Claude,
     /// The tiling layout symbol.
     LayoutCycle,
+    /// "awake": keep-awake is on.
+    Caffeine,
 }
 
 impl Nan {
@@ -308,6 +319,11 @@ impl Nan {
             tray_hits: Default::default(),
             tray_menu_rect: Default::default(),
             tray_anchor: 0,
+            float_memory: crate::windows::FloatMemory::load(),
+            urgent: Vec::new(),
+            scratch: None,
+            caffeine: crate::idle::caffeine_marker().exists(),
+            dbus_inhibits: Default::default(),
             mpris: Default::default(),
             viz: Default::default(),
             claude: None,
@@ -464,6 +480,7 @@ impl Nan {
 
     /// Recompute tiles on every screen, configure + place windows, update focus.
     pub fn relayout(&mut self) {
+        self.settle_urgent();
         let (cw, ch) = (self.cell_w, self.cell_h);
         let visible: Vec<usize> = self.screens.iter().map(|s| s.workspace).collect();
 
@@ -668,6 +685,9 @@ impl Nan {
 
     /// Frame for a window that starts floating: its own size if it has one, centered.
     pub fn float_frame(&self, w: &Window, area: CellRect) -> CellRect {
+        if let Some(r) = self.recalled_float(w, area) {
+            return r;
+        }
         let g = w.geometry().size;
         let (cols, rows) = if g.w > 40 && g.h > 40 {
             ((g.w + self.cell_w - 1) / self.cell_w + 2, (g.h + self.cell_h - 1) / self.cell_h + 2)
@@ -753,6 +773,7 @@ impl Nan {
         };
         let r = CellRect::new(r.x + dx, r.y + dy, (r.w + dw).max(12), (r.h + dh).max(4));
         self.ws_mut().set_float(&w, r);
+        self.remember_float(&w);
         self.relayout();
     }
 

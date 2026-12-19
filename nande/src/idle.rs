@@ -13,6 +13,8 @@ use crate::state::Nan;
 
 #[derive(Default)]
 pub struct Idle {
+    /// When the screen last came back on (keys right after are swallowed while locked).
+    pub woke_at: Option<Instant>,
     pub last_input: Option<Instant>,
     pub screen_off: bool,
     pub locked_by_idle: bool,
@@ -25,6 +27,9 @@ pub enum Logind {
     /// About to sleep (true) / woke up (false).
     Sleep(bool),
     Lock,
+    /// `loginctl unlock-session(s)`, e.g. from another TTY: the way back in
+    /// if the lock screen ever refuses a right password.
+    Unlock,
 }
 
 impl Nan {
@@ -34,6 +39,8 @@ impl Nan {
         self.idle.suspended = false;
         if self.idle.screen_off {
             self.idle.screen_off = false;
+            // the key that wakes the screen is not typed into the lock screen
+            self.idle.woke_at = Some(Instant::now());
             self.spawn(&["brightnessctl".into(), "-q".into(), "-r".into()]);
         }
         let seat = self.seat.clone();
@@ -49,7 +56,14 @@ impl Nan {
         self.update_inhibit();
         let now = Instant::now();
         let last = *self.idle.last_input.get_or_insert(now);
-        if !self.inhibitors.is_empty() {
+        let (dbus_held, poked) = {
+            let mut d = self.dbus_inhibits.lock().unwrap();
+            (!d.active.is_empty(), d.poked.take())
+        };
+        if poked.is_some() {
+            self.activity();
+        }
+        if !self.inhibitors.is_empty() || self.caffeine || dbus_held {
             self.idle.last_input = Some(now);
             return;
         }
@@ -92,11 +106,31 @@ impl Nan {
         }
     }
 
+    /// Keep awake on/off. Survives a NaNDE restart (marker in the runtime
+    /// dir), not a reboot.
+    pub fn toggle_caffeine(&mut self) {
+        self.caffeine = !self.caffeine;
+        let marker = caffeine_marker();
+        if self.caffeine {
+            let _ = std::fs::write(&marker, "");
+        } else {
+            let _ = std::fs::remove_file(&marker);
+        }
+        self.idle.last_input = Some(Instant::now());
+        self.osd_text(if self.caffeine { "keep awake on" } else { "keep awake off" });
+    }
+
     pub fn logind_event(&mut self, e: Logind) {
         match e {
             Logind::Sleep(true) | Logind::Lock => {
                 if self.lock.is_none() {
                     self.run(crate::input::Action::Lock);
+                }
+            }
+            Logind::Unlock => {
+                if self.lock.take().is_some() {
+                    tracing::info!("lock: unlocked by logind");
+                    self.relayout();
                 }
             }
             Logind::Sleep(false) => {
@@ -105,6 +139,11 @@ impl Nan {
             }
         }
     }
+}
+
+pub fn caffeine_marker() -> std::path::PathBuf {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    dir.join("nande-caffeine")
 }
 
 /// Listen to logind on the system bus (a thread; events come back on `tx`).
@@ -134,6 +173,13 @@ pub fn watch_logind(tx: Sender<Logind>) {
             std::thread::spawn(move || {
                 for _ in locks {
                     let _ = tx2.send(Logind::Lock);
+                }
+            });
+            let tx3 = tx.clone();
+            let unlocks = session.receive_signal("Unlock")?;
+            std::thread::spawn(move || {
+                for _ in unlocks {
+                    let _ = tx3.send(Logind::Unlock);
                 }
             });
             // a delay lock gives us time to draw the lock screen before the machine sleeps

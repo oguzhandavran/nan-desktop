@@ -6,7 +6,9 @@ mod claude;
 mod config;
 mod dropdown;
 mod mpris;
+mod screensaver;
 mod viz;
+mod windows;
 mod cursors;
 mod capture;
 mod center;
@@ -198,6 +200,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // now playing
     mpris::start(state.mpris.clone());
+    // video players and browsers ask to keep the screen on over D-Bus
+    if !nested || std::env::var_os("NANDE_SCREENSAVER").is_some() {
+        screensaver::start(state.dbus_inhibits.clone());
+    }
 
     // system tray: StatusNotifierWatcher; menus come back over a channel
     let (tray_tx, tray_rx) = channel::channel::<(String, tray::MenuNode)>();
@@ -317,6 +323,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 TimeoutAction::Drop
             })?;
         }
+        if v.contains("scratch") {
+            event_loop.handle().insert_source(Timer::from_duration(Duration::from_secs(2)), |_, _, state: &mut Nan| {
+                state.toggle_scratch();
+                TimeoutAction::Drop
+            })?;
+        }
         if v.contains("mediapanel") {
             state.drop = Some(dropdown::Drop::Media);
             state.drop_x = state.screens[0].cols - 50;
@@ -390,7 +402,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn state_dir() -> std::path::PathBuf {
+pub fn state_dir() -> std::path::PathBuf {
     let base = std::env::var_os("XDG_STATE_HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state"));

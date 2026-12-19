@@ -44,7 +44,7 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
             clipboard_panel(&mut g, state, sel);
         }
         if let Some(sel) = state.power {
-            power_menu(&mut g, sel);
+            power_menu(&mut g, sel, state.caffeine);
         }
         if let Some(m) = &state.tray_menu {
             tray_menu(&mut g, state, si, m);
@@ -768,7 +768,8 @@ fn weather_panel(g: &mut Grid, state: &Nan) {
 // ── power menu ──
 
 /// (label, hotkey, action)
-pub const POWER_ITEMS: [(&str, char, &str); 5] = [
+pub const POWER_ITEMS: [(&str, char, &str); 6] = [
+    ("keep awake", 'a', "caffeine"),
     ("lock screen", 'l', "lock"),
     ("log out", 'e', "logout"),
     ("suspend", 's', "suspend"),
@@ -776,13 +777,15 @@ pub const POWER_ITEMS: [(&str, char, &str); 5] = [
     ("power off", 'p', "poweroff"),
 ];
 
-fn power_menu(g: &mut Grid, sel: usize) {
+fn power_menu(g: &mut Grid, sel: usize, awake: bool) {
     let Some(r) = crate::ui::open(g, 34, POWER_ITEMS.len() as i32 + 4, 24, 7, "power", RED) else {
         return;
     };
-    for (i, (label, key, _)) in POWER_ITEMS.iter().enumerate() {
+    for (i, (label, key, verb)) in POWER_ITEMS.iter().enumerate() {
         let y = r.y + 2 + i as i32;
-        let danger = i >= 3;
+        let danger = matches!(*verb, "reboot" | "poweroff");
+        let shown = if *verb == "caffeine" { format!("{label}: {}", if awake { "on" } else { "off" }) } else { label.to_string() };
+        let label = &shown;
         let color = if danger { RED } else { FG };
         if i == sel {
             g.fill(CellRect::new(r.x + 1, y, r.w - 2, 1), ' ', BG, color);
@@ -818,7 +821,7 @@ fn help(g: &mut Grid, state: &Nan) {
             ("shift+v", "clipboard"), ("F1", "this help"),
         ]),
         ("session", &[
-            ("esc", "lock"), ("shift+p", "power menu"), ("print", "screenshot"),
+            ("esc", "lock"), ("shift+p", "power menu"), ("shift+c", "keep awake"), ("print", "screenshot"),
             ("shift+space", "keyboard layout"), ("shift+r", "restart nande"), ("shift+e", "quit"),
         ]),
     ];

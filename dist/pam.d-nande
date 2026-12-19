@@ -1,3 +1,4 @@
 #%PAM-1.0
 # NaNDE lock screen
 auth include login
+account include login

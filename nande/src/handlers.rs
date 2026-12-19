@@ -182,7 +182,11 @@ impl XdgShellHandler for Nan {
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         self.minimized.retain(|w| w.toplevel().is_some_and(|t| t.wl_surface() != surface.wl_surface()));
+        if self.scratch.as_ref().and_then(|w| w.toplevel()).is_some_and(|t| t.wl_surface() == surface.wl_surface()) {
+            self.scratch = None;
+        }
         if let Some((i, window)) = self.find_window(surface.wl_surface()) {
+            self.remember_float(&window);
             self.workspaces[i].remove(&window);
             self.space.unmap_elem(&window);
             self.relayout();
@@ -324,8 +328,12 @@ impl XdgActivationHandler for Nan {
     }
 
     fn request_activation(&mut self, token: XdgActivationToken, data: XdgActivationTokenData, surface: WlSurface) {
-        // stale tokens are focus stealing; ignore them
-        if data.timestamp.elapsed() < std::time::Duration::from_secs(10) {
+        // stale tokens would be focus stealing: mark the window urgent instead
+        if data.timestamp.elapsed() >= std::time::Duration::from_secs(10) {
+            if let Some((_, window)) = self.find_window(&surface) {
+                self.set_urgent(&window);
+            }
+        } else {
             if let Some((ws, window)) = self.find_window(&surface) {
                 match self.screens.iter().position(|s| s.workspace == ws) {
                     Some(si) => self.active = si,

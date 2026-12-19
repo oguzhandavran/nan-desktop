@@ -26,6 +26,10 @@ pub enum Action {
     Ratio(f32),
     /// Next tiling layout.
     CycleLayout,
+    Scratchpad,
+    FocusUrgent,
+    /// Keep the screen awake (no blanking, locking or suspend while idle).
+    Caffeine,
     /// More or fewer windows in the master area.
     Masters(isize),
     /// Grow or shrink the focused window's share.
@@ -139,6 +143,10 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (true, Keysym::h) | (true, Keysym::H) => Action::Grow(-0.25),
         (true, Keysym::l) | (true, Keysym::L) => Action::Grow(0.25),
         (false, Keysym::Tab) => Action::CycleLayout,
+        // the key left of 1: ` on US, " on Turkish Q
+        (false, Keysym::grave) | (false, Keysym::quotedbl) => Action::Scratchpad,
+        (false, Keysym::u) => Action::FocusUrgent,
+        (true, Keysym::c) | (true, Keysym::C) => Action::Caffeine,
         (false, Keysym::comma) => Action::Masters(-1),
         (false, Keysym::period) => Action::Masters(1),
         (true, Keysym::e) | (true, Keysym::E) => Action::Quit,
@@ -427,8 +435,11 @@ impl Nan {
                 if event.state() == ButtonState::Pressed && self.lock.is_none() && self.toast_click() => {}
             InputEvent::PointerButton { event, .. } => {
                 // a release ends a drag and is still forwarded, so a client's implicit grab ends too
-                if event.state() == ButtonState::Released && self.drag.take().is_some() {
-                    self.relayout();
+                if event.state() == ButtonState::Released {
+                    if let Some(d) = self.drag.take() {
+                        self.remember_float(&d.window);
+                        self.relayout();
+                    }
                 }
                 let pointer = self.seat.get_pointer().unwrap();
                 let serial = SERIAL_COUNTER.next_serial();
@@ -562,6 +573,18 @@ impl Nan {
                 self.osd_text(&format!("master {m}"));
             }
             Action::Grow(d) => self.ws_mut().grow(d),
+            Action::Scratchpad => {
+                self.toggle_scratch();
+                return;
+            }
+            Action::Caffeine => {
+                self.toggle_caffeine();
+                return;
+            }
+            Action::FocusUrgent => {
+                self.focus_urgent();
+                return;
+            }
             Action::Workspace(i) => self.view(i),
             Action::NextScreen => {
                 if !self.screens.is_empty() {
@@ -830,6 +853,7 @@ impl Nan {
             cmd
         };
         match POWER_ITEMS[pick].2 {
+            "caffeine" => self.toggle_caffeine(),
             "lock" => self.run(Action::Lock),
             "logout" => self.loop_signal.stop(),
             verb => {
@@ -1047,6 +1071,7 @@ impl Nan {
             }
             BarHit::Claude => self.toggle_drop(crate::dropdown::Drop::Claude, col),
             BarHit::LayoutCycle => self.run(Action::CycleLayout),
+            BarHit::Caffeine => self.toggle_caffeine(),
             BarHit::Tray(i) => {
                 let key = self.tray_hits.borrow().get(i).cloned();
                 if let Some(key) = key {
@@ -1061,6 +1086,10 @@ impl Nan {
     fn lock_key(&mut self, sym: Keysym, ch: Option<char>) {
         let user = std::env::var("USER").unwrap_or_default();
         let tx = self.lock_tx.clone();
+        // the key that woke a blanked screen only wakes it
+        if self.idle.woke_at.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(800)) {
+            return;
+        }
         let Some(l) = self.lock.as_mut() else { return };
         if l.busy {
             return;

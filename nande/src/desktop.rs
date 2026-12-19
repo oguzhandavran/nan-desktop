@@ -55,7 +55,13 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         let f = t.frame;
         g.fill(f.inner(), ' ', BG, BG);
         let line = state.config.border();
-        let color = if t.focused { ACCENT } else { LINE };
+        let color = if t.focused {
+            ACCENT
+        } else if state.urgent.contains(&t.window) {
+            ORANGE
+        } else {
+            LINE
+        };
         g.fill(CellRect::new(f.x, f.y, f.w, 1), ' ', BG, BG);
         g.frame(f, line, color);
         let title = window_title(&t.window);
@@ -84,7 +90,10 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
         let x0 = x;
         let occupied = !state.workspaces[i].windows.is_empty();
         let elsewhere = state.screens.iter().enumerate().any(|(j, s)| j != si && s.workspace == i);
-        let (label, color) = if i == screen.workspace {
+        let urgent = state.ws_urgent(i);
+        let (label, color) = if urgent && i != screen.workspace {
+            (format!("!{}!", i + 1), ORANGE)
+        } else if i == screen.workspace {
             (format!("[{}]", i + 1), if active { ACCENT } else { TEXT })
         } else if elsewhere {
             (format!("<{}>", i + 1), SUBTLE)
@@ -174,6 +183,9 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
             SUBTLE
         };
         parts.push((format!("claude {used:.0}%"), col, if used >= 80.0 { 4 } else { 2 }, Some(BarHit::Claude)));
+    }
+    if state.caffeine {
+        parts.push(("awake".into(), ACCENT, 5, Some(BarHit::Caffeine)));
     }
     if state.dnd {
         parts.push(("dnd".into(), ORANGE, 5, None));
