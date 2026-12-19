@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=NaNDE
+Comment=NaN desktop environment - everything but your apps is ASCII
+Exec=/usr/local/bin/nande-session
+Type=Application
+DesktopNames=NaNDE

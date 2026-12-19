@@ -1,0 +1,59 @@
+# nan-desktop
+
+An ASCII-world desktop for Linux, written in Rust:
+
+- **NaNDM**: a display manager (a [greetd](https://sr.ht/~kennylevinsen/greetd/) greeter) that runs on the text console.
+- **NaNDE**: a Wayland compositor (built on [Smithay](https://github.com/Smithay/smithay)) where everything the desktop draws itself is a character grid. Real Wayland and X11 apps still open in tiles.
+
+One design language throughout: plain terminal UI (ASCII and thin box lines only)
+in a fixed GitHub-dark style palette.
+
+## NaNDE
+
+- Runs on a TTY (DRM/KMS, libinput, libseat) or nested in another compositor for development.
+- Master/stack tiling snapped to the character grid, 9 workspaces, multiple monitors and hotplug.
+- Floating windows (dialogs float on their own), mouse move/resize, minimize.
+- Bar with workspaces, live stats and weather; launcher; notification daemon; dashboard.
+- Calendar with events (`~/.config/nande/events.txt`), live weather panel (Open-Meteo).
+- Lock screen (PAM), power menu, media/volume/brightness keys with OSD.
+- Touchpad tap, natural scrolling and 3/4-finger swipes.
+- Background: Brian's Brain cellular automaton, or any picture dithered to ASCII
+  (`~/.config/nande/wallpaper.jpg`).
+- XWayland via `xwayland-satellite`.
+- `mod+shift+r` restarts into a newly installed build without logging out.
+
+| Keys (mod = super on a TTY, alt when nested) | |
+|---|---|
+| `mod+enter` / `mod+d` | terminal / launcher |
+| `mod+j/k`, `mod+shift+j/k`, `mod+h/l`, `mod+space` | focus, swap, resize master, promote |
+| `mod+1..9`, `mod+shift+1..9`, `mod+o` | workspace, move window, next screen |
+| `mod+f`, mod+drag | float / move (left) and resize (right) |
+| `mod+m`, `mod+shift+m` | minimize, restore |
+| `mod+a`, `mod+c`, `mod+w` | dashboard, calendar, weather |
+| `mod+esc`, `mod+shift+p` | lock, power menu |
+| `mod+q`, `mod+shift+r`, `mod+shift+e` | close window, restart, quit |
+
+Environment: `NANDE_TERMINAL`, `NANDE_FONT`, `NANDE_BG` (`brain`, `dots` or an image path),
+`NANDE_CITY` (or `~/.config/nande/city`).
+
+## NaNDM
+
+- Greeter for greetd with sessions from `wayland-sessions`, remembered user and session.
+- Customisable in `/etc/nandm/config.toml` (theme, art, greeting, rain, borders);
+  test with `nandm --demo --config /etc/nandm/config.toml`.
+- After 3 wrong passwords: a lockdown screen that asks for an unlock pattern
+  (`sudo nandm --set-pattern`), with escalating lockouts and an incident log.
+  Note: this gate only protects the greeter, not other TTYs or ssh.
+
+## Build and install
+
+Arch Linux packages: `rust greetd xwayland-satellite` (plus `wpctl`, `brightnessctl`,
+`playerctl` for media keys, and a monospace font such as JetBrains Mono).
+
+```sh
+./install.sh
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party notices in [THIRD_PARTY.md](THIRD_PARTY.md).

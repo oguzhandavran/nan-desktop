@@ -1,0 +1,32 @@
+[package]
+name = "nande"
+version = "0.1.0"
+edition = "2021"
+description = "NaNDE - an ASCII-world Wayland desktop (compositor)"
+license = "MIT"
+
+[dependencies]
+fontdue = "0.9"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+zbus = "5"
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+
+[dependencies.smithay]
+version = "0.7"
+default-features = false
+features = [
+    "backend_winit",
+    "backend_drm",
+    "backend_gbm",
+    "backend_egl",
+    "backend_libinput",
+    "backend_udev",
+    "backend_session_libseat",
+    "use_system_lib",
+    "wayland_frontend",
+    "desktop",
+    "renderer_gl",
+]

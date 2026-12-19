@@ -1,0 +1,113 @@
+//! Nested backend: NaNDE runs as a window inside another Wayland/X11 session.
+
+use smithay::{
+    backend::{
+        allocator::Fourcc,
+        renderer::{damage::OutputDamageTracker, gles::GlesRenderer, ExportMem},
+        winit::{self, WinitEvent},
+    },
+    output::{Mode, Output, PhysicalProperties, Subpixel},
+    reexports::calloop::EventLoop,
+    utils::{Rectangle, Transform},
+};
+
+use crate::grid::Raster;
+use crate::render::{self, GridLayer};
+use crate::state::Nan;
+
+pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> Result<(), Box<dyn std::error::Error>> {
+    let (mut backend, winit) = winit::init::<GlesRenderer>()?;
+    let size = backend.window_size();
+    let mode = Mode { size, refresh: 60_000 };
+    let output = Output::new(
+        "nande-winit".into(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "NaN".into(),
+            model: "nested".into(),
+        },
+    );
+    let _global = output.create_global::<Nan>(&state.display_handle);
+    output.change_current_state(Some(mode), Some(Transform::Flipped180), None, Some((0, 0).into()));
+    output.set_preferred(mode);
+
+    state.init_dmabuf(backend.renderer());
+    let raster = Raster::load(font_px)?;
+    state.cell_w = raster.cell_w;
+    state.cell_h = raster.cell_h;
+    state.add_screen(output.clone(), size.w, size.h);
+
+    let mut overlay = GridLayer::new(Raster::load(font_px)?);
+    let mut layer = GridLayer::new(raster);
+    let mut damage_tracker = OutputDamageTracker::from_output(&output);
+    // dev aid: NANDE_SHOT=/path.ppm dumps one frame ~3s after start
+    let mut shot = std::env::var("NANDE_SHOT").ok();
+    let mut frames: u64 = 0;
+
+    event_loop.handle().insert_source(winit, move |event, _, state| match event {
+        WinitEvent::Resized { size, .. } => {
+            output.change_current_state(Some(Mode { size, refresh: 60_000 }), None, None, None);
+            state.resize_screen(&output, size.w, size.h);
+        }
+        WinitEvent::Input(event) => state.process_input_event(event),
+        WinitEvent::Redraw => {
+            let Some(si) = state.screen_of(&output) else { return };
+            let size = backend.window_size();
+            layer.update(state, si);
+            let show_overlay = overlay.update_overlay(state, si);
+            {
+                let (renderer, mut framebuffer) = backend.bind().unwrap();
+                // the host draws the pointer when nested
+                let elements = render::elements(state, si, renderer, &layer, show_overlay.then_some(&overlay), None);
+                if let Err(e) = damage_tracker.render_output(renderer, &mut framebuffer, 0, &elements, [0.0, 0.0, 0.0, 1.0]) {
+                    tracing::warn!("render failed: {e:?}");
+                }
+                frames += 1;
+                if frames == 180 {
+                    if let Some(path) = shot.take() {
+                        dump_frame(renderer, &framebuffer, size.w, size.h, &path);
+                    }
+                }
+            }
+            let _ = backend.submit(Some(&[Rectangle::from_size(size)]));
+
+            render::send_frames(state, si, &output);
+            state.space.refresh();
+            state.popups.cleanup();
+            let _ = state.display_handle.flush_clients();
+            backend.window().request_redraw();
+        }
+        WinitEvent::CloseRequested => state.loop_signal.stop(),
+        _ => {}
+    })?;
+    Ok(())
+}
+
+fn dump_frame(
+    renderer: &mut GlesRenderer,
+    fb: &<GlesRenderer as smithay::backend::renderer::RendererSuper>::Framebuffer<'_>,
+    w: i32,
+    h: i32,
+    path: &str,
+) {
+    let result = renderer
+        .copy_framebuffer(fb, Rectangle::from_size((w, h).into()), Fourcc::Abgr8888)
+        .and_then(|m| renderer.map_texture(&m).map(|b| b.to_vec()));
+    match result {
+        Ok(rgba) => {
+            let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
+            // GL reads bottom-up
+            for row in rgba.chunks_exact((w * 4) as usize).rev() {
+                for px in row.chunks_exact(4) {
+                    out.extend_from_slice(&px[..3]);
+                }
+            }
+            match std::fs::write(path, out) {
+                Ok(()) => tracing::info!("frame dumped to {path}"),
+                Err(e) => tracing::warn!("dump {path}: {e}"),
+            }
+        }
+        Err(e) => tracing::warn!("frame dump failed: {e:?}"),
+    }
+}

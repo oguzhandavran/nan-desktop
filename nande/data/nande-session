@@ -1,0 +1,13 @@
+#!/bin/sh
+# NaNDE session launcher: logs to ~/.local/state/nande/nande.log.
+# Exit code 75 means "restart me" (mod+shift+r, or a new build was installed):
+# the new binary starts in the same login session, no relogin needed.
+state="${XDG_STATE_HOME:-$HOME/.local/state}/nande"
+mkdir -p "$state"
+[ -f "$state/nande.log" ] && mv -f "$state/nande.log" "$state/nande.log.old"
+while :; do
+    /usr/local/bin/nande "$@" >>"$state/nande.log" 2>&1
+    code=$?
+    [ "$code" -eq 75 ] || exit "$code"
+    echo "--- nande restart $(date '+%F %T') ---" >>"$state/nande.log"
+done

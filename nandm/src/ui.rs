@@ -1,0 +1,426 @@
+//! Rendering. Glyphs are limited to ASCII, box drawing and block chars,
+//! which the default Linux console font has.
+
+use std::time::Duration;
+
+use ratatui::{
+    prelude::*,
+    widgets::{Block, BorderType, Clear, Paragraph},
+};
+
+use crate::app::{App, Focus, Mode, StatusKind, DEMO_PATTERN};
+use crate::art::block_text;
+use crate::guard;
+use crate::ipc::DEMO_PASSWORD;
+use crate::pattern::Pattern;
+use crate::theme::Theme;
+
+const LABEL_W: usize = 9;
+const GLITCH: &[char] = &['█', '▓', '▒', '░', '#', '%', '@', '&', '$', '!', '?', '/', '\\'];
+
+// ── alarm effects ──
+
+/// Theme for this frame: red while an alarm is up.
+fn theme(app: &App) -> Theme {
+    if !app.config.security.effects {
+        return app.theme;
+    }
+    if !matches!(app.mode, Mode::Login) {
+        return Theme::alarm();
+    }
+    match app.alarm {
+        // first failure: a 1.2s red flash
+        Some((1, t)) if t.elapsed() < Duration::from_millis(1200) => Theme::alarm(),
+        // last chance: stays red until a success
+        Some((2.., _)) => Theme::alarm(),
+        _ => app.theme,
+    }
+}
+
+/// Horizontal shake right after a failure.
+fn shake(app: &App) -> i32 {
+    if !app.config.security.effects {
+        return 0;
+    }
+    let Some((level, t)) = app.alarm else { return 0 };
+    const SEQ: [i32; 8] = [3, -3, 2, -2, 2, -1, 1, 0];
+    let i = (t.elapsed().as_millis() / 60) as usize;
+    SEQ.get(i).map(|d| d * level as i32).unwrap_or(0)
+}
+
+/// How many cells to corrupt this frame.
+fn glitch_amount(app: &App) -> usize {
+    if !app.config.security.effects {
+        return 0;
+    }
+    let Some((level, t)) = app.alarm else { return 0 };
+    let ms = t.elapsed().as_millis() as usize;
+    let burst = (level as usize * 60).saturating_sub(ms / 10);
+    let ambient = match (level, &app.mode) {
+        (_, Mode::Lockdown(_) | Mode::Locked) => 6,
+        (2.., _) => 2,
+        _ => 0,
+    };
+    // occasional heavy frame
+    let spike = if level >= 2 && app.frame % 37 == 0 { 40 } else { 0 };
+    burst + ambient + spike
+}
+
+fn hash(mut x: u64) -> u64 {
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xff51afd7ed558ccd);
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xc4ceb9fe1a85ec53);
+    x ^ (x >> 33)
+}
+
+fn glitch(f: &mut Frame, app: &App, area: Rect) {
+    let n = glitch_amount(app);
+    if n == 0 || area.width == 0 || area.height == 0 {
+        return;
+    }
+    let buf = f.buffer_mut();
+    for i in 0..n as u64 {
+        let h = hash(app.frame.wrapping_mul(7919) ^ i.wrapping_mul(104729));
+        let x = area.x + (h % area.width as u64) as u16;
+        let y = area.y + ((h >> 16) % area.height as u64) as u16;
+        let g = GLITCH[((h >> 32) % GLITCH.len() as u64) as usize];
+        let color = if (h >> 40) & 1 == 0 { Color::Red } else { Color::LightRed };
+        if let Some(cell) = buf.cell_mut((x, y)) {
+            cell.set_char(g).set_style(Style::new().fg(color));
+        }
+    }
+}
+
+// ── frame ──
+
+pub fn draw(f: &mut Frame, app: &App) {
+    let area = f.area();
+    let t = theme(app);
+
+    draw_rain(f, app, area, t);
+
+    // header
+    let header = Rect { height: 1, ..area };
+    rule(f, header, t.dim);
+    let left = Line::from(vec![
+        Span::styled(" NaNDM ", Style::new().fg(t.accent).bold()),
+        Span::styled(format!(" {} ", app.hostname), Style::new().fg(t.fg)),
+    ]);
+    let clock = chrono::Local::now().format(" %a %d %b  %H:%M:%S ").to_string();
+    overlay(f, header, left, Alignment::Left);
+    overlay(f, header, Line::styled(clock, Style::new().fg(t.fg)), Alignment::Right);
+
+    // footer
+    let footer = Rect {
+        y: area.bottom().saturating_sub(1),
+        height: 1,
+        ..area
+    };
+    rule(f, footer, t.dim);
+    let key = |k: &str, d: &str| {
+        vec![
+            Span::styled(format!(" {k} "), Style::new().fg(Color::Black).bg(t.fg)),
+            Span::styled(format!(" {d}  "), Style::new().fg(t.fg)),
+        ]
+    };
+    let mut keys = vec![Span::raw(" ")];
+    if matches!(app.mode, Mode::Login) {
+        keys.extend(key("F2", "session"));
+    }
+    keys.extend(key("F11", "reboot"));
+    keys.extend(key("F12", "poweroff"));
+    overlay(f, footer, Line::from(keys), Alignment::Left);
+    let hint = match (&app.mode, app.is_demo()) {
+        (Mode::Lockdown(_), true) => format!(" demo pattern: {} ", guard::encode(&DEMO_PATTERN)),
+        (Mode::Lockdown(_), false) => " 1-9 or arrows+space  backspace undo  enter unlock ".to_string(),
+        (Mode::Locked, _) => " input disabled ".to_string(),
+        (Mode::Login, true) => format!(" demo - password: {DEMO_PASSWORD} - ctrl+c quits "),
+        (Mode::Login, false) => " tab move  </> change  enter login ".to_string(),
+    };
+    overlay(f, footer, Line::styled(hint, Style::new().fg(t.dim)), Alignment::Right);
+
+    let body = Rect {
+        y: area.y + 1,
+        height: area.height.saturating_sub(2),
+        ..area
+    };
+    match &app.mode {
+        Mode::Login => login(f, app, body, t),
+        Mode::Lockdown(p) => lockdown(f, app, body, t, Some(p)),
+        Mode::Locked => lockdown(f, app, body, t, None),
+    }
+    glitch(f, app, body);
+}
+
+/// Centered block of lines; returns the rect used.
+fn art_block(f: &mut Frame, lines: &[String], y: u16, area: Rect, dx: i32, style: Style) -> u16 {
+    let w = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as u16;
+    let w = w.min(area.width);
+    let x = (area.x as i32 + (area.width.saturating_sub(w) / 2) as i32 + dx).max(0) as u16;
+    let r = Rect::new(x, y, w, lines.len() as u16);
+    let r = r.intersection(area);
+    f.render_widget(Clear, r);
+    let text: Vec<Line> = lines.iter().map(|l| Line::styled(l.clone(), style)).collect();
+    f.render_widget(Paragraph::new(text), r);
+    lines.len() as u16
+}
+
+fn expand(app: &App, s: &str) -> String {
+    let now = chrono::Local::now();
+    s.replace("{hostname}", &app.hostname)
+        .replace("{user}", app.username.trim())
+        .replace("{date}", &now.format("%d %B %Y").to_string())
+        .replace("{time}", &now.format("%H:%M").to_string())
+}
+
+fn border(app: &App) -> BorderType {
+    match app.config.border.as_str() {
+        "single" | "plain" => BorderType::Plain,
+        "rounded" => BorderType::Rounded,
+        "thick" => BorderType::Thick,
+        _ => BorderType::Double,
+    }
+}
+
+fn login(f: &mut Frame, app: &App, body: Rect, t: Theme) {
+    let dx = shake(app);
+    let mut art = app.art.lines();
+    let greeting = expand(app, &app.config.greeting);
+    let box_h: u16 = if app.prompt.is_some() { 8 } else { 7 };
+    let box_w: u16 = 48.min(body.width);
+    let art_h = art.len() as u16 + if greeting.is_empty() { 0 } else { 2 } + 1;
+    let show_art = !art.is_empty() && body.height >= art_h + box_h + 3;
+    let total = box_h + 2 + if show_art { art_h } else { 0 };
+    let mut y = body.y + body.height.saturating_sub(total) / 2;
+
+    if show_art {
+        y += art_block(f, &art, y, body, dx, Style::new().fg(t.accent)) + 1;
+        if !greeting.is_empty() {
+            art_block(f, &[greeting], y, body, dx, Style::new().fg(t.fg));
+            y += 2;
+        }
+    } else if !greeting.is_empty() && body.height >= box_h + 5 {
+        art.clear();
+        art_block(f, &[greeting], y, body, dx, Style::new().fg(t.fg));
+        y += 2;
+    }
+
+    let x = (body.x as i32 + (body.width.saturating_sub(box_w) / 2) as i32 + dx).max(0) as u16;
+    let r = Rect::new(x, y, box_w, box_h.min(body.bottom().saturating_sub(y))).intersection(body);
+    f.render_widget(Clear, r);
+    let block = Block::bordered()
+        .border_type(border(app))
+        .border_style(Style::new().fg(t.fg))
+        .title(Line::styled(format!(" {} ", app.config.box_title), Style::new().fg(t.accent).bold()).centered());
+    let inner = block.inner(r);
+    f.render_widget(block, r);
+
+    let editing = app.prompt.is_none();
+    let row = |i: u16| Rect::new(inner.x, inner.y + i, inner.width, 1);
+    let mut cursor = None;
+
+    let c = field(f, t, row(1), "user", &app.username, editing && app.focus == Focus::User);
+    cursor = cursor.or(c);
+    let masked = "*".repeat(app.password.chars().count());
+    let c = field(f, t, row(2), "password", &masked, editing && app.focus == Focus::Pass);
+    cursor = cursor.or(c);
+    let sel = editing && app.focus == Focus::Session;
+    let name = &app.session().name;
+    let sess = if sel { format!("< {name} >") } else { format!("  {name}") };
+    field(f, t, row(3), "session", &sess, false);
+    if sel {
+        marker(f, t, row(3));
+    }
+    if let Some(p) = &app.prompt {
+        let shown = if p.secret { "*".repeat(p.input.chars().count()) } else { p.input.clone() };
+        let label: String = p.text.trim_end_matches(':').chars().take(LABEL_W - 1).collect();
+        let c = field(f, t, row(4), &label.to_lowercase(), &shown, true);
+        cursor = cursor.or(c);
+    }
+    if let Some(pos) = cursor {
+        f.set_cursor_position(pos);
+    }
+
+    status(f, app, body, r.bottom() + 1, t, dx);
+}
+
+fn status(f: &mut Frame, app: &App, body: Rect, sy: u16, t: Theme, dx: i32) {
+    let Some((msg, kind)) = &app.status else { return };
+    if sy >= body.bottom() {
+        return;
+    }
+    let color = match kind {
+        StatusKind::Info => t.fg,
+        StatusKind::Error => t.error,
+        StatusKind::Ok => t.ok,
+    };
+    // the alarm message blinks
+    let mut style = Style::new().fg(color).bold();
+    if matches!(app.alarm, Some((2.., _))) && app.frame / 5 % 2 == 0 {
+        style = Style::new().fg(Color::Black).bg(Color::Red).bold();
+    }
+    art_block(f, &[format!(" {msg} ")], sy, body, dx, style);
+}
+
+fn lockdown(f: &mut Frame, app: &App, body: Rect, t: Theme, pattern: Option<&Pattern>) {
+    let dx = shake(app);
+    // flicker between red shades
+    let banner = if app.frame / 3 % 7 == 0 { Color::Red } else { Color::LightRed };
+    let mut y = body.y + 1;
+    let title = match pattern {
+        Some(_) => block_text("LOCKDOWN"),
+        None => {
+            let left = app.guard.lock_remaining().map(|d| d.as_secs()).unwrap_or(0);
+            block_text(&format!("{:02}:{:02}", left / 60, left % 60))
+        }
+    };
+    let pattern_h: u16 = if pattern.is_some() { 13 } else { 0 };
+    let total = title.len() as u16 + 6 + pattern_h;
+    y = y.max(body.y + body.height.saturating_sub(total) / 2);
+
+    y += art_block(f, &title, y, body, dx, Style::new().fg(banner).bold()) + 1;
+    let fails = app.guard.failures.max(app.config.security.lock_after);
+    let logged = match (&app.incident, app.is_demo()) {
+        (_, true) => "demo: nothing logged".to_string(),
+        (Some(s), false) => format!("incident logged {s}"),
+        (None, false) => "incident logged".to_string(),
+    };
+    let line1 = match pattern {
+        Some(_) => format!("INTRUSION DETECTED  -  {fails} failed attempts  -  {logged}"),
+        None => "TERMINAL LOCKED".to_string(),
+    };
+    art_block(f, &[line1], y, body, dx, Style::new().fg(Color::LightRed).bold());
+    y += 1;
+    let line2 = match pattern {
+        Some(_) => "password entry is disabled. draw the unlock pattern.".to_string(),
+        None => format!("wrong unlock attempts: {}", app.guard.pattern_failures),
+    };
+    art_block(f, &[line2], y, body, dx, Style::new().fg(t.fg));
+    y += 2;
+
+    if let Some(p) = pattern {
+        draw_pattern(f, p, body, y, dx, t);
+        y += pattern_h;
+    }
+    status(f, app, body, y, t, dx);
+}
+
+/// 3x3 nodes, 8 columns x 4 rows apart, with the drawn path traced between them.
+pub fn draw_pattern(f: &mut Frame, p: &Pattern, body: Rect, y: u16, dx: i32, t: Theme) {
+    let (sx, sy) = (8i32, 4i32);
+    let w = sx * 2 + 3;
+    let x0 = body.x as i32 + (body.width as i32 - w) / 2 + dx;
+    let y0 = y as i32 + 1;
+    let node = |n: u8| (x0 + (n % 3) as i32 * sx + 1, y0 + (n / 3) as i32 * sy);
+    let frame = Rect::new((x0 - 3).max(0) as u16, y, (w + 6) as u16, (sy * 2 + 3) as u16).intersection(body);
+    f.render_widget(Clear, frame);
+    f.render_widget(
+        Block::bordered().border_type(BorderType::Double).border_style(Style::new().fg(t.fg)),
+        frame,
+    );
+    let buf = f.buffer_mut();
+    let mut put = |x: i32, y: i32, c: char, s: Style| {
+        if x >= 0 && y >= 0 {
+            if let Some(cell) = buf.cell_mut((x as u16, y as u16)) {
+                cell.set_char(c).set_style(s);
+            }
+        }
+    };
+    let line_style = Style::new().fg(t.accent);
+    for pair in p.path.windows(2) {
+        let (ax, ay) = node(pair[0]);
+        let (bx, by) = node(pair[1]);
+        let steps = (bx - ax).abs().max((by - ay).abs());
+        let (ddx, ddy) = ((bx - ax).signum(), (by - ay).signum());
+        let c = match (ddx, ddy) {
+            (_, 0) => '─',
+            (0, _) => '│',
+            (1, 1) | (-1, -1) if (bx - ax).abs() == (by - ay).abs() * 2 => '\\',
+            (1, -1) | (-1, 1) if (bx - ax).abs() == (by - ay).abs() * 2 => '/',
+            _ => '.',
+        };
+        for i in 1..steps {
+            let x = ax + (bx - ax) * i / steps;
+            let y = ay + (by - ay) * i / steps;
+            put(x, y, c, line_style);
+        }
+    }
+    for n in 0..9u8 {
+        let (x, y) = node(n);
+        let visited = p.path.contains(&n);
+        let s = if visited { Style::new().fg(t.accent).bold() } else { Style::new().fg(t.dim) };
+        let (l, m, r) = if p.cursor == n { ('>', if visited { '█' } else { ' ' }, '<') } else { ('(', if visited { '█' } else { ' ' }, ')') };
+        let cs = if p.cursor == n { Style::new().fg(t.accent).bold() } else { s };
+        put(x - 1, y, l, cs);
+        put(x, y, m, s);
+        put(x + 1, y, r, cs);
+    }
+}
+
+/// One "> label   value" row. Returns the cursor position when focused.
+fn field(f: &mut Frame, t: Theme, r: Rect, label: &str, value: &str, focused: bool) -> Option<Position> {
+    let prefix = format!("  {label:<LABEL_W$} ");
+    let avail = (r.width as usize).saturating_sub(prefix.chars().count() + 2);
+    let n = value.chars().count();
+    let shown: String = value.chars().skip(n.saturating_sub(avail)).collect();
+    let label_style = if focused { Style::new().fg(t.accent).bold() } else { Style::new().fg(t.fg) };
+    let line = Line::from(vec![
+        Span::styled(prefix.clone(), label_style),
+        Span::styled(shown.clone(), Style::new().fg(t.accent)),
+    ]);
+    f.render_widget(Paragraph::new(line), r);
+    if focused {
+        marker(f, t, r);
+        let x = r.x + (prefix.chars().count() + shown.chars().count()) as u16;
+        return Some(Position::new(x.min(r.right().saturating_sub(1)), r.y));
+    }
+    None
+}
+
+fn marker(f: &mut Frame, t: Theme, r: Rect) {
+    if let Some(cell) = f.buffer_mut().cell_mut((r.x, r.y)) {
+        cell.set_char('>').set_style(Style::new().fg(t.accent).bold());
+    }
+}
+
+fn rule(f: &mut Frame, r: Rect, color: Color) {
+    f.render_widget(Clear, r);
+    f.render_widget(Paragraph::new(Line::styled("─".repeat(r.width as usize), Style::new().fg(color))), r);
+}
+
+/// Render a line on top of a rule without blanking the rest of the row.
+fn overlay(f: &mut Frame, r: Rect, line: Line, align: Alignment) {
+    let w = (line.width() as u16).min(r.width);
+    let x = match align {
+        Alignment::Right => r.right().saturating_sub(w),
+        Alignment::Center => r.x + (r.width - w) / 2,
+        Alignment::Left => r.x + 1.min(r.width.saturating_sub(w)),
+    };
+    f.render_widget(Paragraph::new(line), Rect::new(x, r.y, w, 1));
+}
+
+fn draw_rain(f: &mut Frame, app: &App, area: Rect, t: Theme) {
+    let glyphs: Vec<char> = app.config.rain_glyphs.chars().collect();
+    if glyphs.is_empty() {
+        return;
+    }
+    let dim = Style::new().fg(t.dim);
+    let head = Style::new().fg(t.fg);
+    let buf = f.buffer_mut();
+    for d in &app.rain {
+        let x = area.x + (d.x * area.width as f32) as u16;
+        let hy = (d.y * area.height as f32) as i32;
+        for i in 0..d.len as i32 {
+            let y = hy - i;
+            if y < 0 || y >= area.height as i32 {
+                continue;
+            }
+            // glyphs flicker slowly as the drop falls
+            let g = glyphs[((d.seed as u64 + i as u64 * 7 + app.frame / 6) % glyphs.len() as u64) as usize];
+            if let Some(cell) = buf.cell_mut((x, area.y + y as u16)) {
+                cell.set_char(g).set_style(if i == 0 { head } else { dim });
+            }
+        }
+    }
+}

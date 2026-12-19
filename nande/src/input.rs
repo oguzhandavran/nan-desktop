@@ -1,0 +1,740 @@
+//! Input: keybindings, click-to-focus, pointer forwarding.
+
+use smithay::{
+    backend::input::{
+        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent, GestureEndEvent,
+        GestureSwipeUpdateEvent, InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent,
+        PointerButtonEvent, PointerMotionEvent,
+    },
+    backend::session::Session,
+    input::{
+        keyboard::{FilterResult, Keysym, ModifiersState},
+        pointer::{AxisFrame, ButtonEvent, MotionEvent},
+    },
+    utils::{Logical, Point, SERIAL_COUNTER},
+};
+
+use crate::state::{BarHit, ModKey, Nan};
+
+#[derive(Clone, Debug)]
+pub enum Action {
+    Terminal,
+    Close,
+    Focus(isize),
+    Swap(isize),
+    Promote,
+    Ratio(f32),
+    Workspace(usize),
+    MoveTo(usize),
+    NextScreen,
+    MoveToNextScreen,
+    Launcher,
+    Dashboard,
+    Dismiss,
+    /// A key typed while the launcher is open.
+    LauncherKey(Keysym, Option<char>, bool),
+    /// Escape closes overlays.
+    CloseOverlay,
+    Vt(i32),
+    Quit,
+    Media(crate::media::Media),
+    Minimize,
+    Restore,
+    ToggleFloat,
+    Weather,
+    Power,
+    PowerKey(Keysym),
+    /// Move (dx, dy) / resize (dw, dh) the focused float, in cells.
+    Nudge(i32, i32, i32, i32),
+    Restart,
+    WorkspaceStep(isize),
+    Calendar,
+    /// A key typed while the calendar is open.
+    CalendarKey(Keysym, Option<char>),
+    Lock,
+    /// A key typed on the lock screen.
+    LockKey(Keysym, Option<char>),
+}
+
+fn vt_switch(sym: Keysym) -> Option<i32> {
+    let (first, last) = (Keysym::XF86_Switch_VT_1.raw(), Keysym::XF86_Switch_VT_12.raw());
+    (first..=last).contains(&sym.raw()).then(|| (sym.raw() - first + 1) as i32)
+}
+
+/// 3 fingers: left/right workspace, up dashboard, down minimize.
+/// 4 fingers: up launcher, down restore.
+fn swipe_action(fingers: u32, dx: f64, dy: f64) -> Option<Action> {
+    const MIN: f64 = 60.0;
+    let horizontal = dx.abs() > dy.abs();
+    let dist = if horizontal { dx.abs() } else { dy.abs() };
+    if dist < MIN {
+        return None;
+    }
+    Some(match (fingers, horizontal, if horizontal { dx > 0.0 } else { dy > 0.0 }) {
+        (3, true, true) => Action::WorkspaceStep(-1),
+        (3, true, false) => Action::WorkspaceStep(1),
+        (3, false, false) => Action::Dashboard,
+        (3, false, true) => Action::Minimize,
+        (4, false, false) => Action::Launcher,
+        (4, false, true) => Action::Restore,
+        (4, true, true) => Action::WorkspaceStep(-1),
+        (4, true, false) => Action::WorkspaceStep(1),
+        _ => return None,
+    })
+}
+
+fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action> {
+    let held = match modkey {
+        ModKey::Super => mods.logo,
+        ModKey::Alt => mods.alt,
+    };
+    if !held || mods.ctrl {
+        return None;
+    }
+    let shift = mods.shift;
+    let digit = (Keysym::_1.raw()..=Keysym::_9.raw())
+        .contains(&sym.raw())
+        .then(|| (sym.raw() - Keysym::_1.raw()) as usize);
+    Some(match (shift, sym) {
+        (false, Keysym::Return) => Action::Terminal,
+        (false, Keysym::q) => Action::Close,
+        (false, Keysym::j) => Action::Focus(1),
+        (false, Keysym::k) => Action::Focus(-1),
+        (true, Keysym::j) | (true, Keysym::J) => Action::Swap(1),
+        (true, Keysym::k) | (true, Keysym::K) => Action::Swap(-1),
+        (false, Keysym::space) => Action::Promote,
+        (false, Keysym::h) => Action::Ratio(-0.05),
+        (false, Keysym::l) => Action::Ratio(0.05),
+        (true, Keysym::e) | (true, Keysym::E) => Action::Quit,
+        (false, Keysym::o) => Action::NextScreen,
+        (false, Keysym::d) => Action::Launcher,
+        (false, Keysym::a) => Action::Dashboard,
+        (false, Keysym::n) => Action::Dismiss,
+        (false, Keysym::Escape) => Action::Lock,
+        (false, Keysym::m) => Action::Minimize,
+        (true, Keysym::m) | (true, Keysym::M) => Action::Restore,
+        (false, Keysym::c) => Action::Calendar,
+        (false, Keysym::f) => Action::ToggleFloat,
+        (false, Keysym::w) => Action::Weather,
+        (true, Keysym::p) | (true, Keysym::P) => Action::Power,
+        (true, Keysym::r) | (true, Keysym::R) => Action::Restart,
+        (false, Keysym::Left) => Action::Nudge(-2, 0, 0, 0),
+        (false, Keysym::Right) => Action::Nudge(2, 0, 0, 0),
+        (false, Keysym::Up) => Action::Nudge(0, -1, 0, 0),
+        (false, Keysym::Down) => Action::Nudge(0, 1, 0, 0),
+        (true, Keysym::Left) => Action::Nudge(0, 0, -2, 0),
+        (true, Keysym::Right) => Action::Nudge(0, 0, 2, 0),
+        (true, Keysym::Up) => Action::Nudge(0, 0, 0, -1),
+        (true, Keysym::Down) => Action::Nudge(0, 0, 0, 1),
+        (true, Keysym::o) | (true, Keysym::O) => Action::MoveToNextScreen,
+        _ => match digit {
+            Some(d) if shift => Action::MoveTo(d),
+            Some(d) => Action::Workspace(d),
+            None => return None,
+        },
+    })
+}
+
+impl Nan {
+    pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        match event {
+            InputEvent::Keyboard { event, .. } => {
+                let serial = SERIAL_COUNTER.next_serial();
+                let time = Event::time_msec(&event);
+                let modkey = self.config.modkey;
+                let pressed = event.state() == KeyState::Pressed;
+                let keyboard = self.seat.get_keyboard().unwrap();
+                let action = keyboard.input::<Action, _>(
+                    self,
+                    event.key_code(),
+                    event.state(),
+                    serial,
+                    time,
+                    |state, mods, handle| {
+                        // ctrl+alt+Fn: xkb turns it into XF86Switch_VT_n
+                        if let Some(vt) = vt_switch(handle.modified_sym()) {
+                            return if pressed {
+                                FilterResult::Intercept(Action::Vt(vt))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        // media keys work everywhere, also on the lock screen
+                        if let Some(m) = crate::media::key(handle.modified_sym()) {
+                            return if pressed {
+                                FilterResult::Intercept(Action::Media(m))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        if state.lock.is_some() {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::LockKey(typed, typed.key_char()))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        if handle.modified_sym() == Keysym::XF86_ScreenSaver {
+                            return FilterResult::Intercept(if pressed { Action::Lock } else { Action::Focus(0) });
+                        }
+                        let sym = handle
+                            .raw_latin_sym_or_raw_current_sym()
+                            .unwrap_or_else(|| handle.modified_sym());
+                        let bound = binding(modkey, mods, sym);
+                        // the launcher is modal: it eats every key except its own toggle
+                        if state.launcher.is_some() && !matches!(bound, Some(Action::Launcher)) {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::LauncherKey(typed, typed.key_char(), mods.ctrl))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        if state.power.is_some() && !matches!(bound, Some(Action::Power)) {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::PowerKey(typed))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        if state.calendar.is_some() && !matches!(bound, Some(Action::Calendar)) {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::CalendarKey(typed, typed.key_char()))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        if (state.dashboard || state.weather_panel) && bound.is_none() && handle.modified_sym() == Keysym::Escape {
+                            return if pressed {
+                                FilterResult::Intercept(Action::CloseOverlay)
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        match bound {
+                            Some(a) if pressed => FilterResult::Intercept(a),
+                            // swallow the release of a bound key too
+                            Some(_) => FilterResult::Intercept(Action::Focus(0)),
+                            None => FilterResult::Forward,
+                        }
+                    },
+                );
+                if let Some(a) = action {
+                    self.run(a);
+                }
+            }
+            InputEvent::PointerMotionAbsolute { event, .. } => {
+                let Some(output) = self.space.outputs().next() else {
+                    return;
+                };
+                let geo = self.space.output_geometry(output).unwrap();
+                let pos = event.position_transformed(geo.size) + geo.loc.to_f64();
+                self.pointer_to(pos, event.time_msec());
+            }
+            InputEvent::PointerMotion { event, .. } => {
+                let pos = self.pointer_loc + event.delta();
+                self.pointer_to(pos, event.time_msec());
+            }
+            InputEvent::PointerButton { .. } | InputEvent::PointerAxis { .. } if self.lock.is_some() => {}
+            InputEvent::GestureSwipeBegin { event, .. } => {
+                self.gesture = Some((event.fingers(), 0.0, 0.0));
+            }
+            InputEvent::GestureSwipeUpdate { event, .. } => {
+                if let Some(g) = self.gesture.as_mut() {
+                    g.1 += event.delta_x();
+                    g.2 += event.delta_y();
+                }
+            }
+            InputEvent::GestureSwipeEnd { event, .. } => {
+                if let Some((fingers, dx, dy)) = self.gesture.take() {
+                    if !event.cancelled() && self.lock.is_none() {
+                        if let Some(a) = swipe_action(fingers, dx, dy) {
+                            self.run(a);
+                        }
+                    }
+                }
+            }
+            // extra presses during a drag are swallowed
+            InputEvent::PointerButton { event, .. } if self.drag.is_some() && event.state() == ButtonState::Pressed => {}
+            // mod + left drag moves, mod + right drag resizes (and floats the window)
+            InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.mod_held() && self.window_under_pointer().is_some() =>
+            {
+                const BTN_RIGHT: u32 = 0x111;
+                if let Some(w) = self.window_under_pointer() {
+                    self.begin_drag(w, event.button_code() == BTN_RIGHT);
+                }
+            }
+            InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.bar_click() => {}
+            InputEvent::PointerButton { event, .. } => {
+                // a release ends a drag and is still forwarded, so a client's implicit grab ends too
+                if event.state() == ButtonState::Released && self.drag.take().is_some() {
+                    self.relayout();
+                }
+                let pointer = self.seat.get_pointer().unwrap();
+                let serial = SERIAL_COUNTER.next_serial();
+                if event.state() == ButtonState::Pressed && !pointer.is_grabbed() {
+                    if let Some(si) = self.screen_at(pointer.current_location()) {
+                        if si != self.active {
+                            self.active = si;
+                            self.relayout();
+                        }
+                    }
+                    let hit = self
+                        .space
+                        .element_under(pointer.current_location())
+                        .map(|(w, _)| w.clone());
+                    if let Some(w) = hit {
+                        let ws = self.ws_mut();
+                        if let Some(i) = ws.windows.iter().position(|x| *x == w) {
+                            if ws.focus != i {
+                                ws.focus = i;
+                                self.relayout();
+                            }
+                        }
+                    }
+                }
+                pointer.button(
+                    self,
+                    &ButtonEvent {
+                        button: event.button_code(),
+                        state: event.state(),
+                        serial,
+                        time: event.time_msec(),
+                    },
+                );
+                pointer.frame(self);
+            }
+            InputEvent::PointerAxis { event, .. } => {
+                let source = event.source();
+                let mut frame = AxisFrame::new(event.time_msec()).source(source);
+                for axis in [Axis::Horizontal, Axis::Vertical] {
+                    let amount = event
+                        .amount(axis)
+                        .unwrap_or_else(|| event.amount_v120(axis).unwrap_or(0.0) * 15.0 / 120.0);
+                    if amount != 0.0 {
+                        frame = frame.value(axis, amount);
+                        if let Some(v) = event.amount_v120(axis) {
+                            frame = frame.v120(axis, v as i32);
+                        }
+                    }
+                    if source == AxisSource::Finger && event.amount(axis) == Some(0.0) {
+                        frame = frame.stop(axis);
+                    }
+                }
+                let pointer = self.seat.get_pointer().unwrap();
+                pointer.axis(self, frame);
+                pointer.frame(self);
+            }
+            _ => {}
+        }
+    }
+
+    fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
+        let mut pos = pos;
+        // stay on screen: if we left every output, clamp to the one we were on
+        if self.screen_at(pos).is_none() {
+            let from = self.screen_at(self.pointer_loc).unwrap_or(self.active);
+            if let Some(s) = self.screens.get(from) {
+                let r = s.rect();
+                pos.x = pos.x.clamp(r.loc.x as f64, (r.loc.x + r.size.w - 1) as f64);
+                pos.y = pos.y.clamp(r.loc.y as f64, (r.loc.y + r.size.h - 1) as f64);
+            }
+        }
+        self.pointer_loc = pos;
+        if self.drag.is_some() {
+            self.update_drag();
+        }
+        let pointer = self.seat.get_pointer().unwrap();
+        let under = if self.lock.is_some() || self.drag.is_some() { None } else { self.surface_under(pos) };
+        pointer.motion(
+            self,
+            under,
+            &MotionEvent {
+                location: pos,
+                serial: SERIAL_COUNTER.next_serial(),
+                time,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    pub fn run(&mut self, action: Action) {
+        match action {
+            Action::Terminal => {
+                let cmd = self.config.terminal.clone();
+                self.spawn(&cmd);
+            }
+            Action::Close => {
+                if let Some(tl) = self.ws().focused().and_then(|w| w.toplevel()) {
+                    tl.send_close();
+                }
+            }
+            Action::Focus(0) => return,
+            Action::Focus(step) => self.ws_mut().cycle_focus(step),
+            Action::Swap(step) => self.ws_mut().swap(step),
+            Action::Promote => self.ws_mut().promote(),
+            Action::Ratio(d) => {
+                let ws = self.ws_mut();
+                ws.ratio = (ws.ratio + d).clamp(0.2, 0.8);
+            }
+            Action::Workspace(i) => self.view(i),
+            Action::NextScreen => {
+                if !self.screens.is_empty() {
+                    self.active = (self.active + 1) % self.screens.len();
+                }
+            }
+            Action::MoveToNextScreen => {
+                let n = self.screens.len();
+                if n > 1 {
+                    if let Some(w) = self.ws().focused().cloned() {
+                        self.ws_mut().remove(&w);
+                        self.active = (self.active + 1) % n;
+                        let ws = self.ws_mut();
+                        ws.windows.push(w);
+                        ws.focus = ws.windows.len() - 1;
+                    }
+                }
+            }
+            Action::MoveTo(i) => {
+                if i != self.current_ws() {
+                    if let Some(w) = self.ws().focused().cloned() {
+                        self.ws_mut().remove(&w);
+                        let target = &mut self.workspaces[i];
+                        target.windows.push(w);
+                        target.focus = target.windows.len() - 1;
+                    }
+                }
+            }
+            Action::Launcher => {
+                self.launcher = match self.launcher.take() {
+                    Some(_) => None,
+                    None => Some(crate::launcher::Launcher::open()),
+                };
+                return;
+            }
+            Action::Dashboard => {
+                self.dashboard = !self.dashboard;
+                if self.dashboard {
+                    self.stats.sample();
+                }
+                return;
+            }
+            Action::CloseOverlay => {
+                self.power = None;
+                self.dashboard = false;
+                self.weather_panel = false;
+                self.calendar = None;
+                return;
+            }
+            Action::Dismiss => {
+                if let Some(id) = self.notifications.last().map(|n| n.id) {
+                    self.drop_notification(id, crate::notify::Reason::Dismissed);
+                }
+                return;
+            }
+            Action::LauncherKey(sym, ch, ctrl) => {
+                self.launcher_key(sym, ch, ctrl);
+                return;
+            }
+            Action::Vt(vt) => {
+                if let Some(session) = self.session.as_mut() {
+                    if let Err(e) = session.change_vt(vt) {
+                        tracing::warn!("vt switch to {vt} failed: {e}");
+                    }
+                }
+                return;
+            }
+            Action::Quit => {
+                self.loop_signal.stop();
+                return;
+            }
+            Action::Media(m) => {
+                crate::media::run(m, self.osd.clone());
+                return;
+            }
+            Action::Lock => {
+                if self.lock.is_none() {
+                    self.lock = Some(crate::lock::Lock::new());
+                    self.launcher = None;
+                    self.dashboard = false;
+                    self.cursor_status = smithay::input::pointer::CursorImageStatus::default_named();
+                    let pos = self.pointer_loc;
+                    self.pointer_to(pos, 0);
+                }
+            }
+            Action::Power => {
+                self.power = match self.power {
+                    Some(_) => None,
+                    None => Some(0),
+                };
+                return;
+            }
+            Action::PowerKey(sym) => {
+                self.power_key(sym);
+                return;
+            }
+            Action::Weather => {
+                self.weather_panel = !self.weather_panel;
+                if self.weather_panel {
+                    let stale = self
+                        .weather
+                        .lock()
+                        .unwrap()
+                        .data
+                        .as_ref()
+                        .is_none_or(|w| w.fetched.elapsed() > std::time::Duration::from_secs(300));
+                    if stale {
+                        crate::weather::refresh(self.weather.clone());
+                    }
+                }
+                return;
+            }
+            Action::ToggleFloat => {
+                self.toggle_float();
+                return;
+            }
+            Action::Nudge(dx, dy, dw, dh) => {
+                self.nudge_float(dx, dy, dw, dh);
+                return;
+            }
+            Action::Restart => {
+                self.restart = true;
+                self.loop_signal.stop();
+                return;
+            }
+            Action::Minimize => {
+                if let Some(w) = self.ws().focused().cloned() {
+                    self.minimize(&w);
+                }
+                return;
+            }
+            Action::Restore => {
+                self.restore();
+                return;
+            }
+            Action::WorkspaceStep(d) => {
+                let n = crate::layout::WORKSPACES as isize;
+                let i = (self.current_ws() as isize + d).rem_euclid(n) as usize;
+                self.view(i);
+            }
+            Action::Calendar => {
+                self.calendar = match self.calendar.take() {
+                    Some(_) => None,
+                    None => Some(crate::calendar::Calendar::open()),
+                };
+                return;
+            }
+            Action::CalendarKey(sym, ch) => {
+                self.calendar_key(sym, ch);
+                return;
+            }
+            Action::LockKey(sym, ch) => {
+                self.lock_key(sym, ch);
+                return;
+            }
+        }
+        self.relayout();
+    }
+}
+
+impl Nan {
+    fn power_key(&mut self, sym: Keysym) {
+        use crate::overlay::POWER_ITEMS;
+        let Some(sel) = self.power else { return };
+        let n = POWER_ITEMS.len();
+        let pick = match sym {
+            Keysym::Escape | Keysym::q => {
+                self.power = None;
+                return;
+            }
+            Keysym::Up | Keysym::k | Keysym::ISO_Left_Tab => {
+                self.power = Some((sel + n - 1) % n);
+                return;
+            }
+            Keysym::Down | Keysym::j | Keysym::Tab => {
+                self.power = Some((sel + 1) % n);
+                return;
+            }
+            Keysym::Return | Keysym::KP_Enter | Keysym::space => sel,
+            // the letter in brackets picks directly
+            other => match other.key_char().and_then(|c| POWER_ITEMS.iter().position(|it| it.1 == c)) {
+                Some(i) => i,
+                None => return,
+            },
+        };
+        self.power = None;
+        let systemctl = |verb: &str| {
+            let cmd = vec!["systemctl".to_string(), verb.to_string()];
+            cmd
+        };
+        match POWER_ITEMS[pick].2 {
+            "lock" => self.run(Action::Lock),
+            "logout" => self.loop_signal.stop(),
+            verb => {
+                // lock first so the session is protected when it wakes up
+                if verb == "suspend" {
+                    self.run(Action::Lock);
+                }
+                let cmd = systemctl(verb);
+                self.spawn(&cmd);
+            }
+        }
+    }
+
+    fn mod_held(&self) -> bool {
+        let mods = self.seat.get_keyboard().unwrap().modifier_state();
+        match self.config.modkey {
+            ModKey::Super => mods.logo,
+            ModKey::Alt => mods.alt,
+        }
+    }
+
+    fn window_under_pointer(&self) -> Option<smithay::desktop::Window> {
+        self.space.element_under(self.pointer_loc).map(|(w, _)| w.clone())
+    }
+
+    fn calendar_key(&mut self, sym: Keysym, ch: Option<char>) {
+        let Some(c) = self.calendar.as_mut() else { return };
+        // typing a new event
+        if let Some(text) = c.input.as_mut() {
+            match sym {
+                Keysym::Return | Keysym::KP_Enter => c.commit_input(),
+                Keysym::Escape => c.input = None,
+                Keysym::BackSpace => {
+                    text.pop();
+                }
+                _ => {
+                    if let Some(ch) = ch.filter(|ch| !ch.is_control()) {
+                        text.push(ch);
+                    }
+                }
+            }
+            return;
+        }
+        match sym {
+            Keysym::Escape | Keysym::q => self.calendar = None,
+            Keysym::Left | Keysym::h => c.add_days(-1),
+            Keysym::Right | Keysym::l => c.add_days(1),
+            Keysym::Up | Keysym::k => c.add_days(-7),
+            Keysym::Down | Keysym::j => c.add_days(7),
+            Keysym::Prior | Keysym::comma | Keysym::less => c.add_months(-1),
+            Keysym::Next | Keysym::period | Keysym::greater => c.add_months(1),
+            Keysym::t | Keysym::Home => c.sel = chrono::Local::now().date_naive(),
+            Keysym::n | Keysym::plus | Keysym::Return => c.input = Some(String::new()),
+            Keysym::x | Keysym::Delete => c.delete_last(),
+            _ => {}
+        }
+    }
+
+    /// A press on the bar row: workspace numbers, minimized tray, clock.
+    fn bar_click(&mut self) -> bool {
+        let pos = self.pointer_loc;
+        let Some(si) = self.screen_at(pos) else { return false };
+        let s = &self.screens[si];
+        let local = pos - s.origin.to_f64();
+        if local.y >= self.cell_h as f64 {
+            return false;
+        }
+        let col = (local.x / self.cell_w as f64) as i32;
+        let hit = self
+            .bar_hits
+            .borrow()
+            .iter()
+            .find(|(hs, x0, x1, _)| *hs == si && col >= *x0 && col < *x1)
+            .map(|h| h.3);
+        let Some(hit) = hit else { return false };
+        self.active = si;
+        match hit {
+            BarHit::Power => self.run(Action::Power),
+            BarHit::Workspace(i) => self.view(i),
+            BarHit::Minimized => self.restore(),
+            BarHit::Clock => self.run(Action::Calendar),
+        }
+        self.relayout();
+        true
+    }
+
+    fn lock_key(&mut self, sym: Keysym, ch: Option<char>) {
+        let user = std::env::var("USER").unwrap_or_default();
+        let tx = self.lock_tx.clone();
+        let Some(l) = self.lock.as_mut() else { return };
+        if l.busy {
+            return;
+        }
+        match sym {
+            Keysym::Return | Keysym::KP_Enter => {
+                if let Some(tx) = tx {
+                    l.submit(user, tx);
+                }
+            }
+            Keysym::BackSpace => {
+                l.input.pop();
+            }
+            Keysym::Escape => l.input.clear(),
+            _ => {
+                if let Some(c) = ch.filter(|c| !c.is_control()) {
+                    l.input.push(c);
+                    l.error = None;
+                }
+            }
+        }
+    }
+
+    /// PAM answered.
+    pub fn lock_result(&mut self, r: Result<(), String>) {
+        let Some(l) = self.lock.as_mut() else { return };
+        l.busy = false;
+        match r {
+            Ok(()) => {
+                self.lock = None;
+                self.relayout();
+            }
+            Err(e) => {
+                tracing::info!("lock: authentication failed: {e}");
+                l.fails += 1;
+                l.error = Some((e, std::time::Instant::now()));
+            }
+        }
+    }
+
+    fn launcher_key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool) {
+        let Some(l) = self.launcher.as_mut() else { return };
+        match sym {
+            Keysym::Escape => self.launcher = None,
+            Keysym::Return | Keysym::KP_Enter => {
+                let terminal = self.config.terminal.clone();
+                let cmd = l.choose(&terminal);
+                self.launcher = None;
+                if let Some(cmd) = cmd {
+                    self.spawn(&cmd);
+                }
+            }
+            Keysym::Up | Keysym::ISO_Left_Tab => l.move_sel(-1),
+            Keysym::Down | Keysym::Tab => l.move_sel(1),
+            Keysym::BackSpace => {
+                l.query.pop();
+                l.selected = 0;
+                l.refilter();
+            }
+            _ if ctrl && matches!(sym, Keysym::u | Keysym::U) => {
+                l.query.clear();
+                l.selected = 0;
+                l.refilter();
+            }
+            _ if ctrl && matches!(sym, Keysym::n | Keysym::j) => l.move_sel(1),
+            _ if ctrl && matches!(sym, Keysym::p | Keysym::k) => l.move_sel(-1),
+            _ => {
+                if let Some(c) = ch.filter(|c| !c.is_control() && !ctrl) {
+                    l.query.push(c);
+                    l.selected = 0;
+                    l.refilter();
+                }
+            }
+        }
+    }
+}

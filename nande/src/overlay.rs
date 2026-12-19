@@ -1,0 +1,758 @@
+//! The overlay layer: drawn above windows on a transparent grid.
+//! Holds the launcher, the dashboard and notification toasts.
+
+use chrono::{Datelike, Local, NaiveDate};
+
+use crate::desktop::{ACCENT, BG, DIM, FG, MID, RED};
+use crate::grid::{CellRect, Grid, Line, Rgb};
+use crate::layout::WORKSPACES;
+use crate::state::{window_title, Nan};
+use crate::stats::{human, uptime};
+
+pub fn compose(state: &Nan, si: usize) -> Grid {
+    let s = &state.screens[si];
+    if state.lock.is_some() {
+        return lock_screen(state, s.cols, s.rows);
+    }
+    let mut g = Grid::transparent(s.cols, s.rows);
+    float_frames(&mut g, state, si);
+    if si == state.active {
+        osd(&mut g, state);
+        if state.dashboard {
+            dashboard(&mut g, state);
+        }
+        toasts(&mut g, state);
+        if state.weather_panel {
+            weather_panel(&mut g, state);
+        }
+        if let Some(c) = &state.calendar {
+            calendar_panel(&mut g, c);
+        }
+        if state.launcher.is_some() {
+            launcher(&mut g, state);
+        }
+        if let Some(sel) = state.power {
+            power_menu(&mut g, sel);
+        }
+    }
+    g
+}
+
+fn panel(g: &mut Grid, r: CellRect, title: &str, color: Rgb) {
+    g.fill(r, ' ', FG, BG);
+    g.frame(r, Line::Single, color);
+    g.text(r.x + 2, r.y, &format!(" {title} "), ACCENT, None, r.x + r.w - 2);
+}
+
+fn centered(g: &Grid, w: i32, h: i32) -> CellRect {
+    let w = w.min(g.cols - 4);
+    let h = h.min(g.rows - 4);
+    CellRect::new((g.cols - w) / 2, (g.rows - h) / 2, w, h)
+}
+
+// ── launcher ──
+
+fn launcher(g: &mut Grid, state: &Nan) {
+    let Some(l) = &state.launcher else { return };
+    let r = centered(g, 72, 18);
+    if r.w < 20 || r.h < 6 {
+        return;
+    }
+    panel(g, r, "run", ACCENT);
+    let right = r.x + r.w - 2;
+    let x = g.text(r.x + 2, r.y + 1, "> ", ACCENT, None, right);
+    let x = g.text(x, r.y + 1, &l.query, ACCENT, None, right);
+    g.put_bg(x, r.y + 1, ' ', BG, ACCENT); // block cursor
+    for cx in r.x + 1..r.x + r.w - 1 {
+        g.put(cx, r.y + 2, '─', DIM);
+    }
+
+    let rows = (r.h - 5).max(0) as usize;
+    // keep the selection visible
+    let first = l.selected.saturating_sub(rows.saturating_sub(1));
+    for (row, &ai) in l.results.iter().skip(first).take(rows).enumerate() {
+        let y = r.y + 3 + row as i32;
+        let app = l.app(ai);
+        let sel = first + row == l.selected;
+        let (fg, bg) = if sel { (BG, FG) } else { (FG, BG) };
+        if sel {
+            g.fill(CellRect::new(r.x + 1, y, r.w - 2, 1), ' ', BG, FG);
+        }
+        let nx = g.text(r.x + 2, y, &app.name, fg, Some(bg), right);
+        let cx = (r.x + 2 + 26).max(nx + 2);
+        g.text(cx, y, &app.comment, if sel { BG } else { MID }, Some(bg), right);
+    }
+    if l.results.is_empty() {
+        let msg = if l.query.trim().is_empty() { "no applications found" } else { "no match: enter runs it as a command" };
+        g.text(r.x + 2, r.y + 3, msg, MID, None, right);
+    }
+    let foot = format!(" {} apps  enter run  esc close  up/down select ", l.results.len());
+    g.text(r.x + 2, r.y + r.h - 1, &foot, MID, None, right);
+}
+
+// ── notifications ──
+
+fn wrap(text: &str, width: usize, max_lines: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    for para in text.lines() {
+        let mut cur = String::new();
+        for word in para.split_whitespace() {
+            let wl = word.chars().count();
+            let cl = cur.chars().count();
+            if cl > 0 && cl + 1 + wl > width {
+                lines.push(std::mem::take(&mut cur));
+            }
+            if !cur.is_empty() {
+                cur.push(' ');
+            }
+            cur.push_str(word);
+            while cur.chars().count() > width {
+                let head: String = cur.chars().take(width).collect();
+                cur = cur.chars().skip(width).collect();
+                lines.push(head);
+            }
+        }
+        if !cur.is_empty() {
+            lines.push(cur);
+        }
+    }
+    if lines.len() > max_lines {
+        lines.truncate(max_lines);
+        if let Some(last) = lines.last_mut() {
+            last.push_str(" ...");
+        }
+    }
+    lines
+}
+
+fn toasts(g: &mut Grid, state: &Nan) {
+    let w = 46.min(g.cols - 4);
+    if w < 16 {
+        return;
+    }
+    let x = g.cols - w - 1;
+    let mut y = 2;
+    for n in state.notifications.iter().rev().take(5) {
+        let body = wrap(&n.body, (w - 4) as usize, 4);
+        let h = 3 + body.len() as i32;
+        if y + h > g.rows - 1 {
+            break;
+        }
+        let r = CellRect::new(x, y, w, h);
+        let color = if n.critical { RED } else { FG };
+        g.fill(r, ' ', FG, BG);
+        g.frame(r, Line::Single, color);
+        let app = if n.app.is_empty() { "notification" } else { &n.app };
+        g.text(x + 2, y, &format!(" {app} "), color, None, x + w - 2);
+        let age = n.created.elapsed().as_secs();
+        let age = if age < 60 { "now".to_string() } else { format!("{}m", age / 60) };
+        let ax = x + w - 3 - age.chars().count() as i32;
+        g.text(ax, y, &format!(" {age} "), MID, None, x + w - 1);
+        g.text(x + 2, y + 1, &n.summary, ACCENT, None, x + w - 2);
+        for (i, l) in body.iter().enumerate() {
+            g.text(x + 2, y + 2 + i as i32, l, FG, None, x + w - 2);
+        }
+        y += h;
+    }
+}
+
+// ── dashboard ──
+
+
+/// Big text in figlet-style ASCII. Returns width.
+fn big_clock(g: &mut Grid, x: i32, y: i32, text: &str, color: Rgb) -> i32 {
+    crate::figlet::draw(g, x, y, text, color, DIM, true)
+}
+
+#[derive(Clone, Copy)]
+enum Alarm {
+    /// red above 90% (cpu, memory, disk)
+    High,
+    /// red below 15% (battery)
+    Low,
+    None,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn meter(g: &mut Grid, x: i32, y: i32, label: &str, frac: f32, text: &str, width: i32, alarm: Alarm) {
+    let bar_w = (width - 8 - 2 - text.chars().count() as i32 - 1).max(4);
+    g.text(x, y, label, MID, None, x + 8);
+    let filled = ((frac.clamp(0.0, 1.0) * bar_w as f32).round()) as i32;
+    let alert = match alarm {
+        Alarm::High => frac > 0.9,
+        Alarm::Low => frac < 0.15,
+        Alarm::None => false,
+    };
+    let color = if alert { RED } else { FG };
+    g.put(x + 8, y, '[', DIM);
+    for i in 0..bar_w {
+        let (ch, c) = if i < filled { ('=', color) } else { ('·', DIM) };
+        g.put(x + 9 + i, y, ch, c);
+    }
+    g.put(x + 9 + bar_w, y, ']', DIM);
+    g.text(x + 11 + bar_w, y, text, FG, None, x + width);
+}
+
+fn dashboard(g: &mut Grid, state: &Nan) {
+    let r = centered(g, 78, 28);
+    if r.w < 40 || r.h < 14 {
+        return;
+    }
+    panel(g, r, "dashboard", ACCENT);
+    let st = &state.stats;
+    let now = Local::now();
+    let (x0, right) = (r.x + 3, r.x + r.w - 3);
+
+    // clock + identity
+    let cw = big_clock(g, x0, r.y + 2, &now.format("%H:%M").to_string(), ACCENT);
+    let ix = x0 + cw + 3;
+    g.text(ix, r.y + 2, &now.format("%A").to_string(), ACCENT, None, right);
+    g.text(ix, r.y + 3, &now.format("%d %B %Y").to_string(), FG, None, right);
+    g.text(ix, r.y + 4, &format!("up {}", uptime(st.uptime_s)), MID, None, right);
+    g.text(ix, r.y + 5, &st.user_host, MID, None, right);
+    g.text(ix, r.y + 6, &format!("linux {}", st.kernel), MID, None, right);
+
+    // meters
+    let mw = r.w - 6;
+    let mut y = r.y + 8;
+    let temp = st.temp_c.map(|t| format!("  {t:.0}C")).unwrap_or_default();
+    meter(g, x0, y, "cpu", st.cpu, &format!("{:>3.0}%{temp}", st.cpu * 100.0), mw, Alarm::High);
+    y += 1;
+    let frac = |a: u64, b: u64| if b == 0 { 0.0 } else { a as f32 / b as f32 };
+    meter(g, x0, y, "mem", frac(st.mem_used, st.mem_total), &format!("{}/{}", human(st.mem_used), human(st.mem_total)), mw, Alarm::High);
+    y += 1;
+    meter(g, x0, y, "swap", frac(st.swap_used, st.swap_total), &format!("{}/{}", human(st.swap_used), human(st.swap_total)), mw, Alarm::High);
+    y += 1;
+    meter(g, x0, y, "disk /", frac(st.disk_used, st.disk_total), &format!("{}/{}", human(st.disk_used), human(st.disk_total)), mw, Alarm::High);
+    y += 1;
+    if let Some((cap, status)) = &st.battery {
+        meter(g, x0, y, "battery", *cap as f32 / 100.0, &format!("{cap}% {status}"), mw, Alarm::Low);
+        y += 1;
+    }
+    if let Some(b) = st.brightness {
+        meter(g, x0, y, "light", b as f32 / 100.0, &format!("{b}%"), mw, Alarm::None);
+        y += 1;
+    }
+    if let Some((iface, q)) = &st.wifi {
+        meter(g, x0, y, "wifi", *q as f32 / 100.0, &format!("{q}% {iface}"), mw, Alarm::None);
+        y += 1;
+    }
+    g.text(x0, y, &format!("load {}", st.load), MID, None, right);
+    y += 2;
+
+    // calendar | workspaces
+    let split = x0 + 24;
+    for cy in y..r.y + r.h - 1 {
+        g.put(split - 2, cy, '│', DIM);
+    }
+    calendar(g, x0, y, now.date_naive());
+    g.text(split, y, "workspaces", ACCENT, None, right);
+    let mut wy = y + 1;
+    for i in 0..WORKSPACES {
+        if wy >= r.y + r.h - 1 {
+            break;
+        }
+        let ws = &state.workspaces[i];
+        if ws.windows.is_empty() {
+            continue;
+        }
+        let names: Vec<String> = ws.windows.iter().map(window_title).collect();
+        let shown = state.screens.iter().any(|s| s.workspace == i);
+        let x = g.text(split, wy, &format!("{} ", i + 1), if shown { ACCENT } else { MID }, None, right);
+        g.text(x, wy, &names.join(", "), FG, None, right);
+        wy += 1;
+    }
+    if wy == y + 1 {
+        g.text(split, wy, "no windows", MID, None, right);
+    }
+    g.text(r.x + 2, r.y + r.h - 1, " esc close ", MID, None, right);
+}
+
+fn calendar(g: &mut Grid, x: i32, y: i32, today: NaiveDate) {
+    if let Some(first) = today.with_day(1) {
+        month(g, x, y, first, today, false);
+    }
+}
+
+/// One month, Monday first. With `weeks`, ISO week numbers in a left column.
+fn month(g: &mut Grid, x: i32, y: i32, first: NaiveDate, today: NaiveDate, weeks: bool) {
+    let x0 = x;
+    let x = if weeks { x + 3 } else { x };
+    let title = first.format("%B %Y").to_string();
+    let tx = x + (20 - title.chars().count() as i32) / 2;
+    g.text(tx, y, &title, if first.month() == today.month() && first.year() == today.year() { ACCENT } else { FG }, None, x + 21);
+    g.text(x, y + 1, "Mo Tu We Th Fr ", MID, None, x + 21);
+    g.text(x + 15, y + 1, "Sa Su", DIM, None, x + 21);
+    if weeks {
+        g.text(x0, y + 1, "wk", DIM, None, x0 + 2);
+    }
+    let next = if first.month() == 12 {
+        NaiveDate::from_ymd_opt(first.year() + 1, 1, 1)
+    } else {
+        NaiveDate::from_ymd_opt(first.year(), first.month() + 1, 1)
+    };
+    let days = next.map(|n| (n - first).num_days()).unwrap_or(30) as u32;
+    let offset = first.weekday().num_days_from_monday();
+    for d in 1..=days {
+        let slot = offset + d - 1;
+        let (cx, cy) = (x + (slot % 7) as i32 * 3, y + 2 + (slot / 7) as i32);
+        let label = format!("{d:>2}");
+        let date = first.with_day(d).unwrap_or(first);
+        if weeks && (slot % 7 == 0 || d == 1) {
+            g.text(x0, cy, &format!("{:>2}", date.iso_week().week()), DIM, None, x0 + 2);
+        }
+        if date == today {
+            g.text(cx, cy, &label, BG, Some(ACCENT), x + 21);
+        } else if slot % 7 >= 5 {
+            g.text(cx, cy, &label, MID, None, x + 21);
+        } else {
+            g.text(cx, cy, &label, FG, None, x + 21);
+        }
+    }
+}
+
+/// Event colours, picked by a hash of the title so an event keeps its colour.
+const EV_COLORS: [Rgb; 6] = [W_BLUE, crate::desktop::GREEN, W_ORANGE, RED, W_PURPLE, W_YELLOW];
+
+fn ev_color(e: &crate::calendar::Event) -> Rgb {
+    if e.title.starts_with("holiday:") {
+        return RED;
+    }
+    let h = e.title.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
+    EV_COLORS[h as usize % EV_COLORS.len()]
+}
+
+/// mod+c: month grid with event dots, selected day and an agenda (after "calendar-month").
+fn calendar_panel(g: &mut Grid, c: &crate::calendar::Calendar) {
+    let today = Local::now().date_naive();
+    let first = c.first();
+    let start = first.weekday().num_days_from_monday() as i32;
+    let days = {
+        let m0 = first.year() * 12 + first.month0() as i32 + 1;
+        let next = NaiveDate::from_ymd_opt(m0.div_euclid(12), m0.rem_euclid(12) as u32 + 1, 1);
+        next.map(|n| (n - first).num_days() as i32).unwrap_or(30)
+    };
+    let weeks = (start + days + 6) / 7;
+    // narrow screens get slimmer day cells and a shorter agenda
+    let cw = if g.cols >= 86 { 7 } else { 5 };
+    let (ch, gx, gy) = (3, 1, 4);
+    let w = (gx + 7 * cw + 3 + 30).min(g.cols - 2);
+    let h = gy + weeks * ch + 3;
+    if w < gx + 7 * cw + 3 + 14 || g.rows < h + 2 {
+        return;
+    }
+    let r = CellRect::new((g.cols - w) / 2, (g.rows - h) / 2, w, h);
+    g.fill(r, ' ', W_TEXT, BG);
+    g.frame(r, Line::Single, W_GRAY);
+    let (ox, oy, right) = (r.x, r.y, r.x + w - 2);
+    let x = g.text(ox + 2, oy + 1, &first.format("%B %Y").to_string(), W_TEXT, None, right);
+    g.text(x + 2, oy + 1, "<  >", W_DIM, None, right);
+    g.text(ox + gx + 7 * cw - 9, oy + 1, &format!("week {}", c.sel.iso_week().week()), W_BLUE, None, right);
+    for cx in ox + 1..ox + w - 1 {
+        g.put(cx, oy + 2, '─', W_LINE);
+    }
+    for (i, d) in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].iter().enumerate() {
+        let d = if cw >= 7 { &d[..] } else { &d[..2] };
+        g.text(ox + gx + i as i32 * cw + if cw >= 7 { 2 } else { 2 }, oy + 3, d, if i > 4 { W_GRAY } else { W_DIM }, None, right);
+    }
+    // grid lines
+    for row in 0..=weeks {
+        for xx in 0..=7 * cw {
+            let c = if xx % cw == 0 { '┼' } else { '─' };
+            g.put(ox + gx + xx, oy + gy + row * ch, c, W_LINE);
+        }
+    }
+    for row in 0..weeks {
+        for col in 0..=7 {
+            for k in 1..ch {
+                g.put(ox + gx + col * cw, oy + gy + row * ch + k, '│', W_LINE);
+            }
+        }
+    }
+    let pos = |d: i32| {
+        let i = d - 1 + start;
+        (ox + gx + (i % 7) * cw, oy + gy + (i / 7) * ch)
+    };
+    for d in 1..=days {
+        let (x, y) = pos(d);
+        let date = first.with_day(d as u32).unwrap_or(first);
+        let weekend = (d - 1 + start) % 7 > 4;
+        let is_today = date == today;
+        let is_sel = date == c.sel;
+        if is_today {
+            g.put(x + 1, y + 1, '*', W_ORANGE);
+        }
+        let col = if is_today { W_ORANGE } else if is_sel { W_TEXT } else if weekend { W_GRAY } else { W_DIM };
+        let nx = if cw >= 7 { x + 2 } else { x + 1 };
+        g.text(nx + if d < 10 { 1 } else { 0 }, y + 1, &d.to_string(), col, None, right);
+        let step = if cw >= 7 { 2 } else { 1 };
+        for (j, e) in c.on(date).iter().take(3).enumerate() {
+            g.put(nx + j as i32 * step, y + 2, 'o', ev_color(e));
+        }
+    }
+    // selection box, heavy lines
+    if c.sel.year() == first.year() && c.sel.month() == first.month() {
+        let (sx, sy) = pos(c.sel.day() as i32);
+        g.frame(CellRect::new(sx, sy, cw + 1, ch + 1), Line::Single, W_BLUE);
+    }
+
+    // agenda
+    let ax = ox + gx + 7 * cw + 3;
+    for yy in oy + 3..oy + h - 1 {
+        g.put(ax - 2, yy, '│', W_LINE);
+    }
+    g.text(ax, oy + 4, &c.sel.format("%a %d %B").to_string(), W_TEXT, None, right);
+    let delta = (c.sel - today).num_days();
+    let (rel, rc) = match delta {
+        0 => ("Today".to_string(), W_ORANGE),
+        1 => ("Tomorrow".to_string(), W_DIM),
+        -1 => ("Yesterday".to_string(), W_DIM),
+        n if n < 0 => (format!("{} days ago", -n), W_DIM),
+        n => (format!("in {n} days"), W_DIM),
+    };
+    g.text(ax, oy + 5, &rel, rc, None, right);
+    let evs = c.on(c.sel);
+    let mut y = oy + 7;
+    if evs.is_empty() && c.input.is_none() {
+        g.text(ax, y, "No events", W_GRAY, None, right);
+    }
+    for e in &evs {
+        if y + 1 >= oy + h - 4 {
+            break;
+        }
+        let col = ev_color(e);
+        g.put(ax, y, '│', col);
+        g.put(ax, y + 1, '│', col);
+        let title = e.title.trim_start_matches("holiday: ");
+        g.text(ax + 2, y, title, W_TEXT, None, right);
+        let when = match (&e.time, e.title.starts_with("holiday:")) {
+            (_, true) => "Public holiday",
+            (Some(t), _) => t.as_str(),
+            (None, _) => "All day",
+        };
+        g.text(ax + 2, y + 1, when, W_DIM, None, right);
+        y += 3;
+    }
+    if let Some(text) = &c.input {
+        let iy = oy + h - 5;
+        g.text(ax, iy, "new event  [HH:MM] title", W_DIM, None, right);
+        let end = g.text(ax, iy + 1, &format!("> {text}"), W_TEXT, None, right);
+        g.put_bg(end, iy + 1, ' ', BG, W_BLUE);
+        g.text(ax, iy + 2, "enter save  esc cancel", W_GRAY, None, right);
+    } else {
+        g.text(ax, oy + h - 3, "+ New event (n)", W_BLUE, None, right);
+    }
+    g.text(ox + 2, oy + h - 1, " arrows day  </> month  t today  n new  x delete  esc close ", W_GRAY, None, right);
+}
+
+// ── volume / brightness OSD ──
+
+const OSD_MS: u128 = 1500;
+
+fn osd(g: &mut Grid, state: &Nan) {
+    let Some(o) = state.osd.lock().unwrap().clone() else { return };
+    if o.at.elapsed().as_millis() > OSD_MS {
+        return;
+    }
+    let w = 44.min(g.cols - 4);
+    if w < 20 {
+        return;
+    }
+    let r = CellRect::new((g.cols - w) / 2, g.rows - 6, w, 3);
+    let color = if o.muted { RED } else { FG };
+    g.fill(r, ' ', FG, BG);
+    g.frame(r, Line::Single, color);
+    let title = if o.muted { format!(" {} muted ", o.label) } else { format!(" {} ", o.label) };
+    g.text(r.x + 2, r.y, &title, ACCENT, None, r.x + w - 2);
+    let right = r.x + w - 2;
+    match o.value {
+        Some(v) => {
+            let num = format!(" {v:>3}%");
+            let bar_w = (w - 4 - num.len() as i32).max(1);
+            let filled = ((v.min(100) as i32 * bar_w) + 50) / 100;
+            for i in 0..bar_w {
+                let (c, col) = if i < filled { ('=', color) } else { ('·', DIM) };
+                g.put(r.x + 2 + i, r.y + 1, c, col);
+            }
+            g.text(r.x + 2 + bar_w, r.y + 1, &num, color, None, right + 1);
+        }
+        None => {
+            g.text(r.x + 2, r.y + 1, &o.label, FG, None, right);
+        }
+    }
+}
+
+// ── lock screen ──
+
+fn lock_screen(state: &Nan, cols: i32, rows: i32) -> Grid {
+    let mut g = Grid::new(cols, rows, BG);
+    let Some(l) = &state.lock else { return g };
+    let now = Local::now();
+    let shake = match &l.error {
+        Some((_, t)) if t.elapsed().as_millis() < 480 => [2, -2, 2, -1, 1, 0][(t.elapsed().as_millis() / 80) as usize % 6],
+        _ => 0,
+    };
+    let failed = l.error.is_some();
+    let tone = if failed { RED } else { FG };
+
+    let clock = now.format("%H:%M").to_string();
+    let cw = 7 * clock.chars().count() as i32 - 1;
+    let top = (rows / 2 - 9).max(1);
+    big_clock(&mut g, (cols - cw) / 2, top, &clock, tone);
+    let date = now.format("%A  %d %B %Y").to_string().to_lowercase();
+    g.text((cols - date.chars().count() as i32) / 2, top + 6, &date, MID, None, cols);
+
+    let user = std::env::var("USER").unwrap_or_default();
+    let w = 40.min(cols - 4);
+    let r = CellRect::new((cols - w) / 2 + shake, top + 9, w, 5);
+    g.frame(r, Line::Single, tone);
+    g.text(r.x + 2, r.y, &format!(" locked - {user} "), ACCENT, None, r.x + w - 2);
+    let field_x = g.text(r.x + 2, r.y + 2, "password ", FG, None, r.x + w - 2);
+    let dots: String = "*".repeat(l.input.chars().count().min((r.x + w - 4 - field_x).max(0) as usize));
+    let end = g.text(field_x, r.y + 2, &dots, ACCENT, None, r.x + w - 2);
+    if !l.busy && (state.start_time.elapsed().as_millis() / 500) % 2 == 0 {
+        g.put_bg(end, r.y + 2, ' ', BG, ACCENT);
+    }
+
+    let (msg, col) = if l.busy {
+        ("checking...".to_string(), MID)
+    } else if let Some((e, _)) = &l.error {
+        let n = l.fails;
+        (format!("{} - {n} failed", e.to_lowercase()), RED)
+    } else {
+        ("type your password, enter to unlock".to_string(), DIM)
+    };
+    g.text((cols - msg.chars().count() as i32) / 2 + shake, r.y + 6, &msg, col, None, cols);
+    let since = l.since.elapsed().as_secs();
+    let info = format!("locked {}m ago", since / 60);
+    g.text(cols - info.len() as i32 - 2, rows - 2, &info, DIM, None, cols);
+    g
+}
+
+// ── floating window frames ──
+
+/// Drawn above all windows; each float clears its interior so frames of
+/// floats below do not cut through it.
+fn float_frames(g: &mut Grid, state: &Nan, si: usize) {
+    let s = &state.screens[si];
+    for t in s.tiles.iter().rev().filter(|t| t.floating) {
+        let f = t.frame;
+        g.clear(f.inner());
+        let (line, color) = if t.focused { (Line::Single, ACCENT) } else { (Line::Single, MID) };
+        g.fill(CellRect::new(f.x, f.y, f.w, 1), ' ', BG, BG);
+        g.frame(f, line, color);
+        for y in f.y + 1..f.y + f.h - 1 {
+            g.put_bg(f.x, y, g.at(f.x, y), color, BG);
+            g.put_bg(f.x + f.w - 1, y, g.at(f.x + f.w - 1, y), color, BG);
+        }
+        g.put_bg(f.x, f.y + f.h - 1, g.at(f.x, f.y + f.h - 1), color, BG);
+        let title = window_title(&t.window);
+        let title = if title.is_empty() { "untitled".to_string() } else { title };
+        g.text(f.x + 2, f.y, &format!(" {title} "), if t.focused { ACCENT } else { FG }, None, f.x + f.w - 6);
+        g.text(f.x + f.w - 5, f.y, " ~ ", MID, None, f.x + f.w - 1);
+    }
+}
+
+// ── weather (layout after ascii-magic-art "weather-city-widget", MIT) ──
+
+const W_TEXT: Rgb = crate::desktop::TEXT;
+const W_DIM: Rgb = crate::desktop::SUBTLE;
+const W_BLUE: Rgb = crate::desktop::BLUE;
+const W_ORANGE: Rgb = crate::desktop::ORANGE;
+const W_GRAY: Rgb = crate::desktop::FAINT;
+const W_LINE: Rgb = crate::desktop::LINE;
+const W_YELLOW: Rgb = crate::desktop::YELLOW;
+const W_ICE: Rgb = crate::desktop::ICE;
+const W_PURPLE: Rgb = crate::desktop::PURPLE;
+
+fn temp_color(t: f64) -> Rgb {
+    if t >= 25.0 {
+        W_ORANGE
+    } else if t <= 0.0 {
+        W_ICE
+    } else {
+        W_TEXT
+    }
+}
+
+fn sky_icon(g: &mut Grid, x: i32, y: i32, sky: crate::weather::Sky, day: bool, t: f32) {
+    use crate::weather::Sky;
+    if sky == Sky::Sun {
+        if day {
+            let rows = ["  \\  |  /  ", "   .---.   ", "-- (   ) --", "   '---'   ", "  /  |  \\  "];
+            for (i, r) in rows.iter().enumerate() {
+                g.text(x, y + i as i32, r, if i % 4 == 0 || i == 2 { W_ORANGE } else { W_YELLOW }, None, x + 12);
+            }
+            if (t * 2.0) as i32 % 2 == 1 {
+                g.put(x + 1, y + 2, ' ', W_ORANGE);
+                g.put(x + 9, y + 2, ' ', W_ORANGE);
+            }
+        } else {
+            let rows = ["    .--.  ", "   /  .'  ", "  |  (    ", "   \\  '.  ", "    '--'  "];
+            for (i, r) in rows.iter().enumerate() {
+                g.text(x, y + i as i32, r, W_ICE, None, x + 12);
+            }
+            // twinkling stars
+            for (k, (sx, sy)) in [(9, 0), (1, 1), (10, 3)].iter().enumerate() {
+                let on = ((t * 1.5) as i32 + k as i32) % 3 != 0;
+                g.put(x + sx, y + sy, if on { '*' } else { '.' }, W_DIM);
+            }
+        }
+        return;
+    }
+    let dx = ((t * 0.8).sin() * 1.5).round() as i32;
+    if sky == Sky::Cloud && day {
+        g.text(x + 7, y, "\\ | /", W_YELLOW, None, x + 13);
+        g.text(x + 8, y + 1, ".-.", W_YELLOW, None, x + 13);
+    }
+    let cloud = if sky == Sky::Storm { W_GRAY } else { W_TEXT };
+    g.text(x + 1 + dx, y + 1, "  .--.", cloud, None, x + 13);
+    g.text(x + 1 + dx, y + 2, ".(    ).", cloud, None, x + 13);
+    g.text(x + 1 + dx, y + 3, "(___.__)_)", if sky == Sky::Storm { W_GRAY } else { W_DIM }, None, x + 13);
+    match sky {
+        Sky::Rain | Sky::Snow => {
+            for i in 0..4 {
+                let yy = y + 4 + ((t * 6.0 + i as f32 * 1.7) % 2.0) as i32;
+                let (c, col) = if sky == Sky::Rain { ('/', W_BLUE) } else { ('*', W_TEXT) };
+                g.put(x + 2 + i * 2 + dx, yy, c, col);
+            }
+        }
+        Sky::Fog => {
+            let s = (t * 2.0) as i32 % 2;
+            g.text(x + s, y + 4, "- - - - - -", W_DIM, None, x + 13);
+        }
+        Sky::Storm => {
+            if (t * 3.0) as i32 % 4 != 0 {
+                g.text(x + 4 + dx, y + 4, "/_", W_YELLOW, None, x + 13);
+                g.text(x + 5 + dx, y + 5, "/", W_YELLOW, None, x + 13);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn weather_panel(g: &mut Grid, state: &Nan) {
+    let (w, h) = (66, 22);
+    if g.cols < w + 2 || g.rows < h + 2 {
+        return;
+    }
+    let r = CellRect::new((g.cols - w) / 2, (g.rows - h) / 2, w, h);
+    g.fill(r, ' ', W_TEXT, BG);
+    g.frame(r, Line::Single, W_GRAY);
+    g.text(r.x + 2, r.y, " Weather ", W_TEXT, None, r.x + w);
+    let clock = Local::now().format(" %H:%M local ").to_string();
+    g.text(r.x + w - 14, r.y, &clock, W_DIM, None, r.x + w - 1);
+    let (x0, y0, right) = (r.x + 3, r.y, r.x + w - 2);
+
+    let st = state.weather.lock().unwrap();
+    let Some(d) = &st.data else {
+        let msg = match (&st.error, st.busy) {
+            (_, true) => "fetching weather...".to_string(),
+            (Some(e), _) => format!("no weather: {e}"),
+            _ => "waiting for data...".to_string(),
+        };
+        g.text(r.x + (w - msg.chars().count() as i32) / 2, r.y + h / 2, &msg, W_DIM, None, right);
+        return;
+    };
+    let t = state.start_time.elapsed().as_secs_f32();
+    let sky = crate::weather::Sky::from_code(d.code);
+
+    let x = g.text(x0, y0 + 2, &d.city, W_TEXT, None, right);
+    g.text(x + 1, y0 + 2, &format!("· {}", d.country), W_DIM, None, right);
+    sky_icon(g, x0, y0 + 4, sky, d.is_day, t);
+
+    let tc = temp_color(d.temp);
+    let tx = x0 + 15;
+    let deg = d.temp.round() as i64;
+    let bw = big_clock(g, tx, y0 + 4, &deg.to_string(), tc);
+    g.text(tx + bw, y0 + 4, "°C", tc, None, right);
+    g.text(tx, y0 + 10, crate::weather::describe(d.code), W_TEXT, None, right);
+    g.text(tx, y0 + 11, &format!("H {:.0}°  L {:.0}°", d.hi, d.lo), W_DIM, None, right);
+
+    let rx = r.x + w - 21;
+    for (i, (k, v)) in [
+        ("Humidity", format!("{:.0}%", d.humidity)),
+        ("Wind", format!("{:.0} km/h", d.wind)),
+        ("UV", format!("{:.0}", d.uv)),
+        ("Feels", format!("{:.0}°", d.feels)),
+    ]
+    .iter()
+    .enumerate()
+    {
+        g.text(rx, y0 + 4 + i as i32, &format!("{k:<10}{v}"), W_DIM, None, right);
+    }
+
+    // hourly
+    for cx in r.x + 1..r.x + w - 1 {
+        g.put(cx, y0 + 13, '─', W_LINE);
+        g.put(cx, y0 + 16, '─', W_LINE);
+    }
+    let (mn, mx): (f64, f64) = d.hourly.iter().fold((f64::MAX, f64::MIN), |(a, b), h| (a.min(h.1), b.max(h.1)));
+    for (i, (hour, temp, _)) in d.hourly.iter().enumerate() {
+        let x = x0 + i as i32 * 8;
+        g.text(x, y0 + 14, &format!("{hour:02}:00"), W_GRAY, None, right);
+        // warmest hours brightest
+        let warm = if mx - mn < 0.5 { 0.5 } else { (temp - mn) / (mx - mn) };
+        let col = if *temp >= 25.0 { W_ORANGE } else if *temp <= 0.0 { W_ICE } else if warm > 0.66 { W_TEXT } else { W_DIM };
+        g.text(x + 1, y0 + 15, &format!("{temp:.0}°"), col, None, right);
+    }
+    // five days
+    for (i, (day, code, hi, lo)) in d.daily.iter().enumerate() {
+        let x = x0 + i as i32 * 12;
+        let s = crate::weather::Sky::from_code(*code);
+        let sc = match s {
+            crate::weather::Sky::Sun => W_YELLOW,
+            crate::weather::Sky::Rain => W_BLUE,
+            crate::weather::Sky::Snow => W_ICE,
+            crate::weather::Sky::Storm => W_PURPLE,
+            _ => W_DIM,
+        };
+        let nx = g.text(x, y0 + 17, day, W_DIM, None, right);
+        g.put(nx + 1, y0 + 17, s.mini(), sc);
+        g.text(nx + 3, y0 + 17, &format!("{hi:.0}°"), W_TEXT, None, right);
+        g.text(x, y0 + 19, &format!("{lo:.0}°"), W_GRAY, None, right);
+        let bar = ((hi + 6.0) / 5.0).round().clamp(1.0, 8.0) as i32;
+        let bc = if *hi > 25.0 { W_ORANGE } else if *hi < 3.0 { W_ICE } else { W_BLUE };
+        for b in 0..bar {
+            g.put(x + b, y0 + 18, '─', bc);
+        }
+    }
+    let mins = d.fetched.elapsed().as_secs() / 60;
+    let upd = if mins == 0 { "Updated just now".to_string() } else { format!("Updated {mins} min ago") };
+    g.text(x0, r.y + h - 2, &upd, W_GRAY, None, right);
+    g.text(r.x + w - 17, r.y + h - 2, "open-meteo.com", W_GRAY, None, right);
+    g.text(r.x + 2, r.y + h - 1, " esc close ", W_GRAY, None, right);
+}
+
+// ── power menu ──
+
+/// (label, hotkey, action)
+pub const POWER_ITEMS: [(&str, char, &str); 5] = [
+    ("lock screen", 'l', "lock"),
+    ("log out", 'e', "logout"),
+    ("suspend", 's', "suspend"),
+    ("reboot", 'r', "reboot"),
+    ("power off", 'p', "poweroff"),
+];
+
+fn power_menu(g: &mut Grid, sel: usize) {
+    let r = centered(g, 34, POWER_ITEMS.len() as i32 + 4);
+    if r.w < 24 {
+        return;
+    }
+    panel(g, r, "power", RED);
+    for (i, (label, key, _)) in POWER_ITEMS.iter().enumerate() {
+        let y = r.y + 2 + i as i32;
+        let danger = i >= 3;
+        let color = if danger { RED } else { FG };
+        if i == sel {
+            g.fill(CellRect::new(r.x + 1, y, r.w - 2, 1), ' ', BG, color);
+            g.text(r.x + 3, y, &format!("> {label}"), BG, Some(color), r.x + r.w - 6);
+            g.text(r.x + r.w - 6, y, &format!("[{key}]"), BG, Some(color), r.x + r.w - 1);
+        } else {
+            g.text(r.x + 5, y, label, color, None, r.x + r.w - 6);
+            g.text(r.x + r.w - 6, y, &format!("[{key}]"), MID, None, r.x + r.w - 1);
+        }
+    }
+    g.text(r.x + 2, r.y + r.h - 1, " enter pick  esc cancel ", MID, None, r.x + r.w - 2);
+}

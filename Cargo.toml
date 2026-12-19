@@ -1,0 +1,8 @@
+[workspace]
+resolver = "2"
+members = ["nandm", "nande"]
+
+[profile.release]
+lto = true
+strip = true
+opt-level = 3

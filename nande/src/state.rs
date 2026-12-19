@@ -1,0 +1,728 @@
+//! Compositor state: smithay protocol states plus NaNDE's own model.
+//!
+//! Model: 9 global workspaces; every screen (output) shows exactly one of them,
+//! xmonad-style. Switching to a workspace that another screen shows swaps the two.
+
+use std::{ffi::OsString, sync::Arc};
+
+use smithay::{
+    backend::{
+        egl::EGLDevice,
+        renderer::{gles::GlesRenderer, ImportDma},
+        session::libseat::LibSeatSession,
+    },
+    desktop::{PopupManager, Space, Window, WindowSurfaceType},
+    input::{keyboard::XkbConfig, pointer::CursorImageStatus, Seat, SeatState},
+    output::Output,
+    reexports::{
+        calloop::{generic::Generic, EventLoop, Interest, LoopSignal, Mode, PostAction},
+        wayland_protocols::xdg::shell::server::xdg_toplevel,
+        wayland_server::{
+            backend::{ClientData, ClientId, DisconnectReason},
+            protocol::wl_surface::WlSurface,
+            Display, DisplayHandle,
+        },
+    },
+    utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
+    wayland::{
+        compositor::{with_states, CompositorClientState, CompositorState},
+        dmabuf::{DmabufFeedbackBuilder, DmabufGlobal, DmabufState},
+        output::OutputManagerState,
+        selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState},
+        shell::xdg::{decoration::XdgDecorationState, XdgShellState, XdgToplevelSurfaceData},
+        shm::ShmState,
+        socket::ListeningSocketSource,
+        viewporter::ViewporterState,
+        xdg_activation::XdgActivationState,
+    },
+};
+
+use crate::grid::CellRect;
+use crate::launcher::Launcher;
+use crate::notify::{self, Notification, Reason};
+use crate::stats::Stats;
+use crate::layout::{self, Workspace, WORKSPACES};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ModKey {
+    Super,
+    Alt,
+}
+
+impl ModKey {
+    pub fn label(self) -> &'static str {
+        match self {
+            ModKey::Super => "super",
+            ModKey::Alt => "alt",
+        }
+    }
+}
+
+pub struct Config {
+    pub modkey: ModKey,
+    pub terminal: Vec<String>,
+    pub xkb_layout: String,
+    pub xkb_variant: String,
+    pub xkb_options: Option<String>,
+    pub brain: bool,
+}
+
+/// A window placed on a screen.
+pub struct Tile {
+    pub window: Window,
+    pub frame: CellRect,
+    /// Client area in global logical pixels; the window is cropped to it.
+    pub area: Rectangle<i32, Logical>,
+    pub focused: bool,
+    pub floating: bool,
+}
+
+/// One output and the character grid laid over it.
+pub struct Screen {
+    pub output: Output,
+    pub origin: Point<i32, Logical>,
+    pub size: (i32, i32),
+    pub cols: i32,
+    pub rows: i32,
+    pub workspace: usize,
+    pub tiles: Vec<Tile>,
+    pub brain: crate::brain::Brain,
+    pub wall: Option<crate::wallpaper::Cells>,
+}
+
+impl Screen {
+    pub fn rect(&self) -> Rectangle<i32, Logical> {
+        Rectangle::new(self.origin, self.size.into())
+    }
+    /// Where windows may go: below the bar, above the hint line, 1-cell margin.
+    pub fn work_area(&self) -> CellRect {
+        CellRect::new(1, 2, self.cols - 2, self.rows - 4)
+    }
+}
+
+pub struct Nan {
+    pub start_time: std::time::Instant,
+    pub socket_name: OsString,
+    pub display_handle: DisplayHandle,
+    pub loop_signal: LoopSignal,
+
+    pub space: Space<Window>,
+    pub popups: PopupManager,
+    pub compositor_state: CompositorState,
+    pub xdg_shell_state: XdgShellState,
+    #[allow(dead_code)] // globals must stay alive
+    pub xdg_decoration_state: XdgDecorationState,
+    pub shm_state: ShmState,
+    #[allow(dead_code)]
+    pub output_manager_state: OutputManagerState,
+    #[allow(dead_code)]
+    pub viewporter_state: ViewporterState,
+    pub dmabuf_state: DmabufState,
+    pub dmabuf_global: Option<DmabufGlobal>,
+    pub seat_state: SeatState<Nan>,
+    pub data_device_state: DataDeviceState,
+    pub primary_selection_state: PrimarySelectionState,
+    pub activation_state: XdgActivationState,
+    pub seat: Seat<Self>,
+
+    pub config: Config,
+    pub workspaces: Vec<Workspace>,
+    pub screens: Vec<Screen>,
+    /// Index into `screens` that has keyboard focus.
+    pub active: usize,
+    pub cell_w: i32,
+    pub cell_h: i32,
+    pub pointer_loc: Point<f64, Logical>,
+    pub cursor_status: CursorImageStatus,
+    /// Set by the TTY backend; used for VT switching.
+    pub session: Option<LibSeatSession>,
+
+    pub launcher: Option<Launcher>,
+    pub dashboard: bool,
+    pub notifications: Vec<Notification>,
+    pub notify_conn: Option<zbus::blocking::Connection>,
+    pub stats: Stats,
+    pub osd: crate::media::OsdSlot,
+    pub lock: Option<crate::lock::Lock>,
+    pub lock_tx: Option<smithay::reexports::calloop::channel::Sender<Result<(), String>>>,
+    /// Hidden windows, most recent last. Not on any workspace.
+    pub minimized: Vec<Window>,
+    /// Touchpad swipe in progress: fingers, accumulated dx, dy.
+    pub gesture: Option<(u32, f64, f64)>,
+    /// Calendar overlay.
+    pub calendar: Option<crate::calendar::Calendar>,
+    /// Clickable spans of the bar, filled while drawing: (screen, x0, x1, what).
+    pub bar_hits: std::cell::RefCell<Vec<(usize, i32, i32, BarHit)>>,
+    /// Mouse move/resize of a floating window in progress.
+    pub drag: Option<Drag>,
+    /// Exit code 75 tells nande-session to start the new binary.
+    pub restart: bool,
+    pub wallpaper: Option<crate::wallpaper::Wallpaper>,
+    pub weather: crate::weather::Slot,
+    pub weather_panel: bool,
+    /// Power menu open, with the selected row.
+    pub power: Option<usize>,
+}
+
+pub struct Drag {
+    pub window: Window,
+    pub start: Point<f64, Logical>,
+    pub rect: CellRect,
+    pub resize: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BarHit {
+    Power,
+    Workspace(usize),
+    Minimized,
+    Clock,
+}
+
+impl Nan {
+    pub fn new(event_loop: &mut EventLoop<Nan>, display: Display<Self>, config: Config) -> Self {
+        let dh = display.handle();
+        let compositor_state = CompositorState::new::<Self>(&dh);
+        let xdg_shell_state = XdgShellState::new::<Self>(&dh);
+        let xdg_decoration_state = XdgDecorationState::new::<Self>(&dh);
+        let shm_state = ShmState::new::<Self>(&dh, vec![]);
+        let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
+        let viewporter_state = ViewporterState::new::<Self>(&dh);
+        let data_device_state = DataDeviceState::new::<Self>(&dh);
+        let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
+        let activation_state = XdgActivationState::new::<Self>(&dh);
+        let mut seat_state = SeatState::new();
+        let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
+        let xkb = XkbConfig {
+            layout: &config.xkb_layout,
+            variant: &config.xkb_variant,
+            options: config.xkb_options.clone(),
+            ..Default::default()
+        };
+        if let Err(e) = seat.add_keyboard(xkb, 300, 30) {
+            tracing::warn!("keymap {:?} failed ({e:?}), falling back to us", config.xkb_layout);
+            seat.add_keyboard(Default::default(), 300, 30).expect("keyboard");
+        }
+        seat.add_pointer();
+
+        let socket_name = init_listener(display, event_loop);
+
+        Self {
+            start_time: std::time::Instant::now(),
+            socket_name,
+            display_handle: dh,
+            loop_signal: event_loop.get_signal(),
+            space: Space::default(),
+            popups: PopupManager::default(),
+            compositor_state,
+            xdg_shell_state,
+            xdg_decoration_state,
+            shm_state,
+            output_manager_state,
+            viewporter_state,
+            dmabuf_state: DmabufState::new(),
+            dmabuf_global: None,
+            seat_state,
+            data_device_state,
+            primary_selection_state,
+            activation_state,
+            seat,
+            config,
+            workspaces: (0..WORKSPACES).map(|_| Workspace::default()).collect(),
+            screens: Vec::new(),
+            active: 0,
+            cell_w: 8,
+            cell_h: 16,
+            pointer_loc: (0.0, 0.0).into(),
+            cursor_status: CursorImageStatus::default_named(),
+            session: None,
+            launcher: None,
+            dashboard: false,
+            notifications: Vec::new(),
+            notify_conn: None,
+            stats: Stats::new(),
+            osd: Default::default(),
+            lock: None,
+            lock_tx: None,
+            minimized: Vec::new(),
+            gesture: None,
+            calendar: None,
+            bar_hits: Default::default(),
+            drag: None,
+            restart: false,
+            weather: Default::default(),
+            weather_panel: false,
+            power: None,
+            wallpaper: crate::wallpaper::find().and_then(|p| {
+                crate::wallpaper::Wallpaper::load(&p)
+                    .inspect(|_| tracing::info!("wallpaper {}", p.display()))
+                    .map_err(|e| tracing::warn!("wallpaper: {e}"))
+                    .ok()
+            }),
+        }
+    }
+
+    /// Advertise linux-dmabuf so GPU clients skip the shm copy.
+    pub fn init_dmabuf(&mut self, renderer: &GlesRenderer) {
+        let formats = renderer.dmabuf_formats();
+        let node = EGLDevice::device_for_display(renderer.egl_context().display())
+            .ok()
+            .and_then(|d| d.try_get_render_node().ok().flatten());
+        let feedback = node.and_then(|n| DmabufFeedbackBuilder::new(n.dev_id(), formats.clone()).build().ok());
+        let global = match feedback {
+            Some(fb) => self
+                .dmabuf_state
+                .create_global_with_default_feedback::<Nan>(&self.display_handle, &fb),
+            None => self.dmabuf_state.create_global::<Nan>(&self.display_handle, formats),
+        };
+        self.dmabuf_global = Some(global);
+    }
+
+    // ── screens ──
+
+    pub fn add_screen(&mut self, output: Output, w: i32, h: i32) {
+        let x = self.screens.iter().map(|s| s.origin.x + s.size.0).max().unwrap_or(0);
+        let shown: Vec<usize> = self.screens.iter().map(|s| s.workspace).collect();
+        let workspace = (0..WORKSPACES).find(|i| !shown.contains(i)).unwrap_or(0);
+        self.space.map_output(&output, (x, 0));
+        if self.screens.is_empty() {
+            self.pointer_loc = ((x + w / 2) as f64, (h / 2) as f64).into();
+        }
+        self.screens.push(Screen {
+            output,
+            origin: (x, 0).into(),
+            size: (w, h),
+            cols: w / self.cell_w,
+            rows: h / self.cell_h,
+            workspace,
+            tiles: Vec::new(),
+            brain: crate::brain::Brain::new(w / self.cell_w, h / self.cell_h),
+            wall: self
+                .wallpaper
+                .as_ref()
+                .map(|wp| wp.render(w / self.cell_w, h / self.cell_h, self.cell_w, self.cell_h)),
+        });
+        self.relayout();
+    }
+
+    pub fn resize_screen(&mut self, output: &Output, w: i32, h: i32) {
+        if let Some(s) = self.screens.iter_mut().find(|s| s.output == *output) {
+            if s.size != (w, h) {
+                s.size = (w, h);
+                s.cols = w / self.cell_w;
+                s.rows = h / self.cell_h;
+                s.brain.resize(s.cols, s.rows);
+                if let Some(wp) = &self.wallpaper {
+                    s.wall = Some(wp.render(s.cols, s.rows, self.cell_w, self.cell_h));
+                }
+                self.relayout();
+            }
+        }
+    }
+
+    pub fn remove_screen(&mut self, output: &Output) {
+        let Some(i) = self.screens.iter().position(|s| s.output == *output) else {
+            return;
+        };
+        self.space.unmap_output(output);
+        self.screens.remove(i);
+        // re-pack remaining screens left to right
+        let mut x = 0;
+        for s in &mut self.screens {
+            s.origin = (x, 0).into();
+            self.space.map_output(&s.output, (x, 0));
+            x += s.size.0;
+        }
+        if self.active >= self.screens.len() {
+            self.active = self.screens.len().saturating_sub(1);
+        }
+        self.relayout();
+    }
+
+    pub fn screen_at(&self, p: Point<f64, Logical>) -> Option<usize> {
+        self.screens.iter().position(|s| s.rect().to_f64().contains(p))
+    }
+
+    pub fn screen_of(&self, output: &Output) -> Option<usize> {
+        self.screens.iter().position(|s| s.output == *output)
+    }
+
+    pub fn current_ws(&self) -> usize {
+        self.screens.get(self.active).map(|s| s.workspace).unwrap_or(0)
+    }
+    pub fn ws(&self) -> &Workspace {
+        &self.workspaces[self.current_ws()]
+    }
+    pub fn ws_mut(&mut self) -> &mut Workspace {
+        let i = self.current_ws();
+        &mut self.workspaces[i]
+    }
+
+    /// Show workspace `i` on the active screen, swapping with whoever shows it.
+    pub fn view(&mut self, i: usize) {
+        let Some(cur) = self.screens.get(self.active).map(|s| s.workspace) else {
+            return;
+        };
+        if let Some(other) = self.screens.iter().position(|s| s.workspace == i) {
+            self.screens[other].workspace = cur;
+        }
+        self.screens[self.active].workspace = i;
+    }
+
+    // ── layout ──
+
+    /// Recompute tiles on every screen, configure + place windows, update focus.
+    pub fn relayout(&mut self) {
+        let (cw, ch) = (self.cell_w, self.cell_h);
+        let visible: Vec<usize> = self.screens.iter().map(|s| s.workspace).collect();
+
+        let mapped: Vec<Window> = self.space.elements().cloned().collect();
+        for w in mapped {
+            let shown = visible.iter().any(|&i| self.workspaces[i].windows.contains(&w));
+            if !shown {
+                self.space.unmap_elem(&w);
+            }
+        }
+
+        for si in 0..self.screens.len() {
+            let wsi = self.screens[si].workspace;
+            let area = self.screens[si].work_area();
+            self.auto_float(wsi, area);
+            let s = &self.screens[si];
+            let ws = &mut self.workspaces[wsi];
+            // the focused floating window comes to the top
+            if let Some(f) = ws.focused().cloned() {
+                ws.raise(&f);
+            }
+            let ws = &self.workspaces[wsi];
+            let focused_w = ws.focused().cloned();
+            let tiled: Vec<&Window> = ws.windows.iter().filter(|w| ws.float_rect(w).is_none()).collect();
+            let rects = if area.w > 12 && area.h > 6 {
+                layout::tile(tiled.len(), area, ws.ratio)
+            } else {
+                vec![]
+            };
+            let origin = s.origin;
+            let screen_active = si == self.active;
+            let mut placed: Vec<(Window, CellRect, bool)> = tiled.iter().map(|w| (*w).clone()).zip(rects).map(|(w, r)| (w, r, false)).collect();
+            // floats after tiles, bottom to top, kept inside the work area
+            for (w, r) in &ws.floating {
+                placed.push((w.clone(), clamp_rect(*r, area), true));
+            }
+            let mut tiles = Vec::with_capacity(placed.len());
+            for (w, frame, floating) in placed {
+                let focused = screen_active && focused_w.as_ref() == Some(&w);
+                let inner = frame.inner();
+                let size = (inner.w * cw, inner.h * ch);
+                let loc = origin + Point::from((inner.x * cw, inner.y * ch));
+                configure(&w, size, focused);
+                // floats are always raised so they stay above tiles in the space too
+                self.space.map_element(w.clone(), loc, focused || floating);
+                tiles.push(Tile {
+                    window: w,
+                    frame,
+                    area: Rectangle::new(loc, size.into()),
+                    focused,
+                    floating,
+                });
+            }
+            // render order is front to back: top float first, tiles last
+            tiles.reverse();
+            self.screens[si].tiles = tiles;
+        }
+
+        // nothing gets keys while locked
+        let focus = if self.lock.is_some() {
+            None
+        } else {
+            self.ws().focused().and_then(|w| w.toplevel()).map(|t| t.wl_surface().clone())
+        };
+        let keyboard = self.seat.get_keyboard().unwrap();
+        if keyboard.current_focus() != focus {
+            keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+        }
+    }
+
+    pub fn find_window(&self, surface: &WlSurface) -> Option<(usize, Window)> {
+        self.workspaces.iter().enumerate().find_map(|(i, ws)| {
+            ws.windows
+                .iter()
+                .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == surface))
+                .map(|w| (i, w.clone()))
+        })
+    }
+
+    pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+        self.space.element_under(pos).and_then(|(window, location)| {
+            window
+                .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
+                .map(|(s, p)| (s, (p + location).to_f64()))
+        })
+    }
+
+    pub fn spawn(&self, cmd: &[String]) {
+        let Some((prog, args)) = cmd.split_first() else {
+            return;
+        };
+        match std::process::Command::new(prog).args(args).spawn() {
+            // reap it when it exits so it does not linger as a zombie
+            Ok(mut child) => {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+            }
+            Err(e) => tracing::warn!("spawn {prog}: {e}"),
+        }
+    }
+
+    // ── notifications ──
+
+    pub fn notification(&mut self, msg: notify::Msg) {
+        match msg {
+            notify::Msg::Show(n) => match self.notifications.iter_mut().find(|x| x.id == n.id) {
+                Some(old) => *old = n,
+                None => self.notifications.push(n),
+            },
+            notify::Msg::Close(id) => self.drop_notification(id, Reason::Closed),
+        }
+    }
+
+    pub fn drop_notification(&mut self, id: u32, reason: Reason) {
+        let before = self.notifications.len();
+        self.notifications.retain(|n| n.id != id);
+        if self.notifications.len() != before {
+            if let Some(conn) = &self.notify_conn {
+                notify::emit_closed(conn, id, reason);
+            }
+        }
+    }
+
+    // ── floating ──
+
+    /// Frame for a window that starts floating: its own size if it has one, centered.
+    pub fn float_frame(&self, w: &Window, area: CellRect) -> CellRect {
+        let g = w.geometry().size;
+        let (cols, rows) = if g.w > 40 && g.h > 40 {
+            ((g.w + self.cell_w - 1) / self.cell_w + 2, (g.h + self.cell_h - 1) / self.cell_h + 2)
+        } else {
+            (area.w * 3 / 5, area.h * 3 / 5)
+        };
+        let (cols, rows) = (cols.min(area.w), rows.min(area.h));
+        CellRect::new(area.x + (area.w - cols) / 2, area.y + (area.h - rows) / 2, cols, rows)
+    }
+
+    /// Dialogs (toplevels with a parent) float unless the user tiled them.
+    fn auto_float(&mut self, wsi: usize, area: CellRect) {
+        let ws = &self.workspaces[wsi];
+        let new: Vec<Window> = ws
+            .windows
+            .iter()
+            .filter(|w| ws.float_rect(w).is_none() && !ws.forced_tiled.contains(w))
+            .filter(|w| w.toplevel().is_some_and(|t| t.parent().is_some()))
+            .cloned()
+            .collect();
+        for w in new {
+            let r = self.float_frame(&w, area);
+            self.workspaces[wsi].set_float(&w, r);
+        }
+    }
+
+    pub fn toggle_float(&mut self) {
+        let Some(w) = self.ws().focused().cloned() else { return };
+        let area = match self.screens.get(self.active) {
+            Some(s) => s.work_area(),
+            None => return,
+        };
+        if self.ws().float_rect(&w).is_some() {
+            self.ws_mut().unfloat(&w);
+        } else {
+            let r = self.float_frame(&w, area);
+            self.ws_mut().set_float(&w, r);
+        }
+        self.relayout();
+    }
+
+    /// Move (dx, dy) or resize (dw, dh) the focused floating window, in cells.
+    pub fn nudge_float(&mut self, dx: i32, dy: i32, dw: i32, dh: i32) {
+        let Some(w) = self.ws().focused().cloned() else { return };
+        let Some(r) = self.ws().float_rect(&w) else { return };
+        let r = CellRect::new(r.x + dx, r.y + dy, (r.w + dw).max(12), (r.h + dh).max(4));
+        self.ws_mut().set_float(&w, r);
+        self.relayout();
+    }
+
+    /// Start dragging `w`; a tiled window is made floating at its current frame.
+    pub fn begin_drag(&mut self, w: Window, resize: bool) {
+        let si = self.active;
+        let frame = self
+            .screens
+            .get(si)
+            .and_then(|s| s.tiles.iter().find(|t| t.window == w).map(|t| t.frame));
+        let rect = match self.ws().float_rect(&w).or(frame) {
+            Some(r) => r,
+            None => return,
+        };
+        let ws = self.ws_mut();
+        ws.set_float(&w, rect);
+        if let Some(i) = ws.windows.iter().position(|x| *x == w) {
+            ws.focus = i;
+        }
+        self.drag = Some(Drag { window: w, start: self.pointer_loc, rect, resize });
+        self.relayout();
+    }
+
+    pub fn update_drag(&mut self) {
+        let Some(d) = &self.drag else { return };
+        let delta = self.pointer_loc - d.start;
+        let dc = (delta.x / self.cell_w as f64).round() as i32;
+        let dr = (delta.y / self.cell_h as f64).round() as i32;
+        let r = d.rect;
+        let r = if d.resize {
+            CellRect::new(r.x, r.y, (r.w + dc).max(12), (r.h + dr).max(4))
+        } else {
+            CellRect::new(r.x + dc, r.y + dr, r.w, r.h)
+        };
+        let w = d.window.clone();
+        let ws = self.ws_mut();
+        if ws.float_rect(&w) != Some(r) {
+            ws.set_float(&w, r);
+            self.relayout();
+        }
+    }
+
+    // ── minimize ──
+
+    pub fn minimize(&mut self, w: &Window) {
+        if let Some((i, w)) = w.toplevel().and_then(|t| self.find_window(t.wl_surface())) {
+            self.workspaces[i].remove(&w);
+            // tell the client it lost focus, so a later restore is a real state change
+            if let Some(tl) = w.toplevel() {
+                tl.with_pending_state(|s| s.states.unset(xdg_toplevel::State::Activated));
+                if tl.is_initial_configure_sent() {
+                    tl.send_pending_configure();
+                }
+            }
+            self.minimized.retain(|x| *x != w);
+            self.minimized.push(w);
+            tracing::info!("minimize: {} hidden", self.minimized.len());
+            self.relayout();
+        }
+    }
+
+    /// Bring back the most recently minimized window onto the current workspace.
+    pub fn restore(&mut self) {
+        tracing::info!("restore: {} hidden", self.minimized.len());
+        if let Some(w) = self.minimized.pop() {
+            let ws = self.ws_mut();
+            let at = if ws.windows.is_empty() { 0 } else { ws.focus + 1 };
+            ws.windows.insert(at, w.clone());
+            ws.focus = at;
+            self.relayout();
+            // clients that track minimize themselves (Chromium) wake on a fresh configure
+            if let Some(tl) = w.toplevel() {
+                if tl.is_initial_configure_sent() {
+                    tl.send_configure();
+                }
+            }
+        }
+    }
+
+    pub fn expire_notifications(&mut self) {
+        let now = std::time::Instant::now();
+        let expired: Vec<u32> = self
+            .notifications
+            .iter()
+            .filter(|n| n.expires.is_some_and(|t| t <= now))
+            .map(|n| n.id)
+            .collect();
+        for id in expired {
+            self.drop_notification(id, Reason::Expired);
+        }
+    }
+}
+
+/// Keep at least the title row and a corner of a floating frame on screen.
+fn clamp_rect(r: CellRect, area: CellRect) -> CellRect {
+    let w = r.w.clamp(12, area.w.max(12));
+    let h = r.h.clamp(4, area.h.max(4));
+    let x = r.x.clamp(area.x - w + 8, area.x + area.w - 8);
+    let y = r.y.clamp(area.y, area.y + area.h - 2);
+    CellRect::new(x, y, w, h)
+}
+
+fn configure(w: &Window, size: (i32, i32), focused: bool) {
+    let Some(tl) = w.toplevel() else {
+        return;
+    };
+    tl.with_pending_state(|s| {
+        s.size = Some(size.into());
+        for st in [
+            xdg_toplevel::State::TiledLeft,
+            xdg_toplevel::State::TiledRight,
+            xdg_toplevel::State::TiledTop,
+            xdg_toplevel::State::TiledBottom,
+        ] {
+            s.states.set(st);
+        }
+        if focused {
+            s.states.set(xdg_toplevel::State::Activated);
+        } else {
+            s.states.unset(xdg_toplevel::State::Activated);
+        }
+    });
+    if tl.is_initial_configure_sent() {
+        tl.send_pending_configure();
+    }
+}
+
+pub fn window_title(w: &Window) -> String {
+    let Some(tl) = w.toplevel() else {
+        return String::new();
+    };
+    with_states(tl.wl_surface(), |states| {
+        states
+            .data_map
+            .get::<XdgToplevelSurfaceData>()
+            .and_then(|d| {
+                let d = d.lock().unwrap();
+                d.title.clone().or_else(|| d.app_id.clone())
+            })
+            .unwrap_or_default()
+    })
+}
+
+fn init_listener(display: Display<Nan>, event_loop: &mut EventLoop<Nan>) -> OsString {
+    let socket = ListeningSocketSource::new_auto().expect("wayland socket");
+    let name = socket.socket_name().to_os_string();
+    let handle = event_loop.handle();
+    handle
+        .insert_source(socket, |stream, _, state| {
+            if let Err(e) = state
+                .display_handle
+                .insert_client(stream, Arc::new(ClientState::default()))
+            {
+                tracing::warn!("client insert failed: {e}");
+            }
+        })
+        .expect("socket source");
+    handle
+        .insert_source(Generic::new(display, Interest::READ, Mode::Level), |_, display, state| {
+            // SAFETY: the display is never dropped while the loop runs
+            unsafe {
+                display.get_mut().dispatch_clients(state).unwrap();
+            }
+            Ok(PostAction::Continue)
+        })
+        .expect("display source");
+    name
+}
+
+#[derive(Default)]
+pub struct ClientState {
+    pub compositor_state: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}

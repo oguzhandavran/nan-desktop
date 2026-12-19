@@ -1,0 +1,299 @@
+//! Backend-independent scene for one screen: pointer, popups, windows
+//! (cropped to their tile), and the ASCII grid layer at the back.
+
+use std::time::Duration;
+
+use smithay::{
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            element::{
+                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
+                surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement},
+                utils::CropRenderElement,
+                Kind,
+            },
+            gles::GlesRenderer,
+        },
+    },
+    desktop::{utils::send_frames_surface_tree, PopupManager},
+    input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData},
+    output::Output,
+    render_elements,
+    utils::{IsAlive, Physical, Point, Rectangle, Scale, Transform},
+    wayland::compositor::with_states,
+};
+
+use crate::desktop;
+use crate::grid::{Grid, Raster};
+use crate::state::Nan;
+
+render_elements! {
+    pub NanElement<=GlesRenderer>;
+    Surface=WaylandSurfaceRenderElement<GlesRenderer>,
+    Cropped=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
+    Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
+}
+
+/// CPU-side ASCII layer, re-rasterized only where cells change.
+pub struct GridLayer {
+    pub raster: Raster,
+    buffer: MemoryRenderBuffer,
+    prev: Option<Grid>,
+    size: (i32, i32),
+}
+
+impl GridLayer {
+    pub fn new(raster: Raster) -> Self {
+        Self {
+            raster,
+            buffer: MemoryRenderBuffer::new(Fourcc::Argb8888, (1, 1), 1, Transform::Normal, None),
+            prev: None,
+            size: (0, 0),
+        }
+    }
+
+    fn resize(&mut self, cols: i32, rows: i32) {
+        let size = (cols.max(1) * self.raster.cell_w, rows.max(1) * self.raster.cell_h);
+        if size != self.size {
+            self.buffer = MemoryRenderBuffer::new(Fourcc::Argb8888, size, 1, Transform::Normal, None);
+            self.prev = None;
+            self.size = size;
+        }
+    }
+
+    /// Force a full redraw (e.g. after a VT switch).
+    pub fn invalidate(&mut self) {
+        self.prev = None;
+    }
+
+    /// Re-compose screen `si` and upload changed cells.
+    pub fn update(&mut self, state: &Nan, si: usize) {
+        self.update_with(state, si, desktop::compose(state, si));
+    }
+
+    /// Overlay variant. Returns false if the overlay is empty (skip drawing it).
+    pub fn update_overlay(&mut self, state: &Nan, si: usize) -> bool {
+        let grid = crate::overlay::compose(state, si);
+        let visible = !grid.is_clear();
+        self.update_with(state, si, grid);
+        visible
+    }
+
+    fn update_with(&mut self, state: &Nan, si: usize, grid: Grid) {
+        let s = &state.screens[si];
+        self.resize(s.cols, s.rows);
+        if self.prev.as_ref() == Some(&grid) {
+            return;
+        }
+        let raster = &mut self.raster;
+        let prev = self.prev.as_ref();
+        let mut ctx = self.buffer.render();
+        let _ = ctx.draw(|buf| Ok::<_, ()>(raster.draw(&grid, prev, buf)));
+        drop(ctx);
+        self.prev = Some(grid);
+    }
+}
+
+// ── pointer art: X outline, . fill ──
+
+const ARROW: &[&str] = &[
+    "X",
+    "XX",
+    "X.X",
+    "X..X",
+    "X...X",
+    "X....X",
+    "X.....X",
+    "X......X",
+    "X.......X",
+    "X........X",
+    "X.....XXXXX",
+    "X..X..X",
+    "X.X X..X",
+    "XX  X..X",
+    "X    X..X",
+    "     X..X",
+    "      XX",
+];
+
+const IBEAM: &[&str] = &[
+    "XXX XXX",
+    "X..X..X",
+    "XXX.XXX",
+    "  X.X",
+    "  X.X",
+    "  X.X",
+    "  X.X",
+    "  X.X",
+    "  X.X",
+    "  X.X",
+    "  X.X",
+    "  X.X",
+    "  X.X",
+    "XXX.XXX",
+    "X..X..X",
+    "XXX XXX",
+];
+
+fn pixel_art(rows: &[&str]) -> MemoryRenderBuffer {
+    let w = rows.iter().map(|r| r.len()).max().unwrap_or(1) as i32;
+    let h = rows.len() as i32;
+    let mut px = vec![0u8; (w * h * 4) as usize];
+    for (y, row) in rows.iter().enumerate() {
+        for (x, c) in row.chars().enumerate() {
+            let o = (y * w as usize + x) * 4;
+            let bgra = match c {
+                'X' => [0xb8, 0xff, 0xa6, 0xff],
+                '.' => [0x00, 0x00, 0x00, 0xff],
+                _ => continue,
+            };
+            px[o..o + 4].copy_from_slice(&bgra);
+        }
+    }
+    MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None)
+}
+
+pub struct Pointers {
+    arrow: MemoryRenderBuffer,
+    ibeam: MemoryRenderBuffer,
+}
+
+impl Pointers {
+    pub fn new() -> Self {
+        Self {
+            arrow: pixel_art(ARROW),
+            ibeam: pixel_art(IBEAM),
+        }
+    }
+}
+
+fn pointer_elements(state: &Nan, renderer: &mut GlesRenderer, pointers: &Pointers, pos: Point<i32, Physical>) -> Vec<NanElement> {
+    let mut out = Vec::new();
+    let named = |icon: CursorIcon| match icon {
+        CursorIcon::Text | CursorIcon::VerticalText => (&pointers.ibeam, Point::from((3, 8))),
+        _ => (&pointers.arrow, Point::from((0, 0))),
+    };
+    let (buf, hot) = match &state.cursor_status {
+        CursorImageStatus::Hidden => return out,
+        CursorImageStatus::Surface(s) if s.alive() => {
+            let hotspot = with_states(s, |st| {
+                st.data_map
+                    .get::<CursorImageSurfaceData>()
+                    .map(|d| d.lock().unwrap().hotspot)
+                    .unwrap_or_default()
+            });
+            let at = pos - Point::from((hotspot.x, hotspot.y));
+            out.extend(render_elements_from_surface_tree(renderer, s, at, 1.0, 1.0, Kind::Cursor));
+            return out;
+        }
+        CursorImageStatus::Named(icon) => named(*icon),
+        CursorImageStatus::Surface(_) => named(CursorIcon::Default),
+    };
+    let at = (pos - hot).to_f64();
+    match MemoryRenderBufferRenderElement::from_buffer(renderer, at, buf, None, None, None, Kind::Cursor) {
+        Ok(e) => out.push(NanElement::Memory(e)),
+        Err(e) => tracing::warn!("pointer upload failed: {e:?}"),
+    }
+    out
+}
+
+/// Front-to-back element list for screen `si`.
+pub fn elements(
+    state: &Nan,
+    si: usize,
+    renderer: &mut GlesRenderer,
+    layer: &GridLayer,
+    overlay: Option<&GridLayer>,
+    pointers: Option<&Pointers>,
+) -> Vec<NanElement> {
+    let scale = Scale::from(1.0);
+    let screen = &state.screens[si];
+    let origin = screen.origin;
+    let mut out: Vec<NanElement> = Vec::new();
+
+    if let Some(p) = pointers {
+        if state.screen_at(state.pointer_loc) == Some(si) {
+            let pos = (state.pointer_loc - origin.to_f64()).to_physical(scale).to_i32_round();
+            out.extend(pointer_elements(state, renderer, p, pos));
+        }
+    }
+
+    if let Some(o) = overlay {
+        match MemoryRenderBufferRenderElement::from_buffer(renderer, (0.0, 0.0), &o.buffer, None, None, None, Kind::Unspecified) {
+            Ok(e) => out.push(NanElement::Memory(e)),
+            Err(e) => tracing::warn!("overlay upload failed: {e:?}"),
+        }
+    }
+
+    // locked: the opaque lock grid only, never client content
+    if state.lock.is_some() {
+        return out;
+    }
+
+    let mut popups = Vec::new();
+    let mut windows = Vec::new();
+    for t in &screen.tiles {
+        let Some(tl) = t.window.toplevel() else { continue };
+        let Some(loc) = state.space.element_location(&t.window) else { continue };
+        let geo_loc = t.window.geometry().loc;
+        // where the surface's (0,0) lands, relative to this screen
+        let render_loc: Point<i32, Physical> = (loc - geo_loc - origin).to_physical_precise_round(scale);
+        let surface = tl.wl_surface();
+
+        for (popup, offset) in PopupManager::popups_for_surface(surface) {
+            let off = (geo_loc + offset - popup.geometry().loc).to_physical_precise_round(scale);
+            popups.extend(render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<_>>(
+                renderer,
+                popup.wl_surface(),
+                render_loc + off,
+                scale,
+                1.0,
+                Kind::Unspecified,
+            ));
+        }
+
+        let crop: Rectangle<i32, Physical> = Rectangle::new(
+            (t.area.loc - origin).to_physical(1),
+            t.area.size.to_physical(1),
+        );
+        let elems: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+            render_elements_from_surface_tree(renderer, surface, render_loc, scale, 1.0, Kind::Unspecified);
+        windows.extend(
+            elems
+                .into_iter()
+                .filter_map(|e| CropRenderElement::from_element(e, scale, crop))
+                .map(NanElement::Cropped),
+        );
+    }
+    out.extend(popups.into_iter().map(NanElement::Surface));
+    out.extend(windows);
+
+    match MemoryRenderBufferRenderElement::from_buffer(
+        renderer,
+        (0.0, 0.0),
+        &layer.buffer,
+        None,
+        None,
+        None,
+        Kind::Unspecified,
+    ) {
+        Ok(e) => out.push(NanElement::Memory(e)),
+        Err(e) => tracing::warn!("grid upload failed: {e:?}"),
+    }
+    out
+}
+
+/// Frame callbacks for everything shown on screen `si`.
+pub fn send_frames(state: &Nan, si: usize, output: &Output) {
+    let now = state.start_time.elapsed();
+    for t in &state.screens[si].tiles {
+        t.window.send_frame(output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));
+    }
+    if let CursorImageStatus::Surface(s) = &state.cursor_status {
+        if state.screen_at(state.pointer_loc) == Some(si) {
+            send_frames_surface_tree(s, output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));
+        }
+    }
+}
+

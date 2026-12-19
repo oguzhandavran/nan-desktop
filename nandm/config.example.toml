@@ -1,0 +1,41 @@
+# NaNDM config: /etc/nandm/config.toml
+# Every key is optional. Test changes without logging out:
+#   nandm --demo --config /etc/nandm/config.toml
+
+# green | amber | cyan | red | magenta | blue | mono
+theme = "green"
+# Override single colors with ANSI names:
+# black red green yellow blue magenta cyan gray darkgray
+# lightred lightgreen lightyellow lightblue lightmagenta lightcyan white
+#fg = "green"
+#accent = "lightgreen"
+
+# Above the login box:
+#   "clock"           big HH:MM (default)
+#   "text:OZI"        any text in the block font (A-Z, 0-9, Turkish letters, : - . ! ? /)
+#   "none"            nothing
+#   "nan"             the old NaN logo
+#   "/etc/nandm/art.txt"   your own ASCII art file
+art = "clock"
+
+# Line under the art. {hostname} {user} {date} {time}
+greeting = "{hostname}  -  {date}"
+
+rain = true
+rain_density = 45
+rain_glyphs = "01Na:./|\\+"
+
+box_title = "login"
+# double | single | rounded | thick
+border = "double"
+
+[security]
+# Wrong passwords before the LOCKDOWN screen (0 = off).
+lock_after = 3
+# Wrong pattern locks the terminal: 30s, then 60s, 120s ... up to the max.
+lockout_secs = 30
+lockout_max_secs = 900
+# Red flash, shake, glitch on every failure.
+effects = true
+# Terminal bell (PC speaker beep on the VT).
+beep = true
