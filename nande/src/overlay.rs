@@ -803,8 +803,10 @@ fn help(g: &mut Grid, state: &Nan) {
     let groups: [(&str, &[(&str, &str)]); 4] = [
         ("windows", &[
             ("enter", "terminal"), ("d", "launcher"), ("q", "close"), ("j / k", "focus"),
-            ("shift+j / k", "swap"), ("h / l", "master size"), ("space", "promote"), ("f", "float"),
-            ("shift+f", "fullscreen"), ("t", "monocle"),
+            ("arrows", "focus that way"), ("shift+arrows", "swap that way"),
+            ("shift+j / k", "swap"), ("h / l", "master size"), ("shift+h / l", "window size"),
+            ("space", "promote"), ("f", "float"), ("shift+f", "fullscreen"), ("t", "monocle"),
+            ("tab", "next layout"), (", / .", "fewer, more masters"),
             ("drag", "move / resize"), ("m / shift+m", "minimize, restore"),
         ]),
         ("workspaces", &[
@@ -817,7 +819,7 @@ fn help(g: &mut Grid, state: &Nan) {
         ]),
         ("session", &[
             ("esc", "lock"), ("shift+p", "power menu"), ("print", "screenshot"),
-            ("shift+space", "next layout"), ("shift+r", "restart nande"), ("shift+e", "quit"),
+            ("shift+space", "keyboard layout"), ("shift+r", "restart nande"), ("shift+e", "quit"),
         ]),
     ];
     let rows: i32 = groups.iter().map(|(_, k)| k.len() as i32 + 2).sum();

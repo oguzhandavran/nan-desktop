@@ -13,6 +13,11 @@
 # background = "dots"           # dots | brain | ~/path/to/picture.jpg
 # city = "Istanbul"             # weather; default: from the time zone
 # screenshot_dir = "~/Pictures/Screenshots"
+# layout = "tile"               # tile | bstack | grid | columns (mod+tab steps through)
+# master = 1                    # windows in the master area (mod+, / mod+.)
+# ratio = 0.55                  # master share (mod+h / mod+l)
+# gap = 1                       # cells between windows, 0..4
+# border = "single"             # single | double
 
 [keyboard]
 # layout = "tr,us"              # several layouts: mod+shift+space or a click on the bar switches

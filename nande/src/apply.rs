@@ -45,6 +45,20 @@ impl Nan {
 
     /// Push settings into the seat and devices. `old` = previous config (None at start).
     pub fn apply_config(&mut self, old: Option<&Config>) {
+        // workspace defaults: at start, and on every workspace when they change
+        let g = &self.config.general;
+        let ws_changed = old.is_none_or(|o| o.general.layout != g.layout || o.general.master != g.master || o.general.ratio != g.ratio);
+        if ws_changed {
+            let (layout, master, ratio) = (self.config.layout(), g.master.unwrap_or(1).max(1), g.ratio.map(|r| r.clamp(0.2, 0.8)));
+            for ws in &mut self.workspaces {
+                ws.layout = layout;
+                ws.nmaster = master;
+                if let Some(r) = ratio {
+                    ws.ratio = r;
+                }
+            }
+            self.relayout();
+        }
         let keyboard = self.seat.get_keyboard().unwrap();
         let c = &self.config;
         let xkb_changed = old.is_none_or(|o| {

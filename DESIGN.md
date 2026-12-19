@@ -58,7 +58,7 @@ Tüm paneller `ui::open` ile açılır:
 ## Bar
 
 - Tek satır, sadece metin, aralarda `│` (`LINE`).
-- Sol: `nan`, çalışma alanları (`[1]` aktif, ` 2 ` dolu, soluk boş), `M3` monocle, `_2` küçültülmüş.
+- Sol: `nan`, çalışma alanları (`[1]` aktif, ` 2 ` dolu, soluk boş), yerleşim simgesi (`[]=` tile, `TTT` bstack, `###` grid, `|||` columns, `[3]` monocle; tıklayınca sonraki), `_2` küçültülmüş.
 - Orta: odaklı pencerenin başlığı.
 - Sağ: göstergeler `MID`, uyarı halinde `ORANGE`/`RED`. Sonra saat.
 - Kısaltma yok: `bluetooth`, `wifi`, `vol`. Okunmayan kısaltmalar (`bt`) kullanılmaz.

@@ -54,7 +54,8 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
     for t in screen.tiles.iter().filter(|t| !t.floating && !t.fullscreen) {
         let f = t.frame;
         g.fill(f.inner(), ' ', BG, BG);
-        let (line, color) = if t.focused { (Line::Single, ACCENT) } else { (Line::Single, LINE) };
+        let line = state.config.border();
+        let color = if t.focused { ACCENT } else { LINE };
         g.fill(CellRect::new(f.x, f.y, f.w, 1), ' ', BG, BG);
         g.frame(f, line, color);
         let title = window_title(&t.window);
@@ -95,9 +96,22 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
         x = g.text(x, 0, &label, color, None, cols);
         hits.push((si, x0, x, BarHit::Workspace(i)));
     }
-    if state.workspaces[screen.workspace].monocle {
-        let n = state.workspaces[screen.workspace].windows.len();
-        x = g.text(x + 1, 0, &format!("M{n}"), ACCENT, None, cols);
+    // layout symbol, dwm style; a click steps to the next layout
+    {
+        let ws = &state.workspaces[screen.workspace];
+        let x0 = x + 1;
+        if ws.monocle {
+            x = g.text(x0, 0, &format!("[{}]", ws.windows.len()), ACCENT, None, cols);
+        } else {
+            let sym = match ws.layout {
+                crate::layout::Layout::Tile => "[]=",
+                crate::layout::Layout::BStack => "TTT",
+                crate::layout::Layout::Grid => "###",
+                crate::layout::Layout::Columns => "|||",
+            };
+            x = g.text(x0, 0, sym, FAINT, None, cols);
+        }
+        hits.push((si, x0, x, BarHit::LayoutCycle));
     }
     if !state.minimized.is_empty() {
         let x0 = x + 1;

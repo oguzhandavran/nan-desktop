@@ -24,6 +24,12 @@ pub enum Action {
     Swap(isize),
     Promote,
     Ratio(f32),
+    /// Next tiling layout.
+    CycleLayout,
+    /// More or fewer windows in the master area.
+    Masters(isize),
+    /// Grow or shrink the focused window's share.
+    Grow(f32),
     Workspace(usize),
     MoveTo(usize),
     NextScreen,
@@ -130,6 +136,11 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (false, Keysym::space) => Action::Promote,
         (false, Keysym::h) => Action::Ratio(-0.05),
         (false, Keysym::l) => Action::Ratio(0.05),
+        (true, Keysym::h) | (true, Keysym::H) => Action::Grow(-0.25),
+        (true, Keysym::l) | (true, Keysym::L) => Action::Grow(0.25),
+        (false, Keysym::Tab) => Action::CycleLayout,
+        (false, Keysym::comma) => Action::Masters(-1),
+        (false, Keysym::period) => Action::Masters(1),
         (true, Keysym::e) | (true, Keysym::E) => Action::Quit,
         (false, Keysym::o) => Action::NextScreen,
         (false, Keysym::d) => Action::Launcher,
@@ -536,6 +547,21 @@ impl Nan {
                 let ws = self.ws_mut();
                 ws.ratio = (ws.ratio + d).clamp(0.2, 0.8);
             }
+            Action::CycleLayout => {
+                let ws = self.ws_mut();
+                ws.layout = ws.layout.next();
+                ws.monocle = false;
+                let name = ws.layout.name();
+                self.osd_text(&format!("layout {name}"));
+            }
+            Action::Masters(d) => {
+                let ws = self.ws_mut();
+                let n = ws.windows.len().max(1) as isize;
+                ws.nmaster = (ws.nmaster as isize + d).clamp(1, n) as usize;
+                let m = ws.nmaster;
+                self.osd_text(&format!("master {m}"));
+            }
+            Action::Grow(d) => self.ws_mut().grow(d),
             Action::Workspace(i) => self.view(i),
             Action::NextScreen => {
                 if !self.screens.is_empty() {
@@ -1020,6 +1046,7 @@ impl Nan {
                 }
             }
             BarHit::Claude => self.toggle_drop(crate::dropdown::Drop::Claude, col),
+            BarHit::LayoutCycle => self.run(Action::CycleLayout),
             BarHit::Tray(i) => {
                 let key = self.tray_hits.borrow().get(i).cloned();
                 if let Some(key) = key {

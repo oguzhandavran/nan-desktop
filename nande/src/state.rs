@@ -215,6 +215,8 @@ pub enum BarHit {
     Tray(usize),
     Media,
     Claude,
+    /// The tiling layout symbol.
+    LayoutCycle,
 }
 
 impl Nan {
@@ -515,7 +517,15 @@ impl Nan {
                     tiled = tiled.into_iter().skip(pick).take(1).collect();
                 }
                 let rects = if area.w > 12 && area.h > 6 {
-                    layout::tile(tiled.len(), area, ws.ratio)
+                    let weights: Vec<f32> = tiled.iter().map(|w| ws.weight(w)).collect();
+                    let params = layout::Params {
+                        layout: ws.layout,
+                        ratio: ws.ratio,
+                        nmaster: ws.nmaster,
+                        gap: self.config.gap(),
+                        weights: &weights,
+                    };
+                    layout::tile(tiled.len(), area, &params)
                 } else {
                     vec![]
                 };
@@ -564,6 +574,12 @@ impl Nan {
         if keyboard.current_focus() != focus {
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         }
+    }
+
+    /// A short message in the OSD box (layout changes and the like).
+    pub fn osd_text(&self, label: &str) {
+        *self.osd.lock().unwrap() =
+            Some(crate::media::Osd { label: label.to_string(), value: None, muted: false, at: std::time::Instant::now() });
     }
 
     /// A centered overlay panel is showing.
@@ -725,10 +741,68 @@ impl Nan {
     /// Move (dx, dy) or resize (dw, dh) the focused floating window, in cells.
     pub fn nudge_float(&mut self, dx: i32, dy: i32, dw: i32, dh: i32) {
         let Some(w) = self.ws().focused().cloned() else { return };
-        let Some(r) = self.ws().float_rect(&w) else { return };
+        let Some(r) = self.ws().float_rect(&w) else {
+            // a tiled window: arrows move focus, shift+arrows swap places
+            let (ux, uy) = ((dx + dw).signum(), (dy + dh).signum());
+            if dw != 0 || dh != 0 {
+                self.swap_dir(ux, uy);
+            } else {
+                self.focus_dir(ux, uy);
+            }
+            return;
+        };
         let r = CellRect::new(r.x + dx, r.y + dy, (r.w + dw).max(12), (r.h + dh).max(4));
         self.ws_mut().set_float(&w, r);
         self.relayout();
+    }
+
+    /// The window next to the focused one in a direction, as an index into
+    /// the workspace, from what is on screen now.
+    fn window_towards(&self, dx: i32, dy: i32) -> Option<usize> {
+        let s = self.screens.get(self.active)?;
+        let ws = self.ws();
+        let cur = ws.focused()?;
+        let shown: Vec<&Tile> = s.tiles.iter().filter(|t| !t.fullscreen).collect();
+        let frames: Vec<CellRect> = shown.iter().map(|t| t.frame).collect();
+        let from = shown.iter().position(|t| &t.window == cur)?;
+        let to = layout::neighbour(&frames, from, dx, dy)?;
+        ws.windows.iter().position(|w| *w == shown[to].window)
+    }
+
+    /// Focus the neighbour in a direction; past the edge, the screen there.
+    pub fn focus_dir(&mut self, dx: i32, dy: i32) {
+        if let Some(i) = self.window_towards(dx, dy) {
+            self.ws_mut().focus = i;
+        } else if let Some(si) = self.screen_towards(dx, dy) {
+            self.active = si;
+        }
+        self.relayout();
+    }
+
+    pub fn swap_dir(&mut self, dx: i32, dy: i32) {
+        if let Some(i) = self.window_towards(dx, dy) {
+            self.ws_mut().swap_with(i);
+            self.relayout();
+        }
+    }
+
+    /// The nearest screen whose middle lies in a direction from the active one.
+    fn screen_towards(&self, dx: i32, dy: i32) -> Option<usize> {
+        let a = self.screens.get(self.active)?;
+        let mid = |s: &Screen| (s.origin.x + s.size.0 / 2, s.origin.y + s.size.1 / 2);
+        let (ax, ay) = mid(a);
+        self.screens
+            .iter()
+            .enumerate()
+            .filter(|(i, s)| {
+                let (x, y) = mid(s);
+                *i != self.active && (dx == 0 || (x - ax).signum() == dx) && (dy == 0 || (y - ay).signum() == dy)
+            })
+            .min_by_key(|(_, s)| {
+                let (x, y) = mid(s);
+                (x - ax).abs() + (y - ay).abs()
+            })
+            .map(|(i, _)| i)
     }
 
     /// Start dragging `w`; a tiled window is made floating at its current frame.

@@ -15,11 +15,11 @@ Gerçek, her gün kullanılabilir bir masaüstü ortamında olması gerekenler.
 - [x] Küçültme / geri getirme
 - [x] **P1** Tam ekran (`mod+shift+f`): video, oyun, sunum. İstemcinin tam ekran isteğine de uymalı
 - [x] **P1** Tek pencereyi büyütme (monocle): bar kalır, diğerleri gizlenir
-- [ ] **P2** Başka yerleşimler: yatay yığın, ızgara, sütunlar; `mod+tab` ile geçiş
-- [ ] **P2** Yön tuşlarıyla odak (`mod+ok`): sol/sağ/üst/alt komşuya git
-- [ ] **P2** Master'daki pencere sayısını değiştirme (`mod+,` / `mod+.`)
-- [ ] **P2** Pencereler arası boşluk (gap) ve çerçeve kalınlığı ayarı
-- [ ] **P2** Yığındaki pencerelerin boyunu tek tek değiştirme
+- [x] **P2** Başka yerleşimler: yatay yığın, ızgara, sütunlar; `mod+tab` ile geçiş
+- [x] **P2** Yön tuşlarıyla odak (`mod+ok`): sol/sağ/üst/alt komşuya git (`mod+shift+ok` yer değiştirir; yüzen pencerede taşır)
+- [x] **P2** Master'daki pencere sayısını değiştirme (`mod+,` / `mod+.`)
+- [x] **P2** Pencereler arası boşluk (gap) ve çerçeve kalınlığı ayarı (`gap`, `border = single|double`)
+- [x] **P2** Yığındaki pencerelerin boyunu tek tek değiştirme (`mod+shift+h/l`)
 - [ ] **P3** Kaydırmalı (scrolling) yerleşim, niri tarzı
 - [ ] **P3** Sekmeli / yığılmış gruplar (i3 tabbed/stacked)
 

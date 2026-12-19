@@ -45,7 +45,6 @@ pub struct Grid {
 #[derive(Clone, Copy)]
 pub enum Line {
     Single,
-    #[allow(dead_code)]
     Double,
 }
 

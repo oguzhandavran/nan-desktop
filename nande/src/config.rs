@@ -54,6 +54,16 @@ pub struct General {
     pub background: Option<String>,
     pub city: Option<String>,
     pub screenshot_dir: Option<String>,
+    /// Cells between tiled windows (0..4).
+    pub gap: Option<i32>,
+    /// Window frames: "single" or "double".
+    pub border: Option<String>,
+    /// Layout new workspaces start with: tile, bstack, grid, columns.
+    pub layout: Option<String>,
+    /// Windows in the master area of a new workspace.
+    pub master: Option<usize>,
+    /// Master share of the screen, 0.2..0.8.
+    pub ratio: Option<f32>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -213,6 +223,23 @@ pub struct Config {
     pub general: General,
 }
 
+impl Config {
+    pub fn gap(&self) -> i32 {
+        self.general.gap.unwrap_or(1).clamp(0, 4)
+    }
+
+    pub fn border(&self) -> crate::grid::Line {
+        match self.general.border.as_deref() {
+            Some("double") => crate::grid::Line::Double,
+            _ => crate::grid::Line::Single,
+        }
+    }
+
+    pub fn layout(&self) -> crate::layout::Layout {
+        self.general.layout.as_deref().and_then(crate::layout::Layout::parse).unwrap_or_default()
+    }
+}
+
 pub fn path() -> PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -261,6 +288,16 @@ impl Config {
         let xkb_layout = env("NANDE_XKB_LAYOUT").or(kb.layout.clone()).unwrap_or(sys_layout);
         let xkb_variant = env("NANDE_XKB_VARIANT").or(kb.variant.clone()).unwrap_or(sys_variant);
         let xkb_options = env("NANDE_XKB_OPTIONS").or(kb.options.clone()).or(sys_options).filter(|s| !s.is_empty());
+        if let Some(l) = file.general.layout.as_deref() {
+            if crate::layout::Layout::parse(l).is_none() {
+                return Err(format!("general.layout: '{l}' (use tile, bstack, grid or columns)"));
+            }
+        }
+        if let Some(b) = file.general.border.as_deref() {
+            if b != "single" && b != "double" {
+                return Err(format!("general.border: '{b}' (use single or double)"));
+            }
+        }
         let background = env("NANDE_BG").or(file.general.background.clone());
 
         let mut binds = Vec::new();
@@ -386,6 +423,15 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "minimize" => Action::Minimize,
         "restore" => Action::Restore,
         "promote" => Action::Promote,
+        "cycle_layout" => Action::CycleLayout,
+        "master_more" => Action::Masters(1),
+        "master_less" => Action::Masters(-1),
+        "grow" => Action::Grow(0.25),
+        "shrink" => Action::Grow(-0.25),
+        "focus_left" => Action::Nudge(-2, 0, 0, 0),
+        "focus_right" => Action::Nudge(2, 0, 0, 0),
+        "focus_up" => Action::Nudge(0, -1, 0, 0),
+        "focus_down" => Action::Nudge(0, 1, 0, 0),
         "focus_next" => Action::Focus(1),
         "focus_prev" => Action::Focus(-1),
         "swap_next" => Action::Swap(1),
