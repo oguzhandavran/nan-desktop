@@ -95,7 +95,8 @@ fn apply(m: Media) -> Option<Osd> {
         Media::BrightUp | Media::BrightDown => {
             let step = if matches!(m, Media::BrightUp) { "5%+" } else { "5%-" };
             // -n keeps the panel from going fully black
-            let s = out("brightnessctl", &["-m", "-n", "1%", "s", step])?;
+            // "--min-value=1%": the "-n 1%" form is silently taken as no change
+            let s = out("brightnessctl", &["-m", "--min-value=1%", "s", step])?;
             let pct = s.lines().next()?.split(',').nth(3)?.trim_end_matches('%').parse().ok()?;
             osd("brightness", Some(pct), false)
         }

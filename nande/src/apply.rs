@@ -154,6 +154,7 @@ impl Nan {
                 })
                 .unwrap_or_default()
         });
+        tracing::debug!("new window {app_id:?} / {title:?}");
         if app_id == crate::windows::SCRATCH_ID {
             for ws in &mut self.workspaces {
                 ws.remove(w);

@@ -188,6 +188,7 @@ impl Nan {
         }
         ws.set_float(w, r);
         ws.focus = ws.windows.len() - 1;
+        tracing::debug!("scratchpad at {r:?} on area {area:?}");
     }
 }
 
