@@ -3,6 +3,7 @@
 
 use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc, time::Duration};
 
+use smithay::utils::Transform;
 use smithay::{
     backend::{
         allocator::{
@@ -268,15 +269,14 @@ fn add_output(
         .flat_map(|enc| res.filter_crtcs(enc.possible_crtcs()))
         .find(|c| !b.surfaces.contains_key(c))
         .ok_or("no free CRTC")?;
-    let mode = conn
-        .modes()
-        .iter()
-        .find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED))
-        .copied()
-        .unwrap_or(conn.modes()[0]);
-
-    let surface = b.drm.create_surface(crtc, mode, &[conn.handle()])?;
     let name = format!("{}-{}", conn.interface().as_str(), conn.interface_id());
+    let conf = state.config.output(&name).cloned();
+    if conf.as_ref().and_then(|c| c.enabled) == Some(false) {
+        tracing::info!("output {name} is turned off in the config");
+        return Ok(());
+    }
+    let mode = pick_mode(conn.modes(), conf.as_ref());
+    let surface = b.drm.create_surface(crtc, mode, &[conn.handle()])?;
     let (pw, ph) = conn.size().unwrap_or((0, 0));
     let output = Output::new(
         name.clone(),
@@ -308,11 +308,17 @@ fn add_output(
     )
     .map_err(|e| format!("drm compositor: {e:?}"))?;
 
-    // position is assigned by add_screen (screens are packed left to right)
-    let x = state.screens.iter().map(|s| s.origin.x + s.size.0).max().unwrap_or(0);
-    output.change_current_state(Some(wl_mode), None, None, Some((x, 0).into()));
-    state.add_screen(output.clone(), wl_mode.size.w, wl_mode.size.h);
-    tracing::info!("output {name} {}x{}@{} at x={x}", wl_mode.size.w, wl_mode.size.h, wl_mode.refresh);
+    // the configured position, or packed right of the others
+    let transform = conf.as_ref().and_then(|c| c.transform()).unwrap_or(Transform::Normal);
+    let at = conf
+        .as_ref()
+        .and_then(|c| c.position)
+        .map(|[x, y]| (x, y))
+        .unwrap_or_else(|| (state.screens.iter().map(|s| s.origin.x + s.size.0).max().unwrap_or(0), 0));
+    output.change_current_state(Some(wl_mode), Some(transform), None, Some(at.into()));
+    let size = transform.transform_size(wl_mode.size);
+    state.add_screen(output.clone(), size.w, size.h, at);
+    tracing::info!("output {name} {}x{}@{} at {at:?} {transform:?}", wl_mode.size.w, wl_mode.size.h, wl_mode.refresh);
 
     b.surfaces.insert(
         crtc,
@@ -329,9 +335,71 @@ fn add_output(
     Ok(())
 }
 
+/// The configured mode if the monitor has it (closest refresh), else the preferred one.
+fn pick_mode(modes: &[smithay::reexports::drm::control::Mode], conf: Option<&crate::config::OutputConf>) -> smithay::reexports::drm::control::Mode {
+    let preferred = modes.iter().find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED)).copied().unwrap_or(modes[0]);
+    let Some((w, h, hz)) = conf.and_then(|c| c.mode()) else { return preferred };
+    let same: Vec<_> = modes.iter().filter(|m| m.size() == (w, h)).copied().collect();
+    let pick = match hz {
+        Some(hz) => same.iter().min_by(|a, b| (a.vrefresh() as f32 - hz).abs().total_cmp(&(b.vrefresh() as f32 - hz).abs())).copied(),
+        None => same.iter().max_by_key(|m| (m.mode_type().contains(ModeTypeFlags::PREFERRED), m.vrefresh())).copied(),
+    };
+    pick.unwrap_or_else(|| {
+        tracing::warn!("mode {w}x{h} not offered; using the preferred one");
+        preferred
+    })
+}
+
+/// The config's [[output]] sections changed: apply mode, position and
+/// transform to running outputs, drop disabled ones, add enabled ones.
+fn reconfigure(b: &mut Backend, state: &mut Nan) {
+    let crtcs: Vec<crtc::Handle> = b.surfaces.keys().copied().collect();
+    for crtc in crtcs {
+        let (conn_handle, output) = {
+            let s = &b.surfaces[&crtc];
+            (s.connector, s.output.clone())
+        };
+        let name = output.name();
+        let conf = state.config.output(&name).cloned();
+        if conf.as_ref().and_then(|c| c.enabled) == Some(false) {
+            if let Some(s) = b.surfaces.remove(&crtc) {
+                tracing::info!("output {name} turned off");
+                state.remove_screen(&s.output);
+                state.display_handle.remove_global::<Nan>(s.global);
+            }
+            continue;
+        }
+        let Ok(info) = b.drm.get_connector(conn_handle, false) else { continue };
+        let mode = pick_mode(info.modes(), conf.as_ref());
+        let wl_mode = WlMode::from(mode);
+        let s = b.surfaces.get_mut(&crtc).unwrap();
+        if output.current_mode() != Some(wl_mode) {
+            if let Err(e) = s.compositor.use_mode(mode) {
+                tracing::warn!("output {name}: mode change failed: {e:?}");
+                continue;
+            }
+            output.set_preferred(wl_mode);
+        }
+        let transform = conf.as_ref().and_then(|c| c.transform()).unwrap_or(Transform::Normal);
+        let at = conf.as_ref().and_then(|c| c.position).map(|[x, y]| (x, y)).unwrap_or_else(|| {
+            let o = state.screens.iter().find(|sc| sc.output == output).map(|sc| sc.origin).unwrap_or_default();
+            (o.x, o.y)
+        });
+        output.change_current_state(Some(wl_mode), Some(transform), None, Some(at.into()));
+        let size = transform.transform_size(wl_mode.size);
+        state.resize_screen(&output, size.w, size.h);
+        state.move_screen(&output, at);
+        tracing::info!("output {name} now {}x{}@{} at {at:?} {transform:?}", wl_mode.size.w, wl_mode.size.h, wl_mode.refresh);
+    }
+    scan(b, state);
+}
+
 fn render_all(b: &mut Backend, state: &mut Nan) {
     if !b.active {
         return;
+    }
+    if std::mem::take(&mut state.outputs_changed) {
+        reconfigure(b, state);
     }
     let Backend {
         surfaces, renderer, pointers, ..

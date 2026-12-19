@@ -36,7 +36,7 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
     let raster = Raster::load(font_px)?;
     state.cell_w = raster.cell_w;
     state.cell_h = raster.cell_h;
-    state.add_screen(output.clone(), size.w, size.h);
+    state.add_screen(output.clone(), size.w, size.h, (0, 0));
 
     let mut overlay = GridLayer::new(Raster::load(font_px)?);
     let mut layer = GridLayer::new(raster);

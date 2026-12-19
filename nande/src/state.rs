@@ -173,6 +173,8 @@ pub struct Nan {
     /// The workspace viewed before the current one (mod+backspace, or the
     /// current number again).
     pub prev_ws: Option<usize>,
+    /// [[output]] config changed; the backend re-applies it.
+    pub outputs_changed: bool,
     /// Inhibits taken over D-Bus (org.freedesktop.ScreenSaver).
     pub dbus_inhibits: crate::screensaver::Slot,
     /// Now playing (MPRIS), filled by a worker thread.
@@ -327,6 +329,7 @@ impl Nan {
             scratch: None,
             caffeine: crate::idle::caffeine_marker().exists(),
             prev_ws: None,
+            outputs_changed: false,
             dbus_inhibits: Default::default(),
             mpris: Default::default(),
             viz: Default::default(),
@@ -375,17 +378,17 @@ impl Nan {
 
     // ── screens ──
 
-    pub fn add_screen(&mut self, output: Output, w: i32, h: i32) {
-        let x = self.screens.iter().map(|s| s.origin.x + s.size.0).max().unwrap_or(0);
+    pub fn add_screen(&mut self, output: Output, w: i32, h: i32, at: (i32, i32)) {
+        let (x, y) = at;
         let shown: Vec<usize> = self.screens.iter().map(|s| s.workspace).collect();
         let workspace = (0..WORKSPACES).find(|i| !shown.contains(i)).unwrap_or(0);
-        self.space.map_output(&output, (x, 0));
+        self.space.map_output(&output, (x, y));
         if self.screens.is_empty() {
-            self.pointer_loc = ((x + w / 2) as f64, (h / 2) as f64).into();
+            self.pointer_loc = ((x + w / 2) as f64, (y + h / 2) as f64).into();
         }
         self.screens.push(Screen {
             output,
-            origin: (x, 0).into(),
+            origin: (x, y).into(),
             size: (w, h),
             cols: w / self.cell_w,
             rows: h / self.cell_h,
@@ -398,6 +401,17 @@ impl Nan {
                 .map(|wp| wp.render(w / self.cell_w, h / self.cell_h, self.cell_w, self.cell_h)),
         });
         self.relayout();
+    }
+
+    /// A screen moved in the layout (config position change).
+    pub fn move_screen(&mut self, output: &Output, at: (i32, i32)) {
+        if let Some(s) = self.screens.iter_mut().find(|s| s.output == *output) {
+            if (s.origin.x, s.origin.y) != at {
+                s.origin = at.into();
+                self.space.map_output(output, at);
+                self.relayout();
+            }
+        }
     }
 
     pub fn resize_screen(&mut self, output: &Output, w: i32, h: i32) {

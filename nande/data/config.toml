@@ -79,3 +79,12 @@
 # [[rule]]
 # app_id = "mpv"
 # fullscreen = true
+
+# Monitors. Names: eDP-1 (laptop panel), HDMI-A-1, DP-1, ... (see the log or
+# `wlr-randr`). Changes apply when the file is saved.
+# [[output]]
+# name = "HDMI-A-1"
+# mode = "1920x1080@60"         # or "preferred"
+# position = [1920, 0]          # pixels; default: right of the others
+# transform = "normal"          # normal | 90 | 180 | 270 | flipped | flipped-90 ...
+# enabled = true

@@ -45,6 +45,9 @@ impl Nan {
 
     /// Push settings into the seat and devices. `old` = previous config (None at start).
     pub fn apply_config(&mut self, old: Option<&Config>) {
+        if old.is_some_and(|o| o.outputs != self.config.outputs) {
+            self.outputs_changed = true;
+        }
         // workspace defaults: at start, and on every workspace when they change
         let g = &self.config.general;
         let ws_changed = old.is_none_or(|o| o.general.layout != g.layout || o.general.master != g.master || o.general.ratio != g.ratio);

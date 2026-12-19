@@ -39,6 +39,54 @@ pub struct File {
     pub autostart: Vec<String>,
     pub bind: Vec<BindFile>,
     pub rule: Vec<Rule>,
+    pub output: Vec<OutputConf>,
+}
+
+/// One `[[output]]`: how a monitor is driven.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct OutputConf {
+    /// Connector name ("eDP-1", "HDMI-A-1"); '*' is a wildcard.
+    pub name: String,
+    /// "1920x1080@60", "1920x1080" or "preferred".
+    pub mode: Option<String>,
+    /// Top-left corner in the layout, pixels. Default: right of the others.
+    pub position: Option<[i32; 2]>,
+    /// normal, 90, 180, 270, flipped, flipped-90, flipped-180, flipped-270.
+    pub transform: Option<String>,
+    /// false turns the monitor off.
+    pub enabled: Option<bool>,
+}
+
+impl OutputConf {
+    /// (width, height, refresh Hz) from `mode`; None for preferred.
+    pub fn mode(&self) -> Option<(u16, u16, Option<f32>)> {
+        let m = self.mode.as_deref()?.trim();
+        if m == "preferred" || m.is_empty() {
+            return None;
+        }
+        let (size, hz) = match m.split_once('@') {
+            Some((s, r)) => (s, Some(r.trim_end_matches("Hz").parse::<f32>().ok()?)),
+            None => (m, None),
+        };
+        let (w, h) = size.split_once('x')?;
+        Some((w.trim().parse().ok()?, h.trim().parse().ok()?, hz))
+    }
+
+    pub fn transform(&self) -> Option<smithay::utils::Transform> {
+        use smithay::utils::Transform as T;
+        Some(match self.transform.as_deref()? {
+            "normal" | "0" => T::Normal,
+            "90" => T::_90,
+            "180" => T::_180,
+            "270" => T::_270,
+            "flipped" => T::Flipped,
+            "flipped-90" => T::Flipped90,
+            "flipped-180" => T::Flipped180,
+            "flipped-270" => T::Flipped270,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
@@ -222,10 +270,16 @@ pub struct Config {
     pub autostart: Vec<String>,
     pub binds: Vec<Bind>,
     pub rules: Vec<Rule>,
+    pub outputs: Vec<OutputConf>,
     pub general: General,
 }
 
 impl Config {
+    /// The `[[output]]` for a connector, the first match wins.
+    pub fn output(&self, name: &str) -> Option<&OutputConf> {
+        self.outputs.iter().find(|o| glob(&o.name, name))
+    }
+
     pub fn gap(&self) -> i32 {
         self.general.gap.unwrap_or(1).clamp(0, 4)
     }
@@ -290,6 +344,17 @@ impl Config {
         let xkb_layout = env("NANDE_XKB_LAYOUT").or(kb.layout.clone()).unwrap_or(sys_layout);
         let xkb_variant = env("NANDE_XKB_VARIANT").or(kb.variant.clone()).unwrap_or(sys_variant);
         let xkb_options = env("NANDE_XKB_OPTIONS").or(kb.options.clone()).or(sys_options).filter(|s| !s.is_empty());
+        for o in &file.output {
+            if o.name.is_empty() {
+                return Err("[[output]] needs a name (eDP-1, HDMI-A-1, ...)".into());
+            }
+            if o.mode.as_deref().is_some_and(|m| m != "preferred") && o.mode().is_none() {
+                return Err(format!("output {}: mode '{}' (use 1920x1080@60, 1920x1080 or preferred)", o.name, o.mode.clone().unwrap_or_default()));
+            }
+            if o.transform.is_some() && o.transform().is_none() {
+                return Err(format!("output {}: transform '{}' (normal, 90, 180, 270, flipped, flipped-90, ...)", o.name, o.transform.clone().unwrap_or_default()));
+            }
+        }
         if let Some(l) = file.general.layout.as_deref() {
             if crate::layout::Layout::parse(l).is_none() {
                 return Err(format!("general.layout: '{l}' (use tile, bstack, grid or columns)"));
@@ -325,6 +390,7 @@ impl Config {
             autostart: file.autostart.clone(),
             binds,
             rules: file.rule.clone(),
+            outputs: file.output.clone(),
             general: General { background, ..file.general.clone() },
         })
     }
@@ -495,6 +561,15 @@ fn system_keyboard() -> (String, String, Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_modes() {
+        let o = |m: &str| OutputConf { name: "x".into(), mode: Some(m.into()), ..Default::default() };
+        assert_eq!(o("1920x1080@60").mode(), Some((1920, 1080, Some(60.0))));
+        assert_eq!(o("2560x1440").mode(), Some((2560, 1440, None)));
+        assert_eq!(o("preferred").mode(), None);
+        assert_eq!(o("big").mode(), None);
+    }
 
     #[test]
     fn globbing() {
