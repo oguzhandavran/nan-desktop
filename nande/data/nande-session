@@ -2,12 +2,27 @@
 # NaNDE session launcher: logs to ~/.local/state/nande/nande.log.
 # Exit code 75 means "restart me" (mod+shift+r, or a new build was installed):
 # the new binary starts in the same login session, no relogin needed.
+# A crash after the session ran a while restarts NaNDE once more; a crash
+# right at start returns to the login screen (pick the TTY session there to
+# repair things). Details land in crash.log.
 state="${XDG_STATE_HOME:-$HOME/.local/state}/nande"
 mkdir -p "$state"
 [ -f "$state/nande.log" ] && mv -f "$state/nande.log" "$state/nande.log.old"
 while :; do
+    started=$(date +%s)
     /usr/local/bin/nande "$@" >>"$state/nande.log" 2>&1
     code=$?
-    [ "$code" -eq 75 ] || exit "$code"
-    echo "--- nande restart $(date '+%F %T') ---" >>"$state/nande.log"
+    [ "$code" -eq 0 ] && exit 0
+    if [ "$code" -eq 75 ]; then
+        echo "--- nande restart $(date '+%F %T') ---" >>"$state/nande.log"
+        continue
+    fi
+    ran=$(( $(date +%s) - started ))
+    {
+        echo "--- $(date '+%F %T') nande exited with code $code after ${ran}s ---"
+        tail -n 30 "$state/nande.log"
+    } >>"$state/crash.log"
+    [ -f "$state/crashed" ] || echo "exit code $code" >"$state/crashed"
+    [ "$ran" -ge 30 ] || exit "$code"
+    echo "--- nande crashed (code $code), restarting $(date '+%F %T') ---" >>"$state/nande.log"
 done

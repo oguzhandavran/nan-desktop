@@ -27,6 +27,10 @@ pub struct Notification {
     pub created: Instant,
     /// None: stays until dismissed.
     pub expires: Option<Instant>,
+    /// (key, label) pairs; "default" is what a click does.
+    pub actions: Vec<(String, String)>,
+    /// desktop-entry hint: which app to bring forward on click.
+    pub desktop_entry: Option<String>,
 }
 
 pub enum Msg {
@@ -50,7 +54,7 @@ struct Server {
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Server {
     fn get_capabilities(&self) -> Vec<String> {
-        vec!["body".into(), "persistence".into()]
+        vec!["body".into(), "persistence".into(), "actions".into()]
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -61,7 +65,7 @@ impl Server {
         _app_icon: String,
         summary: String,
         body: String,
-        _actions: Vec<String>,
+        actions: Vec<String>,
         hints: HashMap<String, OwnedValue>,
         expire_timeout: i32,
     ) -> u32 {
@@ -71,6 +75,11 @@ impl Server {
             self.next.fetch_add(1, Ordering::Relaxed)
         };
         let critical = hints.get("urgency").is_some_and(|v| matches!(**v, Value::U8(2)));
+        let desktop_entry = hints.get("desktop-entry").and_then(|v| match &**v {
+            Value::Str(s) => Some(s.to_string()),
+            _ => None,
+        });
+        let actions = actions.chunks_exact(2).map(|p| (p[0].clone(), p[1].clone())).collect();
         let now = Instant::now();
         let expires = match expire_timeout {
             0 => None,
@@ -86,6 +95,8 @@ impl Server {
             critical,
             created: now,
             expires,
+            actions,
+            desktop_entry,
         }));
         id
     }
@@ -115,6 +126,12 @@ pub fn start(tx: Sender<Msg>) -> zbus::Result<zbus::blocking::Connection> {
 pub fn emit_closed(conn: &zbus::blocking::Connection, id: u32, reason: Reason) {
     if let Err(e) = conn.emit_signal(None::<()>, PATH, IFACE, "NotificationClosed", &(id, reason as u32)) {
         tracing::debug!("NotificationClosed signal: {e}");
+    }
+}
+
+pub fn emit_action(conn: &zbus::blocking::Connection, id: u32, key: &str) {
+    if let Err(e) = conn.emit_signal(None::<()>, PATH, IFACE, "ActionInvoked", &(id, key)) {
+        tracing::debug!("ActionInvoked signal: {e}");
     }
 }
 

@@ -1,0 +1,281 @@
+//! Reading the screen back: wlr-screencopy for clients (grim, OBS, screen
+//! sharing through xdg-desktop-portal-wlr) and NaNDE's own screenshots.
+//!
+//! Requests are queued; the backend calls `process` while it draws an output,
+//! with the same render elements, and we render them once more into an
+//! offscreen texture and read the pixels back.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use smithay::{
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            gles::{GlesRenderer, GlesTexture},
+            utils::draw_render_elements,
+            Bind, Color32F, ExportMem, Frame, Offscreen, Renderer,
+        },
+    },
+    output::Output,
+    reexports::{
+        wayland_protocols_wlr::screencopy::v1::server::{
+            zwlr_screencopy_frame_v1::{self, ZwlrScreencopyFrameV1},
+            zwlr_screencopy_manager_v1::{self, ZwlrScreencopyManagerV1},
+        },
+        wayland_server::{
+            protocol::{wl_buffer::WlBuffer, wl_shm},
+            Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
+        },
+    },
+    utils::{Physical, Rectangle, Size, Transform},
+    wayland::shm::with_buffer_contents_mut,
+};
+
+use crate::render::NanElement;
+use crate::state::Nan;
+
+pub enum Target {
+    /// A screencopy client's shm buffer.
+    Client { frame: ZwlrScreencopyFrameV1, buffer: WlBuffer, damage: bool },
+    /// NaNDE's own screenshot, saved as PNG.
+    Save,
+}
+
+pub struct Capture {
+    pub output: Output,
+    /// Output-local pixels.
+    pub region: Rectangle<i32, Physical>,
+    pub target: Target,
+}
+
+#[derive(Default)]
+pub struct Captures {
+    pub queue: Vec<Capture>,
+    /// Throttle for copy_with_damage (screen sharing streams).
+    last_stream: Option<Instant>,
+}
+
+pub struct ScreencopyState;
+
+impl ScreencopyState {
+    pub fn new(dh: &DisplayHandle) -> Self {
+        dh.create_global::<Nan, ZwlrScreencopyManagerV1, _>(3, ());
+        ScreencopyState
+    }
+}
+
+pub struct FrameData {
+    output: Output,
+    region: Rectangle<i32, Physical>,
+    used: AtomicBool,
+}
+
+impl GlobalDispatch<ZwlrScreencopyManagerV1, ()> for Nan {
+    fn bind(
+        _state: &mut Nan,
+        _dh: &DisplayHandle,
+        _client: &Client,
+        resource: New<ZwlrScreencopyManagerV1>,
+        _data: &(),
+        init: &mut DataInit<'_, Nan>,
+    ) {
+        init.init(resource, ());
+    }
+}
+
+impl Dispatch<ZwlrScreencopyManagerV1, ()> for Nan {
+    fn request(
+        state: &mut Nan,
+        _client: &Client,
+        _manager: &ZwlrScreencopyManagerV1,
+        request: zwlr_screencopy_manager_v1::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        init: &mut DataInit<'_, Nan>,
+    ) {
+        use zwlr_screencopy_manager_v1::Request;
+        let (frame, output, region) = match request {
+            Request::CaptureOutput { frame, output, .. } => (frame, output, None),
+            Request::CaptureOutputRegion { frame, output, x, y, width, height, .. } => {
+                (frame, output, Some(Rectangle::<i32, Physical>::new((x, y).into(), (width, height).into())))
+            }
+            Request::Destroy => return,
+            _ => return,
+        };
+        let screen = Output::from_resource(&output).and_then(|o| state.screen_of(&o).map(|si| (o, si)));
+        let Some((output, si)) = screen else {
+            let f = init.init(frame, FrameData { output: dummy_output(state), region: Rectangle::default(), used: AtomicBool::new(true) });
+            f.failed();
+            return;
+        };
+        let (w, h) = state.screens[si].size;
+        let full = Rectangle::<i32, Physical>::from_size((w, h).into());
+        let region = region.and_then(|r| r.intersection(full)).unwrap_or(full);
+        let f = init.init(frame, FrameData { output, region, used: AtomicBool::new(false) });
+        let (rw, rh) = (region.size.w as u32, region.size.h as u32);
+        f.buffer(wl_shm::Format::Argb8888, rw, rh, rw * 4);
+        if f.version() >= 3 {
+            f.buffer_done();
+        }
+    }
+}
+
+fn dummy_output(state: &Nan) -> Output {
+    state.screens.first().map(|s| s.output.clone()).expect("an output exists")
+}
+
+impl Dispatch<ZwlrScreencopyFrameV1, FrameData> for Nan {
+    fn request(
+        state: &mut Nan,
+        _client: &Client,
+        frame: &ZwlrScreencopyFrameV1,
+        request: zwlr_screencopy_frame_v1::Request,
+        data: &FrameData,
+        _dh: &DisplayHandle,
+        _init: &mut DataInit<'_, Nan>,
+    ) {
+        use zwlr_screencopy_frame_v1::Request;
+        let (buffer, damage) = match request {
+            Request::Copy { buffer } => (buffer, false),
+            Request::CopyWithDamage { buffer } => (buffer, true),
+            Request::Destroy => return,
+            _ => return,
+        };
+        if data.used.swap(true, Ordering::SeqCst) {
+            frame.post_error(zwlr_screencopy_frame_v1::Error::AlreadyUsed, "frame already used");
+            return;
+        }
+        // only shm buffers of the advertised size and format
+        let ok = smithay::wayland::shm::with_buffer_contents(&buffer, |_, _, d| {
+            d.width == data.region.size.w
+                && d.height == data.region.size.h
+                && d.stride == data.region.size.w * 4
+                && matches!(d.format, wl_shm::Format::Argb8888 | wl_shm::Format::Xrgb8888)
+        })
+        .unwrap_or(false);
+        if !ok {
+            frame.post_error(zwlr_screencopy_frame_v1::Error::InvalidBuffer, "invalid buffer");
+            return;
+        }
+        state.captures.queue.push(Capture {
+            output: data.output.clone(),
+            region: data.region,
+            target: Target::Client { frame: frame.clone(), buffer, damage },
+        });
+    }
+}
+
+/// Serve the captures waiting for screen `si`, using this frame's elements.
+pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements: &[NanElement]) {
+    if state.captures.queue.is_empty() {
+        return;
+    }
+    let output = state.screens[si].output.clone();
+    let now = Instant::now();
+    let stream_due = state.captures.last_stream.is_none_or(|t| now - t >= Duration::from_millis(33));
+    let (mine, rest): (Vec<Capture>, Vec<Capture>) = std::mem::take(&mut state.captures.queue)
+        .into_iter()
+        .partition(|c| c.output == output && (stream_due || !matches!(c.target, Target::Client { damage: true, .. })));
+    state.captures.queue = rest;
+    if mine.is_empty() {
+        return;
+    }
+    if mine.iter().any(|c| matches!(c.target, Target::Client { damage: true, .. })) {
+        state.captures.last_stream = Some(now);
+    }
+    let (w, h) = state.screens[si].size;
+    // clients get the output's buffer orientation (they undo its transform);
+    // our own screenshots are always upright
+    let out_tf = output.current_transform();
+    let mut upright: Option<Vec<u8>> = None;
+    let mut buffer_space: Option<Vec<u8>> = None;
+    let mut failed = false;
+    for c in &mine {
+        let tf = if matches!(c.target, Target::Save) { Transform::Normal } else { out_tf };
+        let slot = if tf == Transform::Normal { &mut upright } else { &mut buffer_space };
+        if slot.is_none() {
+            match read_screen(renderer, elements, (w, h).into(), tf) {
+                Ok(p) => *slot = Some(p),
+                Err(e) => {
+                    tracing::warn!("capture failed: {e}");
+                    failed = true;
+                }
+            }
+        }
+    }
+    if failed {
+        for c in mine {
+            if let Target::Client { frame, .. } = c.target {
+                frame.failed();
+            }
+        }
+        return;
+    }
+    for c in mine {
+        let tf = if matches!(c.target, Target::Save) { Transform::Normal } else { out_tf };
+        let pixels = if tf == Transform::Normal { upright.as_ref() } else { buffer_space.as_ref() };
+        let Some(pixels) = pixels else { continue };
+        let crop = crop(pixels, w, c.region);
+        match c.target {
+            Target::Client { frame, buffer, damage } => {
+                let written = with_buffer_contents_mut(&buffer, |ptr, len, d| {
+                    let n = crop.len().min(len.saturating_sub(d.offset as usize));
+                    // SAFETY: smithay hands us the mapped pool; we stay inside its length
+                    unsafe { std::ptr::copy_nonoverlapping(crop.as_ptr(), ptr.add(d.offset as usize), n) };
+                })
+                .is_ok();
+                if !written {
+                    frame.failed();
+                    continue;
+                }
+                frame.flags(zwlr_screencopy_frame_v1::Flags::empty());
+                if damage {
+                    frame.damage(0, 0, c.region.size.w as u32, c.region.size.h as u32);
+                }
+                let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+                frame.ready((t.as_secs() >> 32) as u32, t.as_secs() as u32, t.subsec_nanos());
+            }
+            Target::Save => crate::shot::save(state, crop, c.region.size.w, c.region.size.h),
+        }
+    }
+}
+
+/// Top-down rows of B,G,R,A bytes (Argb8888 little endian).
+fn read_screen(
+    renderer: &mut GlesRenderer,
+    elements: &[NanElement],
+    size: Size<i32, Physical>,
+    transform: Transform,
+) -> Result<Vec<u8>, String> {
+    let buf_size = size.to_logical(1).to_buffer(1, Transform::Normal);
+    let mut tex: GlesTexture = renderer.create_buffer(Fourcc::Argb8888, buf_size).map_err(|e| format!("{e:?}"))?;
+    let mut fb = renderer.bind(&mut tex).map_err(|e| format!("{e:?}"))?;
+    {
+        let damage = [Rectangle::from_size(size)];
+        let mut frame = renderer.render(&mut fb, size, transform).map_err(|e| format!("{e:?}"))?;
+        frame.clear(Color32F::new(0.0, 0.0, 0.0, 1.0), &damage).map_err(|e| format!("{e:?}"))?;
+        draw_render_elements::<GlesRenderer, _, _>(&mut frame, 1.0, elements, &damage).map_err(|e| format!("{e:?}"))?;
+        let _ = frame.finish().map_err(|e| format!("{e:?}"))?;
+    }
+    let mapping = renderer
+        .copy_framebuffer(&fb, Rectangle::from_size(buf_size), Fourcc::Argb8888)
+        .map_err(|e| format!("{e:?}"))?;
+    let data = renderer.map_texture(&mapping).map_err(|e| format!("{e:?}"))?;
+    let mut out = data.to_vec();
+    // opaque: windows may leave alpha < 255
+    for px in out.chunks_exact_mut(4) {
+        px[3] = 255;
+    }
+    Ok(out)
+}
+
+fn crop(pixels: &[u8], width: i32, r: Rectangle<i32, Physical>) -> Vec<u8> {
+    let stride = (width * 4) as usize;
+    let mut out = Vec::with_capacity((r.size.w * r.size.h * 4) as usize);
+    for y in r.loc.y..r.loc.y + r.size.h {
+        let start = y as usize * stride + r.loc.x as usize * 4;
+        out.extend_from_slice(&pixels[start..start + r.size.w as usize * 4]);
+    }
+    out
+}

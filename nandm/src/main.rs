@@ -25,7 +25,7 @@ usage: nandm [--demo] [--theme NAME] [--config PATH]
        sudo nandm --unlock
 
   --demo          run without greetd (password: nan, pattern: 12369)
-  --theme NAME    green, amber, cyan, red, magenta, blue, mono
+  --theme NAME    nan, green, amber, cyan, red, magenta, blue, mono
   --config PATH   default /etc/nandm/config.toml
   --set-pattern   draw the unlock pattern for the lockdown screen
   --unlock        clear a lockdown (failure counters and timers)
@@ -67,7 +67,7 @@ fn main() -> io::Result<()> {
     let theme_name = theme_arg.unwrap_or_else(|| config.theme.clone());
     let mut theme = theme::Theme::by_name(&theme_name).unwrap_or_else(|| {
         notes.push(format!("unknown theme '{theme_name}' (have: {})", theme::NAMES.join(", ")));
-        theme::Theme::by_name("green").unwrap()
+        theme::Theme::by_name("nan").unwrap()
     });
     for (slot, value) in [(&mut theme.fg, &config.fg), (&mut theme.accent, &config.accent)] {
         if let Some(v) = value {
@@ -85,9 +85,13 @@ fn main() -> io::Result<()> {
     };
 
     let mut app = app::App::new(backend, theme, config, notes);
+    let vt = theme_name == "nan" && theme::load_vt_palette();
     let mut terminal = ratatui::init();
     let result = run(&mut terminal, &mut app);
     ratatui::restore();
+    if vt {
+        theme::reset_vt_palette();
+    }
     result?;
 
     if let Some(msg) = app.exit_message() {

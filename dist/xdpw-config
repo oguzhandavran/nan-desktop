@@ -1,0 +1,4 @@
+# NaNDE has no layer-shell chooser: share the first screen
+[screencast]
+chooser_type=none
+max_fps=30

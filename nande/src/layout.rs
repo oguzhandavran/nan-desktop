@@ -16,6 +16,10 @@ pub struct Workspace {
     pub floating: Vec<(Window, CellRect)>,
     /// Dialogs the user tiled by hand: do not auto-float them again.
     pub forced_tiled: Vec<Window>,
+    /// Window covering the whole screen (no bar, no frame).
+    pub fullscreen: Option<Window>,
+    /// Monocle: only the focused tiled window is shown, using the whole work area.
+    pub monocle: bool,
 }
 
 impl Default for Workspace {
@@ -26,6 +30,8 @@ impl Default for Workspace {
             ratio: 0.55,
             floating: Vec::new(),
             forced_tiled: Vec::new(),
+            fullscreen: None,
+            monocle: false,
         }
     }
 }
@@ -94,6 +100,9 @@ impl Workspace {
     }
 
     pub fn remove(&mut self, w: &Window) -> bool {
+        if self.fullscreen.as_ref() == Some(w) {
+            self.fullscreen = None;
+        }
         self.floating.retain(|(x, _)| x != w);
         self.forced_tiled.retain(|x| x != w);
         let Some(i) = self.windows.iter().position(|x| x == w) else {

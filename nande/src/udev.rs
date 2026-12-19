@@ -116,8 +116,10 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
     event_loop
         .handle()
         .insert_source(input_backend, |mut event, _, state| {
-            if let InputEvent::DeviceAdded { device } = &mut event {
-                configure_device(device);
+            match &mut event {
+                InputEvent::DeviceAdded { device } => state.add_input_device(device),
+                InputEvent::DeviceRemoved { device } => state.remove_input_device(device),
+                _ => {}
             }
             state.process_input_event(event)
         })?;
@@ -340,6 +342,7 @@ fn render_all(b: &mut Backend, state: &mut Nan) {
             s.layer.update(state, si);
             let show_overlay = s.overlay.update_overlay(state, si);
             let elements = render::elements(state, si, renderer, &s.layer, show_overlay.then_some(&s.overlay), Some(pointers));
+            crate::capture::process(state, si, renderer, &elements);
             let queued = match s
                 .compositor
                 .render_frame(renderer, &elements, [0.0, 0.0, 0.0, 1.0], FrameFlags::DEFAULT)
@@ -364,16 +367,3 @@ fn render_all(b: &mut Backend, state: &mut Nan) {
     let _ = state.display_handle.flush_clients();
 }
 
-/// Touchpads: tap to click, tap-and-drag, natural scrolling, no taps while typing.
-fn configure_device(device: &mut smithay::reexports::input::Device) {
-    if device.config_tap_finger_count() == 0 {
-        return;
-    }
-    let _ = device.config_tap_set_enabled(true);
-    let _ = device.config_tap_set_drag_enabled(true);
-    let _ = device.config_dwt_set_enabled(true);
-    if device.config_scroll_has_natural_scroll() {
-        let _ = device.config_scroll_set_natural_scroll_enabled(true);
-    }
-    tracing::info!("touchpad {}: tap, drag, natural scroll", device.name());
-}

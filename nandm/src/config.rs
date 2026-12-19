@@ -47,7 +47,7 @@ pub struct Security {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            theme: "green".into(),
+            theme: "nan".into(),
             fg: None,
             accent: None,
             art: "clock".into(),

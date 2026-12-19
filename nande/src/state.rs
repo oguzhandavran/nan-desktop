@@ -43,29 +43,7 @@ use crate::notify::{self, Notification, Reason};
 use crate::stats::Stats;
 use crate::layout::{self, Workspace, WORKSPACES};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ModKey {
-    Super,
-    Alt,
-}
-
-impl ModKey {
-    pub fn label(self) -> &'static str {
-        match self {
-            ModKey::Super => "super",
-            ModKey::Alt => "alt",
-        }
-    }
-}
-
-pub struct Config {
-    pub modkey: ModKey,
-    pub terminal: Vec<String>,
-    pub xkb_layout: String,
-    pub xkb_variant: String,
-    pub xkb_options: Option<String>,
-    pub brain: bool,
-}
+pub use crate::config::{Config, ModKey};
 
 /// A window placed on a screen.
 pub struct Tile {
@@ -75,6 +53,7 @@ pub struct Tile {
     pub area: Rectangle<i32, Logical>,
     pub focused: bool,
     pub floating: bool,
+    pub fullscreen: bool,
 }
 
 /// One output and the character grid laid over it.
@@ -164,6 +143,33 @@ pub struct Nan {
     pub power: Option<usize>,
     pub help: bool,
     pub net: crate::net::Slot,
+    /// Do not disturb: notifications go to the history without a toast.
+    pub dnd: bool,
+    pub loop_handle: smithay::reexports::calloop::LoopHandle<'static, Nan>,
+    /// Past notifications, oldest first.
+    pub history: Vec<Notification>,
+    /// Notification center open, with the selected row (0 = newest).
+    pub center: Option<usize>,
+    /// Clipboard history, newest last.
+    pub clips: Vec<String>,
+    /// Clipboard panel open, with the selected row (0 = newest).
+    pub clip_panel: Option<usize>,
+    pub clip_tx: Option<smithay::reexports::calloop::channel::Sender<String>>,
+    /// Toast rectangles from the last overlay draw: (screen, rect, id).
+    pub toast_hits: std::cell::RefCell<Vec<(usize, CellRect, u32)>>,
+    pub captures: crate::capture::Captures,
+    pub shot_select: Option<crate::shot::Select>,
+    #[allow(dead_code)]
+    pub screencopy: crate::capture::ScreencopyState,
+    pub protocols: crate::protocols::Protocols,
+    /// Surfaces holding idle off (idle-inhibit).
+    pub inhibitors: Vec<WlSurface>,
+    pub idle: crate::idle::Idle,
+    /// libinput pointer devices, re-configured when the config changes.
+    pub input_devices: Vec<smithay::reexports::input::Device>,
+    pub config_mtime: Option<std::time::SystemTime>,
+    /// Active xkb layout index (for the bar).
+    pub layout_idx: usize,
     /// Wi-Fi / Bluetooth panel.
     pub net_panel: Option<crate::net::Panel>,
 }
@@ -183,10 +189,11 @@ pub enum BarHit {
     Clock,
     /// 0 wifi, 1 bluetooth, 2 sound
     Net(usize),
+    Layout,
 }
 
 impl Nan {
-    pub fn new(event_loop: &mut EventLoop<Nan>, display: Display<Self>, config: Config) -> Self {
+    pub fn new(event_loop: &mut EventLoop<'static, Nan>, display: Display<Self>, config: Config) -> Self {
         let dh = display.handle();
         let compositor_state = CompositorState::new::<Self>(&dh);
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
@@ -196,6 +203,8 @@ impl Nan {
         let viewporter_state = ViewporterState::new::<Self>(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
+        let screencopy = crate::capture::ScreencopyState::new(&dh);
+        let protocols = crate::protocols::Protocols::new(&dh, event_loop.handle(), &primary_selection_state);
         let activation_state = XdgActivationState::new::<Self>(&dh);
         let mut seat_state = SeatState::new();
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
@@ -261,6 +270,23 @@ impl Nan {
             power: None,
             help: false,
             net: Default::default(),
+            dnd: false,
+            loop_handle: event_loop.handle(),
+            history: Vec::new(),
+            center: None,
+            clips: Vec::new(),
+            clip_panel: None,
+            clip_tx: None,
+            toast_hits: Default::default(),
+            captures: Default::default(),
+            shot_select: None,
+            screencopy,
+            protocols,
+            inhibitors: Vec::new(),
+            idle: Default::default(),
+            input_devices: Vec::new(),
+            config_mtime: crate::config::mtime(),
+            layout_idx: 0,
             net_panel: None,
             wallpaper: crate::wallpaper::find().and_then(|p| {
                 crate::wallpaper::Wallpaper::load(&p)
@@ -334,7 +360,8 @@ impl Nan {
             return;
         };
         self.space.unmap_output(output);
-        self.screens.remove(i);
+        let gone = self.screens.remove(i);
+        let orphan = gone.workspace;
         // re-pack remaining screens left to right
         let mut x = 0;
         for s in &mut self.screens {
@@ -344,6 +371,21 @@ impl Nan {
         }
         if self.active >= self.screens.len() {
             self.active = self.screens.len().saturating_sub(1);
+        }
+        // the pointer may have been on the screen that left
+        if self.screen_at(self.pointer_loc).is_none() {
+            if let Some(s) = self.screens.get(self.active) {
+                self.pointer_loc = (s.origin.to_f64().x + s.size.0 as f64 / 2.0, s.size.1 as f64 / 2.0).into();
+            }
+        }
+        // its windows are not lost: bring them here if this screen is idle, else say where they are
+        if !self.screens.is_empty() && !self.workspaces[orphan].windows.is_empty() {
+            if self.ws().windows.is_empty() {
+                self.view(orphan);
+            } else {
+                let name = output.name();
+                self.toast("screen disconnected", &format!("{name}: its windows are on workspace {}", orphan + 1), false);
+            }
         }
         self.relayout();
     }
@@ -403,37 +445,71 @@ impl Nan {
             if let Some(f) = ws.focused().cloned() {
                 ws.raise(&f);
             }
+            // fullscreen ends when focus moves to another window
+            let drop_full = matches!((&ws.fullscreen, ws.focused()), (Some(f), Some(cur)) if f != cur);
+            let unfull = if drop_full { ws.fullscreen.take() } else { None };
+            if let Some(w) = unfull {
+                set_fullscreen_state(&w, false);
+            }
             let ws = &self.workspaces[wsi];
             let focused_w = ws.focused().cloned();
-            let tiled: Vec<&Window> = ws.windows.iter().filter(|w| ws.float_rect(w).is_none()).collect();
-            let rects = if area.w > 12 && area.h > 6 {
-                layout::tile(tiled.len(), area, ws.ratio)
-            } else {
-                vec![]
-            };
             let origin = s.origin;
             let screen_active = si == self.active;
-            let mut placed: Vec<(Window, CellRect, bool)> = tiled.iter().map(|w| (*w).clone()).zip(rects).map(|(w, r)| (w, r, false)).collect();
-            // floats after tiles, bottom to top, kept inside the work area
-            for (w, r) in &ws.floating {
-                placed.push((w.clone(), clamp_rect(*r, area), true));
-            }
-            let mut tiles = Vec::with_capacity(placed.len());
-            for (w, frame, floating) in placed {
-                let focused = screen_active && focused_w.as_ref() == Some(&w);
-                let inner = frame.inner();
-                let size = (inner.w * cw, inner.h * ch);
-                let loc = origin + Point::from((inner.x * cw, inner.y * ch));
-                configure(&w, size, focused);
-                // floats are always raised so they stay above tiles in the space too
-                self.space.map_element(w.clone(), loc, focused || floating);
+            let mut tiles = Vec::new();
+            if let Some(fw) = ws.fullscreen.clone() {
+                // one window, the whole screen, pixel exact
+                let size = s.size;
+                configure(&fw, size, screen_active, true);
+                self.space.map_element(fw.clone(), origin, true);
                 tiles.push(Tile {
-                    window: w,
-                    frame,
-                    area: Rectangle::new(loc, size.into()),
-                    focused,
-                    floating,
+                    window: fw,
+                    frame: CellRect::new(0, 0, s.cols, s.rows),
+                    area: Rectangle::new(origin, size.into()),
+                    focused: screen_active,
+                    floating: false,
+                    fullscreen: true,
                 });
+            } else {
+                let mut tiled: Vec<&Window> = ws.windows.iter().filter(|w| ws.float_rect(w).is_none()).collect();
+                if ws.monocle {
+                    // the focused tiled window, else the first one
+                    let pick = tiled.iter().position(|w| Some(*w) == focused_w.as_ref()).unwrap_or(0);
+                    tiled = tiled.into_iter().skip(pick).take(1).collect();
+                }
+                let rects = if area.w > 12 && area.h > 6 {
+                    layout::tile(tiled.len(), area, ws.ratio)
+                } else {
+                    vec![]
+                };
+                let mut placed: Vec<(Window, CellRect, bool)> =
+                    tiled.iter().map(|w| (*w).clone()).zip(rects).map(|(w, r)| (w, r, false)).collect();
+                // floats after tiles, bottom to top, kept inside the work area
+                for (w, r) in &ws.floating {
+                    placed.push((w.clone(), clamp_rect(*r, area), true));
+                }
+                for (w, frame, floating) in placed {
+                    let focused = screen_active && focused_w.as_ref() == Some(&w);
+                    let inner = frame.inner();
+                    let size = (inner.w * cw, inner.h * ch);
+                    let loc = origin + Point::from((inner.x * cw, inner.y * ch));
+                    configure(&w, size, focused, false);
+                    // floats are always raised so they stay above tiles in the space too
+                    self.space.map_element(w.clone(), loc, focused || floating);
+                    tiles.push(Tile {
+                        window: w,
+                        frame,
+                        area: Rectangle::new(loc, size.into()),
+                        focused,
+                        floating,
+                        fullscreen: false,
+                    });
+                }
+            }
+            // windows of this workspace that are not shown (monocle, fullscreen) leave the space
+            let hidden: Vec<Window> =
+                ws.windows.iter().filter(|w| !tiles.iter().any(|t| &t.window == *w)).cloned().collect();
+            for w in hidden {
+                self.space.unmap_elem(&w);
             }
             // render order is front to back: top float first, tiles last
             tiles.reverse();
@@ -450,6 +526,19 @@ impl Nan {
         if keyboard.current_focus() != focus {
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         }
+    }
+
+    /// A centered overlay panel is showing.
+    pub fn modal_open(&self) -> bool {
+        self.launcher.is_some()
+            || self.dashboard
+            || self.help
+            || self.power.is_some()
+            || self.weather_panel
+            || self.calendar.is_some()
+            || self.net_panel.is_some()
+            || self.center.is_some()
+            || self.clip_panel.is_some()
     }
 
     pub fn find_window(&self, surface: &WlSurface) -> Option<(usize, Window)> {
@@ -488,10 +577,25 @@ impl Nan {
 
     pub fn notification(&mut self, msg: notify::Msg) {
         match msg {
-            notify::Msg::Show(n) => match self.notifications.iter_mut().find(|x| x.id == n.id) {
-                Some(old) => *old = n,
-                None => self.notifications.push(n),
-            },
+            notify::Msg::Show(n) => {
+                // everything goes to the history; do-not-disturb keeps non-critical ones off screen
+                match self.history.iter_mut().find(|x| x.id == n.id) {
+                    Some(old) => *old = n.clone(),
+                    None => {
+                        self.history.push(n.clone());
+                        if self.history.len() > crate::center::HISTORY {
+                            self.history.remove(0);
+                        }
+                    }
+                }
+                if self.dnd && !n.critical {
+                    return;
+                }
+                match self.notifications.iter_mut().find(|x| x.id == n.id) {
+                    Some(old) => *old = n,
+                    None => self.notifications.push(n),
+                }
+            }
             notify::Msg::Close(id) => self.drop_notification(id, Reason::Closed),
         }
     }
@@ -534,6 +638,35 @@ impl Nan {
             let r = self.float_frame(&w, area);
             self.workspaces[wsi].set_float(&w, r);
         }
+    }
+
+    /// Fullscreen on/off for `w` (the focused window when None).
+    pub fn set_fullscreen(&mut self, w: Option<Window>, on: Option<bool>) {
+        let Some(w) = w.or_else(|| self.ws().focused().cloned()) else { return };
+        let Some(wsi) = self.workspaces.iter().position(|ws| ws.windows.contains(&w)) else { return };
+        let ws = &mut self.workspaces[wsi];
+        let now = ws.fullscreen.as_ref() == Some(&w);
+        let want = on.unwrap_or(!now);
+        if want {
+            if let Some(old) = ws.fullscreen.replace(w.clone()) {
+                if old != w {
+                    set_fullscreen_state(&old, false);
+                }
+            }
+            if let Some(i) = ws.windows.iter().position(|x| *x == w) {
+                ws.focus = i;
+            }
+        } else if now {
+            ws.fullscreen = None;
+            set_fullscreen_state(&w, false);
+        }
+        self.relayout();
+    }
+
+    pub fn toggle_monocle(&mut self) {
+        let ws = self.ws_mut();
+        ws.monocle = !ws.monocle;
+        self.relayout();
     }
 
     pub fn toggle_float(&mut self) {
@@ -659,7 +792,22 @@ fn clamp_rect(r: CellRect, area: CellRect) -> CellRect {
     CellRect::new(x, y, w, h)
 }
 
-fn configure(w: &Window, size: (i32, i32), focused: bool) {
+fn set_fullscreen_state(w: &Window, on: bool) {
+    if let Some(tl) = w.toplevel() {
+        tl.with_pending_state(|s| {
+            if on {
+                s.states.set(xdg_toplevel::State::Fullscreen);
+            } else {
+                s.states.unset(xdg_toplevel::State::Fullscreen);
+            }
+        });
+        if tl.is_initial_configure_sent() {
+            tl.send_pending_configure();
+        }
+    }
+}
+
+fn configure(w: &Window, size: (i32, i32), focused: bool, fullscreen: bool) {
     let Some(tl) = w.toplevel() else {
         return;
     };
@@ -671,7 +819,16 @@ fn configure(w: &Window, size: (i32, i32), focused: bool) {
             xdg_toplevel::State::TiledTop,
             xdg_toplevel::State::TiledBottom,
         ] {
-            s.states.set(st);
+            if fullscreen {
+                s.states.unset(st);
+            } else {
+                s.states.set(st);
+            }
+        }
+        if fullscreen {
+            s.states.set(xdg_toplevel::State::Fullscreen);
+        } else {
+            s.states.unset(xdg_toplevel::State::Fullscreen);
         }
         if focused {
             s.states.set(xdg_toplevel::State::Activated);
@@ -682,6 +839,19 @@ fn configure(w: &Window, size: (i32, i32), focused: bool) {
     if tl.is_initial_configure_sent() {
         tl.send_pending_configure();
     }
+}
+
+pub fn window_app_id(w: &Window) -> String {
+    let Some(tl) = w.toplevel() else {
+        return String::new();
+    };
+    with_states(tl.wl_surface(), |states| {
+        states
+            .data_map
+            .get::<XdgToplevelSurfaceData>()
+            .and_then(|d| d.lock().unwrap().app_id.clone())
+            .unwrap_or_default()
+    })
 }
 
 pub fn window_title(w: &Window) -> String {

@@ -1,0 +1,75 @@
+# NaNDE configuration
+#
+# Saved changes apply at once, no restart needed (font, font size and
+# background need mod+shift+r). If the file has an error, a notification
+# says where and the previous settings stay in use.
+# Everything is optional: delete a line to get the default back.
+
+[general]
+# mod = "super"                 # super | alt
+# terminal = "kitty"
+# font = "~/.local/share/fonts/VT323-Regular.ttf"
+# font_size = 24
+# background = "dots"           # dots | brain | ~/path/to/picture.jpg
+# city = "Istanbul"             # weather; default: from the time zone
+# screenshot_dir = "~/Pictures/Screenshots"
+
+[keyboard]
+# layout = "tr,us"              # several layouts: mod+shift+space or a click on the bar switches
+# variant = ""
+# options = "caps:escape"
+# repeat_rate = 30              # keys per second
+# repeat_delay = 300            # ms before repeating
+
+[touchpad]
+# tap = true
+# natural_scroll = true
+# disable_while_typing = true
+# speed = 0.0                   # -1.0 slow .. 1.0 fast
+# mouse_speed = 0.0
+
+[idle]
+# seconds; 0 turns the step off. Video players can hold these off.
+# screen_off = 300
+# lock = 330
+# suspend = 900
+# suspend_on_ac = false         # suspend also when plugged in
+
+[battery]
+# warn = 15                     # percent: notification
+# critical = 5                  # percent: suspend
+
+# Programs started with the session.
+# autostart = ["nm-applet", "syncthing serve --no-browser"]
+
+# Extra keys. keys: modifiers (mod, super, alt, ctrl, shift) + a key name
+# (a-z, 0-9, Return, Print, F1, XF86AudioPlay, ...).
+# Give exec (a shell command) or action (a built-in, or "none" to free a default key).
+# Actions: terminal launcher close fullscreen monocle float minimize restore promote
+#   focus_next focus_prev swap_next swap_prev next_screen move_to_next_screen
+#   dashboard calendar weather wifi bluetooth sound help power lock restart quit
+#   layout_next screenshot screenshot_region screenshot_window clipboard
+#   notifications do_not_disturb dismiss "workspace N" "move_to N"
+#
+# [[bind]]
+# keys = "mod+shift+b"
+# exec = "firefox"
+#
+# [[bind]]
+# keys = "mod+e"
+# action = "workspace 5"
+
+# Window rules: app_id and title match case-insensitively, '*' is a wildcard.
+# Find a window's app_id in the dashboard (mod+a).
+#
+# [[rule]]
+# app_id = "firefox"
+# workspace = 2
+#
+# [[rule]]
+# app_id = "pavucontrol"
+# float = true
+#
+# [[rule]]
+# app_id = "mpv"
+# fullscreen = true

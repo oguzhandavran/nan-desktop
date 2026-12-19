@@ -60,6 +60,7 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
                 let (renderer, mut framebuffer) = backend.bind().unwrap();
                 // the host draws the pointer when nested
                 let elements = render::elements(state, si, renderer, &layer, show_overlay.then_some(&overlay), None);
+                crate::capture::process(state, si, renderer, &elements);
                 if let Err(e) = damage_tracker.render_output(renderer, &mut framebuffer, 0, &elements, [0.0, 0.0, 0.0, 1.0]) {
                     tracing::warn!("render failed: {e:?}");
                 }

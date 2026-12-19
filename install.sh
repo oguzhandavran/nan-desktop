@@ -8,6 +8,9 @@ sudo install -Dm755 target/release/nande /usr/local/bin/nande
 sudo install -Dm755 nande/data/nande-session /usr/local/bin/nande-session
 sudo install -Dm644 nande/data/nande.desktop /usr/share/wayland-sessions/nande.desktop
 sudo install -Dm644 dist/pam.d-nande /etc/pam.d/nande
+# screen sharing / screenshots through xdg-desktop-portal-wlr
+sudo install -Dm644 dist/nande-portals.conf /usr/share/xdg-desktop-portal/nande-portals.conf
+[ -f "$HOME/.config/xdg-desktop-portal-wlr/config" ] || install -Dm644 dist/xdpw-config "$HOME/.config/xdg-desktop-portal-wlr/config"
 [ -f /etc/nandm/config.toml ] || sudo install -Dm644 nandm/config.example.toml /etc/nandm/config.toml
 sudo install -d -o greeter -g greeter /var/cache/nandm 2>/dev/null || true
 echo

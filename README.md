@@ -6,17 +6,32 @@ An ASCII-world desktop for Linux, written in Rust:
 - **NaNDE**: a Wayland compositor (built on [Smithay](https://github.com/Smithay/smithay)) where everything the desktop draws itself is a character grid. Real Wayland and X11 apps still open in tiles.
 
 One design language throughout: plain terminal UI (ASCII and thin box lines only)
-in a fixed GitHub-dark style palette.
+in a dark green and white palette, VT323 pixel font. The rules are in [DESIGN.md](DESIGN.md);
+what is done and what is next is in [ROADMAP.md](ROADMAP.md).
 
 ## NaNDE
 
 - Runs on a TTY (DRM/KMS, libinput, libseat) or nested in another compositor for development.
 - Master/stack tiling snapped to the character grid, 9 workspaces, multiple monitors and hotplug.
-- Floating windows (dialogs float on their own), mouse move/resize, minimize.
+- Floating windows (dialogs float on their own), mouse move/resize, minimize,
+  fullscreen (also on the app's request, e.g. F11 or video players) and monocle.
+- Window rules (app_id/title → workspace, float, fullscreen) and extra key bindings
+  in `~/.config/nande/config.toml`, applied live when the file is saved.
 - Bar with workspaces, live stats and weather; launcher; notification daemon; dashboard.
 - Calendar with events (`~/.config/nande/events.txt`), live weather panel (Open-Meteo).
 - Wi-Fi, Bluetooth and volume in the bar, each with its own panel: `mod+i` wifi (scan, join, forget), `mod+b` bluetooth (search, pair, connect), `mod+v` sound (output/input device, volume, mute, port). Needs NetworkManager, BlueZ, pactl.
 - Lock screen (PAM), power menu, media/volume/brightness keys with OSD.
+- Idle: screen off, lock and suspend after configurable times; video players can hold
+  it off (idle-inhibit). The screen locks before every suspend (logind). Low battery warning
+  and suspend at a critical level.
+- Screenshots (`print` region, `shift+print` window, `mod+print` screen) saved as PNG and
+  copied to the clipboard; `grim`, OBS and screen sharing through xdg-desktop-portal-wlr work
+  (wlr-screencopy).
+- Notification history, do-not-disturb, actions (a click opens the app); clipboard history.
+- Several keyboard layouts with a bar indicator; clipboard managers (data-control),
+  pointer lock for games (pointer-constraints, relative-pointer), input methods (text-input v3,
+  input-method v2), ext-idle-notify.
+- A crash is logged to `~/.local/state/nande/crash.log` and reported at the next start.
 - Touchpad tap, natural scrolling and 3/4-finger swipes.
 - Background: Brian's Brain cellular automaton, or any picture dithered to ASCII
   (`~/.config/nande/wallpaper.jpg`).
@@ -29,18 +44,25 @@ in a fixed GitHub-dark style palette.
 | `mod+j/k`, `mod+shift+j/k`, `mod+h/l`, `mod+space` | focus, swap, resize master, promote |
 | `mod+1..9`, `mod+shift+1..9`, `mod+o` | workspace, move window, next screen |
 | `mod+f`, mod+drag | float / move (left) and resize (right) |
+| `mod+shift+f`, `mod+t` | fullscreen, monocle |
 | `mod+m`, `mod+shift+m` | minimize, restore |
 | `mod+a`, `mod+c`, `mod+w` | dashboard, calendar, weather |
 | `mod+i`, `mod+b`, `mod+v` | wifi, bluetooth, sound |
+| `mod+shift+n`, `mod+shift+v`, `mod+n` | notifications, clipboard history, dismiss toast |
+| `print`, `shift+print`, `mod+print` | screenshot: region, window, screen |
+| `mod+shift+space`, `mod+F1` | next keyboard layout, all keys |
 | `mod+esc`, `mod+shift+p` | lock, power menu |
 | `mod+q`, `mod+shift+r`, `mod+shift+e` | close window, restart, quit |
 
-Environment: `NANDE_TERMINAL`, `NANDE_FONT`, `NANDE_BG` (`brain`, `dots` or an image path),
-`NANDE_CITY` (or `~/.config/nande/city`).
+Configuration: `~/.config/nande/config.toml` (written with comments on first start;
+see [nande/data/config.toml](nande/data/config.toml)). `NANDE_*` environment variables
+(`NANDE_MOD`, `NANDE_TERMINAL`, `NANDE_FONT`, `NANDE_FONT_SIZE`, `NANDE_BG`, `NANDE_CITY`,
+`NANDE_XKB_LAYOUT`) override it.
 
 ## NaNDM
 
 - Greeter for greetd with sessions from `wayland-sessions`, remembered user and session.
+- Same colors as NaNDE (theme `nan` loads the palette into the console).
 - Customisable in `/etc/nandm/config.toml` (theme, art, greeting, rain, borders);
   test with `nandm --demo --config /etc/nandm/config.toml`.
 - After 3 wrong passwords: a lockdown screen that asks for an unlock pattern

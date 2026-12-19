@@ -2,6 +2,13 @@
 
 mod brain;
 mod calendar;
+mod config;
+mod capture;
+mod center;
+mod idle;
+mod protocols;
+mod apply;
+mod shot;
 mod desktop;
 mod figlet;
 mod weather;
@@ -17,6 +24,7 @@ mod net;
 mod pam;
 mod notify;
 mod overlay;
+mod ui;
 mod render;
 mod state;
 mod stats;
@@ -35,7 +43,7 @@ use smithay::reexports::{
     wayland_server::Display,
 };
 
-use state::{Config, ModKey, Nan};
+use state::{Config, Nan};
 
 const HELP: &str = "\
 nande - NaN desktop environment
@@ -60,6 +68,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .init();
+
+    install_crash_hook();
 
     let mut autostart = Vec::new();
     let mut args = std::env::args().skip(1);
@@ -88,25 +98,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let nested = std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some();
-    let modkey = match std::env::var("NANDE_MOD").as_deref() {
-        Ok("super") => ModKey::Super,
-        Ok("alt") => ModKey::Alt,
-        _ if nested => ModKey::Alt,
-        _ => ModKey::Super,
-    };
-    let font_px = std::env::var("NANDE_FONT_SIZE")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or_else(grid::default_px);
-    let (xkb_layout, xkb_variant, xkb_options) = keyboard_layout();
-    let config = Config {
-        modkey,
-        terminal: terminal_command(),
-        xkb_layout,
-        xkb_variant,
-        xkb_options,
-        brain: std::env::var("NANDE_BG").is_ok_and(|v| v == "brain"),
-    };
+    // a broken file must not keep the session from starting: fall back to defaults and say so
+    let mut config_error = None;
+    let file = config::read_file().unwrap_or_else(|e| {
+        config_error = Some(e);
+        config::File::default()
+    });
+    let config = Config::build(&file, nested).unwrap_or_else(|e| {
+        config_error = Some(e);
+        Config::build(&config::File::default(), nested).expect("default config")
+    });
+    config.export_env();
+    let font_px = config.font_px();
+    autostart.splice(0..0, config.autostart.iter().cloned());
 
     let mut event_loop: EventLoop<Nan> = EventLoop::try_new()?;
     let display: Display<Nan> = Display::new()?;
@@ -153,6 +157,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(e) => tracing::warn!("notifications disabled: {e}"),
     }
 
+    // clipboard history: text read from clients on worker threads
+    let (clip_tx, clip_rx) = channel::channel::<String>();
+    event_loop.handle().insert_source(clip_rx, |event, _, state: &mut Nan| {
+        if let channel::Event::Msg(text) = event {
+            state.remember_clip(text);
+        }
+    })?;
+    state.clip_tx = Some(clip_tx);
+
+    // logind: lock before sleep, `loginctl lock-session`
+    let (logind_tx, logind_rx) = channel::channel();
+    event_loop.handle().insert_source(logind_rx, |event, _, state: &mut Nan| {
+        if let channel::Event::Msg(e) = event {
+            state.logind_event(e);
+        }
+    })?;
+    if state.session.is_some() {
+        idle::watch_logind(logind_tx);
+    }
+
     // lock screen: PAM results from the worker thread
     let (lock_tx, lock_rx) = channel::channel();
     event_loop.handle().insert_source(lock_rx, |event, _, state: &mut Nan| {
@@ -183,6 +207,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     event_loop.handle().insert_source(Timer::immediate(), move |_, _, state: &mut Nan| {
         if tick % 4 == 0 {
             state.stats.sample();
+            state.check_config();
+            state.idle_tick();
+            state.battery_tick();
             let due = {
                 let w = state.weather.lock().unwrap();
                 !w.busy && w.data.as_ref().is_none_or(|d| d.fetched.elapsed() > weather::REFRESH)
@@ -213,6 +240,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         critical: false,
                         created: std::time::Instant::now(),
                         expires: None,
+                        actions: Vec::new(),
+                        desktop_entry: None,
                     }));
                 }
             }
@@ -236,6 +265,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         state.help = v.contains("help");
+        if v.contains("shotnow") {
+            event_loop.handle().insert_source(Timer::from_duration(Duration::from_secs(2)), |_, _, state: &mut Nan| {
+                state.screenshot(shot::Kind::Screen);
+                TimeoutAction::Drop
+            })?;
+        }
+        if v.contains("clip") {
+            state.clip_panel = Some(0);
+        }
+        if v.contains("center") {
+            state.center = Some(0);
+        }
         if v.contains("power") {
             state.power = Some(4);
         }
@@ -265,6 +306,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    state.apply_config(None);
+    if let Some(msg) = take_crash_marker() {
+        state.toast("NaNDE crashed last time", &format!("{msg}\nlog: ~/.local/state/nande/crash.log"), true);
+    }
+    if let Some(e) = config_error {
+        state.toast("config error", &format!("{e}\nusing defaults"), true);
+    }
+
     for cmd in autostart {
         state.spawn(&["/bin/sh".into(), "-c".into(), cmd]);
     }
@@ -277,36 +326,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn terminal_command() -> Vec<String> {
-    if let Ok(t) = std::env::var("NANDE_TERMINAL") {
-        return t.split_whitespace().map(String::from).collect();
-    }
-    for t in ["kitty", "alacritty", "foot"] {
-        let found = std::env::var_os("PATH")
-            .map(|p| std::env::split_paths(&p).any(|d| d.join(t).is_file()))
-            .unwrap_or(false);
-        if found {
-            return vec![t.into()];
-        }
-    }
-    vec!["kitty".into()]
+fn state_dir() -> std::path::PathBuf {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state"));
+    base.join("nande")
 }
 
-/// Keyboard layout: NANDE_XKB_* env, else what localectl wrote to /etc/vconsole.conf.
-fn keyboard_layout() -> (String, String, Option<String>) {
-    let conf = std::fs::read_to_string("/etc/vconsole.conf").unwrap_or_default();
-    let get = |key: &str, env: &str| {
-        std::env::var(env).ok().or_else(|| {
-            conf.lines()
-                .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
-                .map(|v| v.trim().trim_matches('"').to_string())
-        })
-    };
-    (
-        get("XKBLAYOUT", "NANDE_XKB_LAYOUT").unwrap_or_default(),
-        get("XKBVARIANT", "NANDE_XKB_VARIANT").unwrap_or_default(),
-        get("XKBOPTIONS", "NANDE_XKB_OPTIONS").filter(|s| !s.is_empty()),
-    )
+/// A panic writes crash.log and a marker; the next start shows what happened.
+fn install_crash_hook() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let dir = state_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let when = chrono::Local::now().format("%F %T");
+        let bt = std::backtrace::Backtrace::force_capture();
+        let text = format!("--- {when} ---\n{info}\n{bt}\n");
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("crash.log")) {
+            let _ = f.write_all(text.as_bytes());
+        }
+        let _ = std::fs::write(dir.join("crashed"), info.to_string());
+        default(info);
+    }));
+}
+
+fn take_crash_marker() -> Option<String> {
+    let p = state_dir().join("crashed");
+    let msg = std::fs::read_to_string(&p).ok()?;
+    let _ = std::fs::remove_file(&p);
+    Some(msg.lines().next().unwrap_or("unknown error").chars().take(160).collect())
 }
 
 fn preview_wallpaper(out: &str, w: i32, h: i32) -> Result<(), Box<dyn std::error::Error>> {

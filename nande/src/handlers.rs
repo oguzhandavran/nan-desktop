@@ -63,7 +63,32 @@ delegate_seat!(Nan);
 // ── clipboard / dnd ──
 
 impl SelectionHandler for Nan {
-    type SelectionUserData = ();
+    /// Text NaNDE serves itself (picked from the clipboard history).
+    type SelectionUserData = std::sync::Arc<String>;
+
+    fn new_selection(
+        &mut self,
+        ty: smithay::wayland::selection::SelectionTarget,
+        source: Option<smithay::wayland::selection::SelectionSource>,
+        seat: Seat<Self>,
+    ) {
+        if ty == smithay::wayland::selection::SelectionTarget::Clipboard {
+            if let Some(src) = source {
+                self.capture_selection(src.mime_types(), &seat);
+            }
+        }
+    }
+
+    fn send_selection(
+        &mut self,
+        _ty: smithay::wayland::selection::SelectionTarget,
+        _mime_type: String,
+        fd: std::os::fd::OwnedFd,
+        _seat: Seat<Self>,
+        user_data: &Self::SelectionUserData,
+    ) {
+        crate::center::serve(user_data.clone(), fd);
+    }
 }
 impl DataDeviceHandler for Nan {
     fn data_device_state(&self) -> &DataDeviceState {
@@ -100,10 +125,13 @@ impl CompositorHandler for Nan {
             }
         }
 
-        // initial configure for new toplevels, carrying the tiled size
+        // initial configure for new toplevels, carrying the tiled size;
+        // app_id/title are known by now, so window rules apply here
         if let Some((_, window)) = self.find_window(surface) {
             if let Some(tl) = window.toplevel() {
                 if !tl.is_initial_configure_sent() {
+                    self.apply_rules(&window);
+                    let tl = window.toplevel().unwrap();
                     tl.send_configure();
                 }
             }
@@ -191,6 +219,36 @@ impl XdgShellHandler for Nan {
     }
 
     fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
+
+    // video players, games, browsers (F11)
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<smithay::reexports::wayland_server::protocol::wl_output::WlOutput>) {
+        match self.find_window(surface.wl_surface()) {
+            Some((_, w)) => self.set_fullscreen(Some(w), Some(true)),
+            // before the first commit: remember it, the window will be placed fullscreen
+            None => {
+                surface.with_pending_state(|s| s.states.set(smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Fullscreen));
+            }
+        }
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        if let Some((_, w)) = self.find_window(surface.wl_surface()) {
+            self.set_fullscreen(Some(w), Some(false));
+        }
+    }
+
+    // tiled windows are already as big as they can be; answer so the client is not stuck
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        if surface.is_initial_configure_sent() {
+            surface.send_configure();
+        }
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        if surface.is_initial_configure_sent() {
+            surface.send_configure();
+        }
+    }
 }
 delegate_xdg_shell!(Nan);
 

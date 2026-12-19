@@ -41,6 +41,19 @@ pub enum Action {
     Minimize,
     Restore,
     ToggleFloat,
+    Fullscreen,
+    Monocle,
+    /// Run a shell command (config binds).
+    Exec(String),
+    LayoutNext,
+    Screenshot(crate::shot::Kind),
+    /// A key while selecting a screenshot region.
+    ShotKey(Keysym),
+    CenterKey(Keysym),
+    ClipKey(Keysym),
+    Clipboard,
+    Notifications,
+    DoNotDisturb,
     Weather,
     Power,
     Help,
@@ -88,6 +101,12 @@ fn swipe_action(fingers: u32, dx: f64, dy: f64) -> Option<Action> {
 }
 
 fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action> {
+    // Print: region, shift+Print: window, mod+Print: whole screen
+    if sym == Keysym::Print && !mods.ctrl {
+        use crate::shot::Kind;
+        let held = mods.logo || mods.alt;
+        return Some(Action::Screenshot(if held { Kind::Screen } else if mods.shift { Kind::Window } else { Kind::Region }));
+    }
     let held = match modkey {
         ModKey::Super => mods.logo,
         ModKey::Alt => mods.alt,
@@ -119,6 +138,11 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (true, Keysym::m) | (true, Keysym::M) => Action::Restore,
         (false, Keysym::c) => Action::Calendar,
         (false, Keysym::f) => Action::ToggleFloat,
+        (true, Keysym::f) | (true, Keysym::F) => Action::Fullscreen,
+        (false, Keysym::t) => Action::Monocle,
+        (true, Keysym::space) => Action::LayoutNext,
+        (true, Keysym::v) | (true, Keysym::V) => Action::Clipboard,
+        (true, Keysym::n) | (true, Keysym::N) => Action::Notifications,
         (false, Keysym::w) => Action::Weather,
         // Turkish layouts: the dotless ı key counts too
         (false, Keysym::i) | (false, Keysym::idotless) => Action::Net(0),
@@ -146,6 +170,9 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
 
 impl Nan {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        if !matches!(event, InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }) {
+            self.activity();
+        }
         match event {
             InputEvent::Keyboard { event, .. } => {
                 let serial = SERIAL_COUNTER.next_serial();
@@ -176,6 +203,14 @@ impl Nan {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
                         }
+                        if state.shot_select.is_some() && state.lock.is_none() {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::ShotKey(typed))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
                         if state.lock.is_some() {
                             let typed = handle.modified_sym();
                             return if pressed {
@@ -190,7 +225,11 @@ impl Nan {
                         let sym = handle
                             .raw_latin_sym_or_raw_current_sym()
                             .unwrap_or_else(|| handle.modified_sym());
-                        let bound = binding(modkey, mods, sym);
+                        // the config's [[bind]] entries come first; action = "none" frees a default key
+                        let bound = match state.config.binds.iter().find(|b| b.hits(mods, sym)) {
+                            Some(b) => b.action.clone(),
+                            None => binding(modkey, mods, sym),
+                        };
                         // the launcher is modal: it eats every key except its own toggle
                         if state.launcher.is_some() && !matches!(bound, Some(Action::Launcher)) {
                             let typed = handle.modified_sym();
@@ -212,6 +251,22 @@ impl Nan {
                             let typed = handle.modified_sym();
                             return if pressed {
                                 FilterResult::Intercept(Action::NetKey(typed, typed.key_char()))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        if state.center.is_some() && !matches!(bound, Some(Action::Notifications)) {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::CenterKey(typed))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        if state.clip_panel.is_some() && !matches!(bound, Some(Action::Clipboard)) {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::ClipKey(typed))
                             } else {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
@@ -239,6 +294,9 @@ impl Nan {
                         }
                     },
                 );
+                if self.config.xkb_layout.contains(',') {
+                    self.sync_layout();
+                }
                 if let Some(a) = action {
                     self.run(a);
                 }
@@ -252,7 +310,48 @@ impl Nan {
                 self.pointer_to(pos, event.time_msec());
             }
             InputEvent::PointerMotion { event, .. } => {
-                let pos = self.pointer_loc + event.delta();
+                use smithay::input::pointer::RelativeMotionEvent;
+                use smithay::wayland::pointer_constraints::{with_pointer_constraint, PointerConstraint};
+                let pointer = self.seat.get_pointer().unwrap();
+                let under = if self.lock.is_some() { None } else { self.surface_under(self.pointer_loc) };
+                // games and 3D apps lock the pointer: motion goes out as relative only
+                let mut locked = false;
+                let mut confined = false;
+                if let Some((surface, _)) = &under {
+                    with_pointer_constraint(surface, &pointer, |c| match c {
+                        Some(c) if c.is_active() => match &*c {
+                            PointerConstraint::Locked(_) => locked = true,
+                            PointerConstraint::Confined(_) => confined = true,
+                        },
+                        _ => {}
+                    });
+                }
+                pointer.relative_motion(
+                    self,
+                    under.clone(),
+                    &RelativeMotionEvent {
+                        delta: event.delta(),
+                        delta_unaccel: event.delta_unaccel(),
+                        utime: event.time(),
+                    },
+                );
+                if locked {
+                    pointer.frame(self);
+                    return;
+                }
+                let mut pos = self.pointer_loc + event.delta();
+                if confined {
+                    // keep it inside the window it is confined to
+                    if let Some((surface, _)) = &under {
+                        if let Some((_, w)) = self.find_window(surface) {
+                            if let Some(t) = self.screens.iter().flat_map(|s| s.tiles.iter()).find(|t| t.window == w) {
+                                let a = t.area.to_f64();
+                                pos.x = pos.x.clamp(a.loc.x, a.loc.x + a.size.w - 1.0);
+                                pos.y = pos.y.clamp(a.loc.y, a.loc.y + a.size.h - 1.0);
+                            }
+                        }
+                    }
+                }
                 self.pointer_to(pos, event.time_msec());
             }
             InputEvent::PointerButton { .. } | InputEvent::PointerAxis { .. } if self.lock.is_some() => {}
@@ -274,6 +373,10 @@ impl Nan {
                     }
                 }
             }
+            // screenshot region: press starts, release takes it
+            InputEvent::PointerButton { event, .. } if self.shot_select.is_some() => {
+                self.shot_button(event.state() == ButtonState::Pressed);
+            }
             // extra presses during a drag are swallowed
             InputEvent::PointerButton { event, .. } if self.drag.is_some() && event.state() == ButtonState::Pressed => {}
             // mod + left drag moves, mod + right drag resizes (and floats the window)
@@ -287,6 +390,8 @@ impl Nan {
             }
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.bar_click() => {}
+            InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.lock.is_none() && self.toast_click() => {}
             InputEvent::PointerButton { event, .. } => {
                 // a release ends a drag and is still forwarded, so a client's implicit grab ends too
                 if event.state() == ButtonState::Released && self.drag.take().is_some() {
@@ -370,7 +475,7 @@ impl Nan {
         let under = if self.lock.is_some() || self.drag.is_some() { None } else { self.surface_under(pos) };
         pointer.motion(
             self,
-            under,
+            under.clone(),
             &MotionEvent {
                 location: pos,
                 serial: SERIAL_COUNTER.next_serial(),
@@ -378,6 +483,16 @@ impl Nan {
             },
         );
         pointer.frame(self);
+        // entering a surface that asked for a lock/confine turns it on
+        if let Some((surface, _)) = under {
+            smithay::wayland::pointer_constraints::with_pointer_constraint(&surface, &pointer, |c| {
+                if let Some(c) = c {
+                    if !c.is_active() {
+                        c.activate();
+                    }
+                }
+            });
+        }
     }
 
     pub fn run(&mut self, action: Action) {
@@ -444,6 +559,8 @@ impl Nan {
             Action::CloseOverlay => {
                 self.power = None;
                 self.net_panel = None;
+                self.center = None;
+                self.clip_panel = None;
                 self.help = false;
                 self.dashboard = false;
                 self.weather_panel = false;
@@ -534,6 +651,50 @@ impl Nan {
             }
             Action::ToggleFloat => {
                 self.toggle_float();
+                return;
+            }
+            Action::Exec(cmd) => {
+                self.spawn(&["/bin/sh".into(), "-c".into(), cmd]);
+                return;
+            }
+            Action::LayoutNext => {
+                self.next_layout();
+                return;
+            }
+            Action::Screenshot(kind) => {
+                self.screenshot(kind);
+                return;
+            }
+            Action::ShotKey(sym) => {
+                self.shot_key(sym);
+                return;
+            }
+            Action::CenterKey(sym) => {
+                self.center_key(sym);
+                return;
+            }
+            Action::ClipKey(sym) => {
+                self.clip_key(sym);
+                return;
+            }
+            Action::Clipboard => {
+                self.toggle_clipboard();
+                return;
+            }
+            Action::Notifications => {
+                self.toggle_notification_center();
+                return;
+            }
+            Action::DoNotDisturb => {
+                self.dnd = !self.dnd;
+                return;
+            }
+            Action::Fullscreen => {
+                self.set_fullscreen(None, None);
+                return;
+            }
+            Action::Monocle => {
+                self.toggle_monocle();
                 return;
             }
             Action::Nudge(dx, dy, dw, dh) => {
@@ -798,7 +959,8 @@ impl Nan {
         let Some(si) = self.screen_at(pos) else { return false };
         let s = &self.screens[si];
         let local = pos - s.origin.to_f64();
-        if local.y >= self.cell_h as f64 {
+        // a fullscreen window covers the bar
+        if local.y >= self.cell_h as f64 || s.tiles.iter().any(|t| t.fullscreen) {
             return false;
         }
         let col = (local.x / self.cell_w as f64) as i32;
@@ -816,6 +978,7 @@ impl Nan {
             BarHit::Minimized => self.restore(),
             BarHit::Clock => self.run(Action::Calendar),
             BarHit::Net(section) => self.run(Action::Net(section)),
+            BarHit::Layout => self.next_layout(),
         }
         self.relayout();
         true

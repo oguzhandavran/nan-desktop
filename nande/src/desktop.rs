@@ -46,11 +46,12 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
 
     bar(&mut g, state, si);
 
-    if screen.tiles.is_empty() {
+    // the clock panel steps aside while a centered panel is open
+    if screen.tiles.is_empty() && !(si == state.active && state.modal_open()) {
         empty_workspace(&mut g, state, screen.workspace);
     }
 
-    for t in screen.tiles.iter().filter(|t| !t.floating) {
+    for t in screen.tiles.iter().filter(|t| !t.floating && !t.fullscreen) {
         let f = t.frame;
         g.fill(f.inner(), ' ', BG, BG);
         let (line, color) = if t.focused { (Line::Single, ACCENT) } else { (Line::Single, LINE) };
@@ -94,6 +95,10 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
         x = g.text(x, 0, &label, color, None, cols);
         hits.push((si, x0, x, BarHit::Workspace(i)));
     }
+    if state.workspaces[screen.workspace].monocle {
+        let n = state.workspaces[screen.workspace].windows.len();
+        x = g.text(x + 1, 0, &format!("M{n}"), ACCENT, None, cols);
+    }
     if !state.minimized.is_empty() {
         let x0 = x + 1;
         x = g.text(x0, 0, &format!("_{}", state.minimized.len()), SUBTLE, None, cols);
@@ -110,6 +115,9 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
 
     let st = &state.stats;
     let mut parts: Vec<(String, Rgb)> = Vec::new();
+    if state.dnd {
+        parts.push(("dnd".into(), ORANGE));
+    }
     if !state.notifications.is_empty() {
         parts.push((format!("!{}", state.notifications.len()), ORANGE));
     }
@@ -139,6 +147,10 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
                 (true, many) => (format!("bluetooth {} devices", many.len()), TEXT),
             });
         }
+    }
+    if let Some(l) = state.layout_label() {
+        net_kinds.push((parts.len(), 99));
+        parts.push((l, SUBTLE));
     }
     // output volume; clicking opens the sound section
     let snd = {
@@ -174,7 +186,7 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
             let x0 = ix + 2;
             ix = g.text(x0, 0, t, *c, None, cx - 2);
             if let Some(k) = net_kinds.iter().find(|k| k.0 == i) {
-                hits.push((si, x0, ix, BarHit::Net(k.1)));
+                hits.push((si, x0, ix, if k.1 == 99 { BarHit::Layout } else { BarHit::Net(k.1) }));
             }
         }
     }

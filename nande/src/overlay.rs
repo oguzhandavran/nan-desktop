@@ -37,34 +37,51 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if let Some(p) = &state.net_panel {
             net_panel(&mut g, state, p);
         }
+        if let Some(sel) = state.center {
+            notification_center(&mut g, state, sel);
+        }
+        if let Some(sel) = state.clip_panel {
+            clipboard_panel(&mut g, state, sel);
+        }
         if let Some(sel) = state.power {
             power_menu(&mut g, sel);
         }
     }
+    if state.shot_select.as_ref().is_some_and(|s| s.screen == si) {
+        shot_select(&mut g, state, si);
+    }
     g
 }
 
-fn panel(g: &mut Grid, r: CellRect, title: &str, color: Rgb) {
-    g.fill(r, ' ', FG, BG);
-    g.frame(r, Line::Single, color);
-    g.text(r.x + 2, r.y, &format!(" {title} "), FG, None, r.x + r.w - 2);
+// ── screenshot region selection ──
+
+fn shot_select(g: &mut Grid, state: &Nan, si: usize) {
+    match state.shot_rect_cells(si) {
+        Some(r) => {
+            g.frame(r, Line::Single, ACCENT);
+            let (w, h) = (r.w * state.cell_w, r.h * state.cell_h);
+            g.text(r.x + 1, r.y, &format!(" {w}x{h} "), ACCENT, Some(BG), r.x + r.w);
+        }
+        None => {
+            let hint = " drag to select   click / enter: whole screen   w: window   esc: cancel ";
+            let w = hint.chars().count() as i32;
+            let x = (g.cols - w) / 2;
+            let y = g.rows / 2;
+            g.fill(CellRect::new(x - 1, y - 1, w + 2, 3), ' ', FG, BG);
+            g.frame(CellRect::new(x - 1, y - 1, w + 2, 3), Line::Single, ACCENT);
+            g.text(x, y, hint, FG, None, x + w);
+        }
+    }
 }
 
-fn centered(g: &Grid, w: i32, h: i32) -> CellRect {
-    let w = w.min(g.cols - 4);
-    let h = h.min(g.rows - 4);
-    CellRect::new((g.cols - w) / 2, (g.rows - h) / 2, w, h)
-}
 
 // ── launcher ──
 
 fn launcher(g: &mut Grid, state: &Nan) {
     let Some(l) = &state.launcher else { return };
-    let r = centered(g, 72, 18);
-    if r.w < 20 || r.h < 6 {
+    let Some(r) = crate::ui::open(g, 72, 18, 20, 6, "run", LINE_C) else {
         return;
-    }
-    panel(g, r, "run", LINE_C);
+    };
     let right = r.x + r.w - 2;
     let x = g.text(r.x + 2, r.y + 1, "> ", ACCENT, None, right);
     let x = g.text(x, r.y + 1, &l.query, ACCENT, None, right);
@@ -93,7 +110,7 @@ fn launcher(g: &mut Grid, state: &Nan) {
         g.text(r.x + 2, r.y + 3, msg, MID, None, right);
     }
     let foot = format!(" {} apps  enter run  esc close  up/down select ", l.results.len());
-    g.text(r.x + 2, r.y + r.h - 1, &foot, MID, None, right);
+    crate::ui::hint(g, r, &foot);
 }
 
 // ── notifications ──
@@ -132,6 +149,8 @@ fn wrap(text: &str, width: usize, max_lines: usize) -> Vec<String> {
 }
 
 fn toasts(g: &mut Grid, state: &Nan) {
+    let mut hits = state.toast_hits.borrow_mut();
+    hits.clear();
     let w = 46.min(g.cols - 4);
     if w < 16 {
         return;
@@ -145,6 +164,7 @@ fn toasts(g: &mut Grid, state: &Nan) {
             break;
         }
         let r = CellRect::new(x, y, w, h);
+        hits.push((state.active, r, n.id));
         let color = if n.critical { RED } else { FG };
         g.fill(r, ' ', FG, BG);
         g.frame(r, Line::Single, color);
@@ -200,11 +220,9 @@ fn meter(g: &mut Grid, x: i32, y: i32, label: &str, frac: f32, text: &str, width
 }
 
 fn dashboard(g: &mut Grid, state: &Nan) {
-    let r = centered(g, 78, 28);
-    if r.w < 40 || r.h < 14 {
+    let Some(r) = crate::ui::open(g, 78, 28, 40, 14, "dashboard", LINE_C) else {
         return;
-    }
-    panel(g, r, "dashboard", LINE_C);
+    };
     let st = &state.stats;
     let now = Local::now();
     let (x0, right) = (r.x + 3, r.x + r.w - 3);
@@ -271,7 +289,15 @@ fn dashboard(g: &mut Grid, state: &Nan) {
     if wy == y + 1 {
         g.text(split, wy, "no windows", MID, None, right);
     }
-    g.text(r.x + 2, r.y + r.h - 1, " esc close ", MID, None, right);
+    // what window rules match against
+    if let Some(w) = state.ws().focused() {
+        let app = crate::state::window_app_id(w);
+        if wy + 2 < r.y + r.h - 1 {
+            let x = g.text(split, wy + 1, "app_id ", MID, None, right);
+            g.text(x, wy + 1, if app.is_empty() { "-" } else { &app }, FG, None, right);
+        }
+    }
+    crate::ui::hint(g, r, " esc close ");
 }
 
 fn calendar(g: &mut Grid, x: i32, y: i32, today: NaiveDate) {
@@ -448,7 +474,7 @@ fn calendar_panel(g: &mut Grid, c: &crate::calendar::Calendar) {
     } else {
         g.text(ax, oy + h - 3, "+ New event (n)", W_BLUE, None, right);
     }
-    g.text(ox + 2, oy + h - 1, " arrows day  </> month  t today  n new  x delete  esc close ", W_GRAY, None, right);
+    crate::ui::hint(g, CellRect::new(ox, oy, right - ox + 3, h), "arrows day  </> month  t today  n new  x delete  esc close");
 }
 
 // ── volume / brightness OSD ──
@@ -727,7 +753,7 @@ fn weather_panel(g: &mut Grid, state: &Nan) {
     let upd = if mins == 0 { "Updated just now".to_string() } else { format!("Updated {mins} min ago") };
     g.text(x0, r.y + h - 2, &upd, W_GRAY, None, right);
     g.text(r.x + w - 17, r.y + h - 2, "open-meteo.com", W_GRAY, None, right);
-    g.text(r.x + 2, r.y + h - 1, " esc close ", W_GRAY, None, right);
+    crate::ui::hint(g, CellRect::new(r.x, r.y, w, h), "esc close");
 }
 
 // ── power menu ──
@@ -742,11 +768,9 @@ pub const POWER_ITEMS: [(&str, char, &str); 5] = [
 ];
 
 fn power_menu(g: &mut Grid, sel: usize) {
-    let r = centered(g, 34, POWER_ITEMS.len() as i32 + 4);
-    if r.w < 24 {
+    let Some(r) = crate::ui::open(g, 34, POWER_ITEMS.len() as i32 + 4, 24, 7, "power", RED) else {
         return;
-    }
-    panel(g, r, "power", RED);
+    };
     for (i, (label, key, _)) in POWER_ITEMS.iter().enumerate() {
         let y = r.y + 2 + i as i32;
         let danger = i >= 3;
@@ -760,7 +784,7 @@ fn power_menu(g: &mut Grid, sel: usize) {
             g.text(r.x + r.w - 6, y, &format!("[{key}]"), MID, None, r.x + r.w - 1);
         }
     }
-    g.text(r.x + 2, r.y + r.h - 1, " enter pick  esc cancel ", MID, None, r.x + r.w - 2);
+    crate::ui::hint(g, r, " enter pick  esc cancel ");
 }
 
 // ── key help (mod+F1) ──
@@ -771,6 +795,7 @@ fn help(g: &mut Grid, state: &Nan) {
         ("windows", &[
             ("enter", "terminal"), ("d", "launcher"), ("q", "close"), ("j / k", "focus"),
             ("shift+j / k", "swap"), ("h / l", "master size"), ("space", "promote"), ("f", "float"),
+            ("shift+f", "fullscreen"), ("t", "monocle"),
             ("drag", "move / resize"), ("m / shift+m", "minimize, restore"),
         ]),
         ("workspaces", &[
@@ -778,18 +803,18 @@ fn help(g: &mut Grid, state: &Nan) {
         ]),
         ("panels", &[
             ("a", "dashboard"), ("c", "calendar"), ("w", "weather"), ("i / b / v", "wifi, bluetooth, sound"),
-            ("n", "dismiss toast"), ("F1", "this help"),
+            ("n", "dismiss toast"), ("shift+n", "notifications"),
+            ("shift+v", "clipboard"), ("F1", "this help"),
         ]),
         ("session", &[
-            ("esc", "lock"), ("shift+p", "power menu"), ("shift+r", "restart nande"), ("shift+e", "quit"),
+            ("esc", "lock"), ("shift+p", "power menu"), ("print", "screenshot"),
+            ("shift+space", "next layout"), ("shift+r", "restart nande"), ("shift+e", "quit"),
         ]),
     ];
     let rows: i32 = groups.iter().map(|(_, k)| k.len() as i32 + 2).sum();
-    let r = centered(g, 86, (rows + 1) / 2 + 5);
-    if r.w < 50 {
+    let Some(r) = crate::ui::open(g, 104, (rows + 1) / 2 + 5, 50, 8, "keys", LINE_C) else {
         return;
-    }
-    panel(g, r, "keys", LINE_C);
+    };
     let colw = (r.w - 6) / 2;
     let (mut cx, mut cy) = (r.x + 3, r.y + 2);
     let half = (rows + 1) / 2;
@@ -803,13 +828,13 @@ fn help(g: &mut Grid, state: &Nan) {
         cy += 1;
         for (k, what) in keys {
             g.text(cx, cy, &format!("{m}+{k}"), FG, None, cx + colw);
-            g.text(cx + 20, cy, what, MID, None, cx + colw);
+            g.text(cx + 24, cy, what, MID, None, cx + colw);
             cy += 1;
         }
         cy += 1;
         used += keys.len() as i32 + 2;
     }
-    g.text(r.x + 2, r.y + r.h - 1, " esc close ", DIM, None, r.x + r.w - 2);
+    crate::ui::hint(g, r, " esc close ");
 }
 
 const LINE_C: Rgb = crate::desktop::LINE;
@@ -822,15 +847,13 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
     let title = ["wifi", "bluetooth", "sound"][p.section.min(2)];
     // grow with the list: 3..=10 rows
     let len = [n.aps.len(), n.bt.len(), n.audio.len()][p.section.min(2)];
-    let r = centered(g, 66, len.clamp(3, 10) as i32 + 8);
     // smallest panel is 3 rows + 8 lines of chrome
-    if r.w < 44 || r.h < 11 {
+    let Some(r) = crate::ui::open(g, 66, len.clamp(3, 10) as i32 + 8, 44, 11, title, LINE_C) else {
         return;
-    }
-    panel(g, r, title, LINE_C);
+    };
     let (left, right) = (r.x + 3, r.x + r.w - 3);
     let rows = (r.h - 8).max(1) as usize;
-    let first = |len: usize| p.sel.saturating_sub(rows - 1).min(len.saturating_sub(rows));
+    let first = |len: usize| crate::ui::scroll(len, rows, p.sel);
     let row_style = |g: &mut Grid, y: i32, selected: bool| -> Option<Rgb> {
         if selected {
             g.fill(CellRect::new(r.x + 1, y, r.w - 2, 1), ' ', BG, FG);
@@ -852,9 +875,7 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
     };
     // header line (state + summary), a rule, then the list
     let y0 = r.y + 4;
-    for x in left..=right {
-        g.put(x, r.y + 3, '─', LINE_C);
-    }
+    crate::ui::rule(g, r, r.y + 3);
 
     let hint = match p.section {
         0 => {
@@ -974,9 +995,7 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
 
     // status / password line
     let y = r.y + r.h - 3;
-    for x in left..=right {
-        g.put(x, y, '─', LINE_C);
-    }
+    crate::ui::rule(g, r, y);
     if let Some((ssid, text)) = &p.input {
         let x = g.text(left, y + 1, &format!("password for {ssid}: "), FG, None, right);
         let x = g.text(x, y + 1, &"*".repeat(text.chars().count()), ACCENT, None, right);
@@ -989,5 +1008,68 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
         }
     }
     let hint = if p.input.is_some() { " enter connect  esc cancel " } else { hint };
-    g.text(r.x + 2, r.y + r.h - 1, hint, MID, None, r.x + r.w - 2);
+    crate::ui::hint(g, r, hint);
+}
+
+// ── notification center (mod+shift+n) and clipboard history (mod+shift+v) ──
+
+fn notification_center(g: &mut Grid, state: &Nan, sel: usize) {
+    let rows = state.history.len().clamp(3, 14) as i32;
+    let title = if state.dnd { "notifications · do not disturb" } else { "notifications" };
+    let Some(r) = crate::ui::open(g, 76, rows + 6, 40, 9, title, LINE_C) else {
+        return;
+    };
+    let (left, right) = (r.x + 3, r.x + r.w - 3);
+    let visible = (r.h - 5).max(1) as usize;
+    let first = crate::ui::scroll(state.history.len(), visible, sel);
+    if state.history.is_empty() {
+        g.text(left, r.y + 2, "nothing yet", MID, None, right);
+    }
+    for (row, n) in state.history.iter().rev().enumerate().skip(first).take(visible) {
+        let y = r.y + 2 + (row - first) as i32;
+        let selected = row == sel;
+        let (fg, bg) = crate::ui::row(g, r, y, selected);
+        let on = |c: Rgb| if selected { BG } else { c };
+        let age = n.created.elapsed().as_secs();
+        let age = match age {
+            0..=59 => "now".to_string(),
+            60..=3599 => format!("{}m", age / 60),
+            _ => format!("{}h", age / 3600),
+        };
+        let app = if n.app.is_empty() { "?" } else { &n.app };
+        let x = g.text(left, y, &format!("{:<12}", app.chars().take(12).collect::<String>()), on(if n.critical { RED } else { MID }), bg, right);
+        let x = g.text(x + 1, y, &n.summary, fg, bg, right - 6);
+        if !n.body.is_empty() {
+            let body = n.body.replace('\n', " ");
+            g.text(x + 2, y, &body, on(MID), bg, right - 6);
+        }
+        g.text(right - 4, y, &format!("{age:>4}"), on(DIM), bg, right + 1);
+    }
+    let dnd = if state.dnd { "d dnd off" } else { "d dnd on" };
+    crate::ui::hint(g, r, &format!(" enter open  x delete  c clear  {dnd}  esc "));
+}
+
+fn clipboard_panel(g: &mut Grid, state: &Nan, sel: usize) {
+    let rows = state.clips.len().clamp(3, 14) as i32;
+    let Some(r) = crate::ui::open(g, 76, rows + 6, 40, 9, "clipboard", LINE_C) else {
+        return;
+    };
+    let (left, right) = (r.x + 3, r.x + r.w - 3);
+    let visible = (r.h - 5).max(1) as usize;
+    let first = crate::ui::scroll(state.clips.len(), visible, sel);
+    if state.clips.is_empty() {
+        g.text(left, r.y + 2, "nothing copied yet", MID, None, right);
+    }
+    for (row, c) in state.clips.iter().rev().enumerate().skip(first).take(visible) {
+        let y = r.y + 2 + (row - first) as i32;
+        let selected = row == sel;
+        let (fg, bg) = crate::ui::row(g, r, y, selected);
+        let one: String = c.split_whitespace().collect::<Vec<_>>().join(" ");
+        let lines = c.lines().count();
+        g.text(left, y, &one, fg, bg, right - 8);
+        if lines > 1 {
+            g.text(right - 6, y, &format!("{lines:>3} ln"), if selected { BG } else { DIM }, bg, right + 1);
+        }
+    }
+    crate::ui::hint(g, r, " enter paste-ready  x delete  c clear  esc ");
 }

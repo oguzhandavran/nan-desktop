@@ -1,0 +1,202 @@
+# NaNDE / NaNDM yol haritası
+
+Gerçek, her gün kullanılabilir bir masaüstü ortamında olması gerekenler.
+`[x]` yapıldı, `[ ]` yapılacak. Öncelik: **P1** günlük kullanım için şart,
+**P2** olması gerekir, **P3** olsa iyi olur.
+
+---
+
+## 1. Pencere yöneticisi (tiling)
+
+### Yerleşim
+- [x] Master–stack yerleşim, master oranı (`mod+h/l`), öne alma (`mod+space`)
+- [x] Odak ve yer değiştirme (`mod+j/k`, `mod+shift+j/k`)
+- [x] Yüzen pencereler, diyalogların kendiliğinden yüzmesi, fareyle taşıma/boyutlandırma
+- [x] Küçültme / geri getirme
+- [x] **P1** Tam ekran (`mod+shift+f`): video, oyun, sunum. İstemcinin tam ekran isteğine de uymalı
+- [x] **P1** Tek pencereyi büyütme (monocle): bar kalır, diğerleri gizlenir
+- [ ] **P2** Başka yerleşimler: yatay yığın, ızgara, sütunlar; `mod+tab` ile geçiş
+- [ ] **P2** Yön tuşlarıyla odak (`mod+ok`): sol/sağ/üst/alt komşuya git
+- [ ] **P2** Master'daki pencere sayısını değiştirme (`mod+,` / `mod+.`)
+- [ ] **P2** Pencereler arası boşluk (gap) ve çerçeve kalınlığı ayarı
+- [ ] **P2** Yığındaki pencerelerin boyunu tek tek değiştirme
+- [ ] **P3** Kaydırmalı (scrolling) yerleşim, niri tarzı
+- [ ] **P3** Sekmeli / yığılmış gruplar (i3 tabbed/stacked)
+
+### Pencere kuralları
+- [x] **P1** Uygulamaya göre kural: "firefox → çalışma alanı 2", "pavucontrol → yüzer",
+  "mpv → tam ekran". `app_id` ve başlığa göre eşleşmeli
+- [ ] **P2** Açılışta konum ve boyut hatırlama (yüzen pencereler için)
+- [ ] **P2** Acil (urgent) pencere: bildirim gönderen ya da odak isteyen pencerenin
+  çalışma alanı barda vurgulanmalı
+- [ ] **P3** Scratchpad: kısayolla açılıp kapanan gizli terminal veya not penceresi
+
+### Çalışma alanları ve ekranlar
+- [x] 9 çalışma alanı, pencereyi başka alana taşıma
+- [x] Çoklu ekran, ekranlar arası geçiş ve pencere gönderme
+- [x] **P1** Ekran tak/çıkar: HDMI takılınca yerleşimin bozulmaması, çıkarılınca
+  pencerelerin kaybolmaması (gerçek donanımda denenmeli)
+- [ ] **P2** Ekran ayarları: çözünürlük, yenileme hızı, konum, döndürme, ölçek;
+  kalıcı ve kısayolla değişebilir
+- [ ] **P2** Kesirli ölçekleme (1.25×, 1.5×), yüksek DPI ekranlar için
+- [ ] **P3** Çalışma alanlarına isim verme
+- [ ] **P3** Önceki çalışma alanına dönme (`mod+tab` alternatifi)
+
+---
+
+## 2. Yapılandırma
+
+- [x] **P1** Yapılandırma dosyası: `~/.config/nande/config.toml`. Şu an her şey ortam
+  değişkeni (`NANDE_*`). Kısayollar, terminal, font, renkler, autostart, kurallar,
+  klavye düzeni ve touchpad buradan okunmalı
+- [x] **P1** Dosya değişince canlı yeniden yükleme (oturumu yeniden başlatmadan)
+- [x] **P1** Kısayolların yapılandırmadan tanımlanması; `exec` ile istenen komutu bağlama
+- [x] **P1** Autostart listesi: oturum açılınca başlayan programlar
+- [x] **P2** Yapılandırma hatasında çökmek yerine bildirim gösterip eski ayarla devam etmek
+- [ ] **P2** `nande msg` gibi bir IPC komutu: betiklerden çalışma alanı değiştirme,
+  pencere listesi alma, olaylara abone olma (Hyprland `hyprctl`, sway `swaymsg` gibi)
+- [ ] **P3** Tema dosyaları: palet ve font ayrı dosyada, kolayca değiştirilebilir
+
+---
+
+## 3. Ayarlar ve sistem
+
+### Mevcut olanlar
+- [x] Wifi paneli: tarama, bağlanma, şifre, unutma, aç/kapat
+- [x] Bluetooth paneli: arama, eşleşme, bağlanma, kaldırma, aç/kapat
+- [x] Ses paneli: çıkış/giriş cihazı seçimi, ses seviyesi, sessiz, port
+- [x] Ses, parlaklık ve medya tuşları; ekranda gösterge (OSD)
+- [x] Güç menüsü: kilit, çıkış, uyku, yeniden başlat, kapat
+- [x] Touchpad: dokunarak tıklama, doğal kaydırma, 3/4 parmak hareketleri
+
+### Eksikler
+- [x] **P1** Ekran kapanması ve otomatik kilit: X dakika boşta kalınca ekranı karart,
+  sonra kilitle, sonra uyut. Video izlerken engellenmeli (idle inhibit)
+- [x] **P1** Kapak kapanınca kilitleyip uyutma; şarj azalınca uyarı ve uyku
+- [x] **P1** Klavye düzeni değiştirme (tr/us) ve bardaki gösterge
+- [ ] **P2** Ayarlar paneli: touchpad hızı, fare hızı, klavye tekrar hızı, düzen,
+  ekran zaman aşımı. Değişiklikler yapılandırma dosyasına yazılmalı
+- [ ] **P2** Gece ışığı (mavi ışık filtresi), saate göre
+- [ ] **P2** Güç profilleri (performans/dengeli/tasarruf, `powerprofilesctl`)
+- [ ] **P2** VPN durumu ve bağlantısı (NetworkManager üzerinden)
+- [ ] **P2** Mikrofon kullanımda göstergesi
+- [ ] **P3** Disk takılınca bildirim ve bağlama (udisks)
+- [ ] **P3** Yazıcı durumu
+
+---
+
+## 4. Wayland protokolleri
+
+Uygulamaların düzgün çalışması için gerekenler. Şu an olanlar: compositor, xdg-shell,
+xdg-decoration, xdg-activation, xdg-output, viewporter, dmabuf, shm, seat,
+data-device, primary-selection.
+
+- [x] **P1** `wlr-screencopy` / `ext-image-copy-capture`: ekran görüntüsü (`grim`)
+- [x] **P1** `xdg-desktop-portal` desteği: ekran paylaşımı (Discord, Meet, OBS),
+  dosya seçici. Screencopy'ye bağlı
+- [x] **P1** `idle-inhibit` ve `ext-idle-notify`: video izlerken ekran kapanmasın,
+  boşta kalma algılansın
+- [x] **P1** `wlr-data-control`: pano yöneticileri (`cliphist`, `wl-paste --watch`)
+- [x] **P1** `pointer-constraints` + `relative-pointer`: oyunlar, Blender, sanal makineler
+- [x] **P1** `text-input` / `input-method`: emoji ve çok dilli giriş (fcitx5)
+- [ ] **P2** `wlr-layer-shell`: harici bar, başlatıcı, duvar kağıdı programları (waybar,
+  fuzzel, swaybg) isteyenler için
+- [ ] **P2** `fractional-scale`, `cursor-shape`, `presentation-time`
+- [ ] **P2** `keyboard-shortcuts-inhibit`: sanal makine ve uzak masaüstü kısayolları yutmasın
+- [ ] **P2** `wlr-foreign-toplevel` / `ext-foreign-toplevel-list`: pencere listesi isteyen araçlar
+- [ ] **P2** `wlr-output-management`: `wlr-randr`, `kanshi` ile ekran ayarı
+- [ ] **P2** `wlr-gamma-control`: gece ışığı programları (`wlsunset`)
+- [ ] **P3** `xdg-foreign`, `xdg-dialog`, `xdg-toplevel-icon`, `tearing-control`,
+  `content-type`, `single-pixel-buffer`, `linux-drm-syncobj`, `drm-lease` (VR)
+
+---
+
+## 5. Masaüstü parçaları
+
+- [x] Bar: çalışma alanları, başlık, hava, cpu, bellek, pil, wifi, bluetooth, ses, saat
+- [x] Uygulama başlatıcı (`.desktop` dosyalarından)
+- [x] Bildirim sunucusu (freedesktop), bildirim balonları
+- [x] Panolar: dashboard, takvim (etkinlikli), hava durumu, kısayol yardımı
+- [x] Kilit ekranı (PAM)
+- [x] Duvar kağıdı: nokta ızgarası, Brian's Brain, ASCII'ye çevrilmiş resim
+- [x] **P1** Ekran görüntüsü: tüm ekran, bölge seçme, pencere; `Print` tuşu, panoya kopyalama
+- [x] **P1** Bildirim geçmişi ve "rahatsız etme" modu
+- [x] **P1** Bildirim eylemleri (butonlar) ve tıklayınca uygulamaya geçiş
+- [x] **P1** Pano geçmişi: son kopyalananlar listesi, seçip yapıştırma
+- [ ] **P2** Sistem tepsisi (StatusNotifierItem): Discord, Steam, Nextcloud simgeleri
+- [ ] **P2** Pencere değiştirici (`alt+tab`): tüm pencereler, önizleme yerine başlık listesi
+- [ ] **P2** Başlatıcıda hesap makinesi, dosya arama, komut çalıştırma, son kullanılanlar
+- [ ] **P2** Ekran kaydı (`wf-recorder` ile)
+- [ ] **P2** Polkit ajanı: şifre isteyen sistem işlemleri için pencere
+  (şu an GUI uygulamalarında yetki istemi çıkmaz)
+- [ ] **P2** Secret service / anahtarlık (`gnome-keyring` başlatma), tarayıcı ve
+  e-posta şifreleri için
+- [ ] **P3** Emoji seçici
+- [ ] **P3** Renk seçici (ekrandan renk alma)
+- [ ] **P3** Medya kontrolü paneli: çalan şarkı, ileri/geri (MPRIS)
+
+---
+
+## 6. Görünüm ve tasarım dili
+
+Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uymasını sağlar.
+
+- [x] Palet: koyu yeşil ve beyaz, tek kaynak (`desktop.rs`)
+- [x] Font: VT323, keskin piksel çizimi
+- [x] **P1** Tasarım kuralları belgesi (`DESIGN.md`): renk rolleri, çerçeve, boşluk,
+  başlık, seçili satır, ipucu satırı, hata/uyarı rengi kuralları
+- [x] **P1** Ortak panel bileşeni: tüm paneller (wifi, ses, takvim, güç…) aynı başlık,
+  liste, seçim ve ipucu kodunu kullansın
+- [ ] **P2** GTK ve Qt temalarını palete uydurma (koyu tema, vurgu rengi), imleç teması
+- [ ] **P2** Açılış/kapanış için hafif geçişler (karakter tabanlı, abartısız)
+- [ ] **P2** Font boyutunu kısayolla büyütme/küçültme
+- [ ] **P3** Açık tema
+
+---
+
+## 7. NaNDM (giriş ekranı)
+
+- [x] greetd üzerinden giriş, oturum seçimi
+- [x] Yanlış şifre efektleri, desen kilidi
+- [ ] **P1** Desen kilidini ayarlamak: `sudo nandm --set-pattern` (senin yapman gerekiyor: deseni sen çizmelisin)
+- [x] **P1** NaNDE ile aynı tasarım dili: yeşil-beyaz palet
+- [ ] **P2** Kullanıcı listesi (birden fazla kullanıcı varsa)
+- [ ] **P2** Klavye düzeni göstergesi ve Caps Lock uyarısı
+- [ ] **P2** Kapat / yeniden başlat / uyku seçenekleri
+- [ ] **P3** Son oturumu ve kullanıcıyı hatırlama
+
+---
+
+## 8. Kararlılık ve dağıtım
+
+- [x] Oturumu kapatmadan yeni sürüme geçiş (`mod+shift+r`)
+- [x] **P1** Çökme anında pencereleri kaybetmemek: yeniden başlarken uygulamalar kapanıyor.
+  En azından çökme kaydı ve bildirim
+- [x] **P1** Kurtarma yolu: NaNDE açılmazsa TTY'ye ya da yedek oturuma düşmek
+- [ ] **P2** Testler: yerleşim, yapılandırma ayrıştırma, bar hesapları için birim testleri
+- [ ] **P2** AUR paketi (`nan-desktop-git`)
+- [ ] **P2** Performans: boşta CPU kullanımı, sadece değişen bölgeyi çizme (damage)
+- [ ] **P3** Belgeler: kurulum, yapılandırma referansı, kısayol listesi (man sayfası)
+
+---
+
+## 9. Gerçek donanımda denenmesi gerekenler
+
+Kodda var, gerçek oturumda henüz denenmedi:
+
+- [ ] Tam ekran: tarayıcıda F11, mpv/YouTube tam ekran
+- [ ] Ekran paylaşımı (Discord/Meet/OBS, xdg-desktop-portal-wlr)
+- [ ] Boşta kalma: ekran kapanması, kilit, uyku; video açıkken engellenmesi
+- [ ] Kapak kapatınca uykudan önce kilit
+- [ ] Ekran tak/çıkar (HDMI)
+- [ ] Oyunlarda fare kilidi
+- [ ] fcitx5 gibi giriş yöntemleri (kurulu değil)
+
+- [ ] Yüzen pencereler ve fareyle taşıma/boyutlandırma
+- [ ] Touchpad hareketleri (3/4 parmak)
+- [ ] Medya tuşları ve OSD
+- [ ] Kilit ekranı
+- [ ] Güç menüsü (uyku, yeniden başlatma)
+- [ ] Küçültülen pencereyi geri getirme
+- [ ] Wifi şifreli ağa ilk bağlanma, Bluetooth yeni cihaz eşleme
+- [ ] Ses çıkışını kulaklık ↔ hoparlör arasında değiştirme

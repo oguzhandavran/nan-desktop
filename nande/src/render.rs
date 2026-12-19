@@ -268,6 +268,10 @@ pub fn elements(
     }
     out.extend(popups.into_iter().map(NanElement::Surface));
     out.extend(windows);
+    // a fullscreen window hides the desktop entirely (also behind translucent terminals)
+    if screen.tiles.iter().any(|t| t.fullscreen) {
+        return out;
+    }
 
     match MemoryRenderBufferRenderElement::from_buffer(
         renderer,

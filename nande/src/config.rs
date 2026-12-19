@@ -1,0 +1,469 @@
+//! ~/.config/nande/config.toml: keys, rules, keyboard, touchpad, idle, battery, autostart.
+//!
+//! The file is optional; a commented default is written on first start. It is
+//! watched while NaNDE runs and re-applied when it changes. NANDE_* environment
+//! variables still override it (handy for nested test runs).
+
+use std::path::PathBuf;
+
+use serde::Deserialize;
+use smithay::input::keyboard::{xkb, Keysym, ModifiersState};
+
+use crate::input::Action;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ModKey {
+    Super,
+    Alt,
+}
+
+impl ModKey {
+    pub fn label(self) -> &'static str {
+        match self {
+            ModKey::Super => "super",
+            ModKey::Alt => "alt",
+        }
+    }
+}
+
+// ── the file as written ──
+
+#[derive(Deserialize, Default, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct File {
+    pub general: General,
+    pub keyboard: Keyboard,
+    pub touchpad: Touchpad,
+    pub idle: Idle,
+    pub battery: Battery,
+    pub autostart: Vec<String>,
+    pub bind: Vec<BindFile>,
+    pub rule: Vec<Rule>,
+}
+
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct General {
+    /// "super" or "alt"
+    #[serde(rename = "mod")]
+    pub modkey: Option<String>,
+    pub terminal: Option<String>,
+    pub font: Option<String>,
+    pub font_size: Option<f32>,
+    /// "dots", "brain" or a picture path
+    pub background: Option<String>,
+    pub city: Option<String>,
+    pub screenshot_dir: Option<String>,
+}
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Keyboard {
+    pub layout: Option<String>,
+    pub variant: Option<String>,
+    pub options: Option<String>,
+    pub repeat_rate: i32,
+    pub repeat_delay: i32,
+}
+
+impl Default for Keyboard {
+    fn default() -> Self {
+        Self { layout: None, variant: None, options: None, repeat_rate: 30, repeat_delay: 300 }
+    }
+}
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Touchpad {
+    pub tap: bool,
+    pub natural_scroll: bool,
+    pub disable_while_typing: bool,
+    /// -1.0 (slow) .. 1.0 (fast)
+    pub speed: f64,
+    /// mice and other pointers
+    pub mouse_speed: f64,
+}
+
+impl Default for Touchpad {
+    fn default() -> Self {
+        Self { tap: true, natural_scroll: true, disable_while_typing: true, speed: 0.0, mouse_speed: 0.0 }
+    }
+}
+
+/// Seconds; 0 turns a step off.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Idle {
+    pub screen_off: u64,
+    pub lock: u64,
+    pub suspend: u64,
+    /// Also suspend when on mains power.
+    pub suspend_on_ac: bool,
+}
+
+impl Default for Idle {
+    fn default() -> Self {
+        Self { screen_off: 300, lock: 330, suspend: 900, suspend_on_ac: false }
+    }
+}
+
+/// Percent.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Battery {
+    pub warn: u8,
+    pub critical: u8,
+}
+
+impl Default for Battery {
+    fn default() -> Self {
+        Self { warn: 15, critical: 5 }
+    }
+}
+
+#[derive(Deserialize, Default, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct BindFile {
+    /// e.g. "mod+shift+b", "Print", "ctrl+alt+t"
+    pub keys: String,
+    /// shell command
+    pub exec: Option<String>,
+    /// built-in action name, or "none" to unbind a default key
+    pub action: Option<String>,
+}
+
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Rule {
+    /// matched case-insensitively; '*' is a wildcard
+    pub app_id: Option<String>,
+    pub title: Option<String>,
+    /// 1..9
+    pub workspace: Option<usize>,
+    pub float: Option<bool>,
+    pub fullscreen: Option<bool>,
+}
+
+impl Rule {
+    pub fn matches(&self, app_id: &str, title: &str) -> bool {
+        if self.app_id.is_none() && self.title.is_none() {
+            return false;
+        }
+        self.app_id.as_deref().is_none_or(|p| glob(p, app_id)) && self.title.as_deref().is_none_or(|p| glob(p, title))
+    }
+}
+
+/// Case-insensitive match with '*' wildcards.
+pub fn glob(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.to_lowercase().chars().collect();
+    let t: Vec<char> = text.to_lowercase().chars().collect();
+    let (mut pi, mut ti, mut star, mut mark) = (0, 0, None, 0);
+    while ti < t.len() {
+        if pi < p.len() && p[pi] != '*' && p[pi] == t[ti] {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = Some(pi);
+            pi += 1;
+            mark = ti;
+        } else if let Some(s) = star {
+            pi = s + 1;
+            mark += 1;
+            ti = mark;
+        } else {
+            return false;
+        }
+    }
+    p[pi..].iter().all(|c| *c == '*')
+}
+
+// ── resolved configuration ──
+
+#[derive(Clone, Debug)]
+pub struct Bind {
+    pub logo: bool,
+    pub alt: bool,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub sym: Keysym,
+    pub action: Option<Action>,
+}
+
+impl Bind {
+    pub fn hits(&self, mods: &ModifiersState, sym: Keysym) -> bool {
+        self.sym == sym && self.logo == mods.logo && self.alt == mods.alt && self.ctrl == mods.ctrl && self.shift == mods.shift
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub modkey: ModKey,
+    pub terminal: Vec<String>,
+    pub xkb_layout: String,
+    pub xkb_variant: String,
+    pub xkb_options: Option<String>,
+    pub brain: bool,
+    pub keyboard: Keyboard,
+    pub touchpad: Touchpad,
+    pub idle: Idle,
+    pub battery: Battery,
+    pub autostart: Vec<String>,
+    pub binds: Vec<Bind>,
+    pub rules: Vec<Rule>,
+    pub general: General,
+}
+
+pub fn path() -> PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"));
+    base.join("nande").join("config.toml")
+}
+
+pub const DEFAULT: &str = include_str!("../data/config.toml");
+
+/// Read and parse the file. Missing file = defaults (and the default is written out).
+pub fn read_file() -> Result<File, String> {
+    let p = path();
+    match std::fs::read_to_string(&p) {
+        Ok(s) => toml::from_str(&s).map_err(|e| format!("{}: {}", p.display(), e.to_string().trim())),
+        Err(_) => {
+            if let Some(dir) = p.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&p, DEFAULT);
+            Ok(File::default())
+        }
+    }
+}
+
+pub fn mtime() -> Option<std::time::SystemTime> {
+    std::fs::metadata(path()).and_then(|m| m.modified()).ok()
+}
+
+impl Config {
+    /// File + environment. `nested` picks alt as the default mod key.
+    pub fn build(file: &File, nested: bool) -> Result<Config, String> {
+        let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        let modkey = match env("NANDE_MOD").or(file.general.modkey.clone()).as_deref() {
+            Some("super") | Some("logo") | Some("win") => ModKey::Super,
+            Some("alt") => ModKey::Alt,
+            Some(other) => return Err(format!("general.mod: '{other}' (use super or alt)")),
+            None if nested => ModKey::Alt,
+            None => ModKey::Super,
+        };
+        let terminal = env("NANDE_TERMINAL")
+            .or(file.general.terminal.clone())
+            .map(|t| t.split_whitespace().map(String::from).collect())
+            .unwrap_or_else(default_terminal);
+        let (sys_layout, sys_variant, sys_options) = system_keyboard();
+        let kb = &file.keyboard;
+        let xkb_layout = env("NANDE_XKB_LAYOUT").or(kb.layout.clone()).unwrap_or(sys_layout);
+        let xkb_variant = env("NANDE_XKB_VARIANT").or(kb.variant.clone()).unwrap_or(sys_variant);
+        let xkb_options = env("NANDE_XKB_OPTIONS").or(kb.options.clone()).or(sys_options).filter(|s| !s.is_empty());
+        let background = env("NANDE_BG").or(file.general.background.clone());
+
+        let mut binds = Vec::new();
+        for b in &file.bind {
+            binds.push(parse_bind(b, modkey)?);
+        }
+        for (i, r) in file.rule.iter().enumerate() {
+            if r.workspace.is_some_and(|w| !(1..=crate::layout::WORKSPACES).contains(&w)) {
+                return Err(format!("rule {}: workspace must be 1..{}", i + 1, crate::layout::WORKSPACES));
+            }
+        }
+        Ok(Config {
+            modkey,
+            terminal,
+            xkb_layout,
+            xkb_variant,
+            xkb_options,
+            brain: background.as_deref() == Some("brain"),
+            keyboard: kb.clone(),
+            touchpad: file.touchpad.clone(),
+            idle: file.idle.clone(),
+            battery: file.battery.clone(),
+            autostart: file.autostart.clone(),
+            binds,
+            rules: file.rule.clone(),
+            general: General { background, ..file.general.clone() },
+        })
+    }
+
+    /// Settings the rest of the program reads from the environment.
+    pub fn export_env(&self) {
+        let set = |k: &str, v: &Option<String>| {
+            if let (Some(v), None) = (v, std::env::var_os(k)) {
+                std::env::set_var(k, v);
+            }
+        };
+        set("NANDE_FONT", &self.general.font.as_ref().map(|f| expand(f)));
+        set("NANDE_CITY", &self.general.city);
+        set("NANDE_BG", &self.general.background.as_ref().map(|f| expand(f)));
+    }
+
+    pub fn font_px(&self) -> f32 {
+        std::env::var("NANDE_FONT_SIZE")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .or(self.general.font_size)
+            .unwrap_or_else(crate::grid::default_px)
+    }
+
+    pub fn screenshot_dir(&self) -> PathBuf {
+        if let Some(d) = &self.general.screenshot_dir {
+            return PathBuf::from(expand(d));
+        }
+        let pictures = std::process::Command::new("xdg-user-dir")
+            .arg("PICTURES")
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("{}/Pictures", std::env::var("HOME").unwrap_or_default()));
+        PathBuf::from(pictures).join("Screenshots")
+    }
+}
+
+pub fn expand(p: &str) -> String {
+    match p.strip_prefix("~/") {
+        Some(rest) => format!("{}/{rest}", std::env::var("HOME").unwrap_or_default()),
+        None => p.to_string(),
+    }
+}
+
+fn parse_bind(b: &BindFile, modkey: ModKey) -> Result<Bind, String> {
+    let mut bind = Bind { logo: false, alt: false, ctrl: false, shift: false, sym: Keysym::NoSymbol, action: None };
+    let parts: Vec<&str> = b.keys.split('+').map(str::trim).collect();
+    let Some((key, mods)) = parts.split_last() else {
+        return Err(format!("bind '{}': empty", b.keys));
+    };
+    for m in mods {
+        match m.to_lowercase().as_str() {
+            "mod" => match modkey {
+                ModKey::Super => bind.logo = true,
+                ModKey::Alt => bind.alt = true,
+            },
+            "super" | "logo" | "win" => bind.logo = true,
+            "alt" => bind.alt = true,
+            "ctrl" | "control" => bind.ctrl = true,
+            "shift" => bind.shift = true,
+            other => return Err(format!("bind '{}': unknown modifier '{other}'", b.keys)),
+        }
+    }
+    let name = match *key {
+        "enter" => "Return",
+        "esc" => "Escape",
+        "space" => "space",
+        "tab" => "Tab",
+        k => k,
+    };
+    bind.sym = xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE);
+    if bind.sym == Keysym::NoSymbol {
+        return Err(format!("bind '{}': unknown key '{key}'", b.keys));
+    }
+    bind.action = match (&b.exec, &b.action) {
+        (Some(cmd), None) => Some(Action::Exec(cmd.clone())),
+        (None, Some(a)) if a == "none" => None,
+        (None, Some(a)) => Some(parse_action(a).ok_or_else(|| format!("bind '{}': unknown action '{a}'", b.keys))?),
+        _ => return Err(format!("bind '{}': give exactly one of exec or action", b.keys)),
+    };
+    Ok(bind)
+}
+
+pub fn parse_action(name: &str) -> Option<Action> {
+    let mut it = name.split_whitespace();
+    let head = it.next()?;
+    let arg: Option<usize> = it.next().and_then(|n| n.parse().ok());
+    let ws = |n: Option<usize>| n.filter(|n| (1..=crate::layout::WORKSPACES).contains(n)).map(|n| n - 1);
+    Some(match head {
+        "terminal" => Action::Terminal,
+        "launcher" => Action::Launcher,
+        "close" => Action::Close,
+        "fullscreen" => Action::Fullscreen,
+        "monocle" => Action::Monocle,
+        "float" => Action::ToggleFloat,
+        "minimize" => Action::Minimize,
+        "restore" => Action::Restore,
+        "promote" => Action::Promote,
+        "focus_next" => Action::Focus(1),
+        "focus_prev" => Action::Focus(-1),
+        "swap_next" => Action::Swap(1),
+        "swap_prev" => Action::Swap(-1),
+        "next_screen" => Action::NextScreen,
+        "move_to_next_screen" => Action::MoveToNextScreen,
+        "dashboard" => Action::Dashboard,
+        "calendar" => Action::Calendar,
+        "weather" => Action::Weather,
+        "wifi" => Action::Net(0),
+        "bluetooth" => Action::Net(1),
+        "sound" => Action::Net(2),
+        "help" => Action::Help,
+        "power" => Action::Power,
+        "lock" => Action::Lock,
+        "restart" => Action::Restart,
+        "quit" => Action::Quit,
+        "layout_next" => Action::LayoutNext,
+        "screenshot" => Action::Screenshot(crate::shot::Kind::Screen),
+        "screenshot_region" => Action::Screenshot(crate::shot::Kind::Region),
+        "screenshot_window" => Action::Screenshot(crate::shot::Kind::Window),
+        "clipboard" => Action::Clipboard,
+        "notifications" => Action::Notifications,
+        "do_not_disturb" => Action::DoNotDisturb,
+        "dismiss" => Action::Dismiss,
+        "workspace" => Action::Workspace(ws(arg)?),
+        "move_to" => Action::MoveTo(ws(arg)?),
+        _ => return None,
+    })
+}
+
+fn default_terminal() -> Vec<String> {
+    for t in ["kitty", "alacritty", "foot"] {
+        let found = std::env::var_os("PATH")
+            .map(|p| std::env::split_paths(&p).any(|d| d.join(t).is_file()))
+            .unwrap_or(false);
+        if found {
+            return vec![t.into()];
+        }
+    }
+    vec!["kitty".into()]
+}
+
+/// What localectl wrote to /etc/vconsole.conf.
+fn system_keyboard() -> (String, String, Option<String>) {
+    let conf = std::fs::read_to_string("/etc/vconsole.conf").unwrap_or_default();
+    let get = |key: &str| {
+        conf.lines()
+            .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+            .map(|v| v.trim().trim_matches('"').to_string())
+    };
+    (get("XKBLAYOUT").unwrap_or_default(), get("XKBVARIANT").unwrap_or_default(), get("XKBOPTIONS"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn globbing() {
+        assert!(glob("firefox", "Firefox"));
+        assert!(glob("*fox", "firefox"));
+        assert!(glob("org.*.Nautilus", "org.gnome.Nautilus"));
+        assert!(!glob("fire", "firefox"));
+        assert!(glob("*", ""));
+    }
+
+    #[test]
+    fn default_file_parses() {
+        let f: File = toml::from_str(DEFAULT).expect("default config");
+        assert!(f.bind.is_empty() || f.bind.iter().all(|b| !b.keys.is_empty()));
+    }
+
+    #[test]
+    fn binds() {
+        let b = parse_bind(&BindFile { keys: "mod+shift+B".into(), exec: Some("firefox".into()), action: None }, ModKey::Super).unwrap();
+        assert!(b.logo && b.shift && !b.alt && b.sym == Keysym::b);
+        assert!(parse_bind(&BindFile { keys: "mod+x".into(), exec: None, action: Some("nope".into()) }, ModKey::Super).is_err());
+        assert!(matches!(parse_action("workspace 3"), Some(Action::Workspace(2))));
+    }
+}

@@ -102,7 +102,7 @@ pub fn draw(f: &mut Frame, app: &App) {
 
     // header
     let header = Rect { height: 1, ..area };
-    rule(f, header, t.dim);
+    rule(f, header, t.line);
     let left = Line::from(vec![
         Span::styled(" NaNDM ", Style::new().fg(t.accent).bold()),
         Span::styled(format!(" {} ", app.hostname), Style::new().fg(t.fg)),
@@ -117,7 +117,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         height: 1,
         ..area
     };
-    rule(f, footer, t.dim);
+    rule(f, footer, t.line);
     let key = |k: &str, d: &str| {
         vec![
             Span::styled(format!(" {k} "), Style::new().fg(Color::Black).bg(t.fg)),
@@ -211,7 +211,7 @@ fn login(f: &mut Frame, app: &App, body: Rect, t: Theme) {
     f.render_widget(Clear, r);
     let block = Block::bordered()
         .border_type(border(app))
-        .border_style(Style::new().fg(t.fg))
+        .border_style(Style::new().fg(t.line))
         .title(Line::styled(format!(" {} ", app.config.box_title), Style::new().fg(t.accent).bold()).centered());
     let inner = block.inner(r);
     f.render_widget(block, r);
