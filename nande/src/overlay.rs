@@ -46,6 +46,14 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if let Some(sel) = state.power {
             power_menu(&mut g, sel);
         }
+        if let Some(m) = &state.tray_menu {
+            tray_menu(&mut g, state, si, m);
+        }
+        match state.drop {
+            Some(crate::dropdown::Drop::Media) => media_panel(&mut g, state, si),
+            Some(crate::dropdown::Drop::Claude) => claude_panel(&mut g, state, si),
+            None => {}
+        }
     }
     if state.shot_select.as_ref().is_some_and(|s| s.screen == si) {
         shot_select(&mut g, state, si);
@@ -185,7 +193,7 @@ fn toasts(g: &mut Grid, state: &Nan) {
 // ── dashboard ──
 
 
-/// Big text in figlet-style ASCII. Returns width.
+/// Big text in figlet-style ASCII (lock screen, weather). Returns width.
 fn big_clock(g: &mut Grid, x: i32, y: i32, text: &str, color: Rgb) -> i32 {
     crate::figlet::draw(g, x, y, text, color, DIM, true)
 }
@@ -220,7 +228,7 @@ fn meter(g: &mut Grid, x: i32, y: i32, label: &str, frac: f32, text: &str, width
 }
 
 fn dashboard(g: &mut Grid, state: &Nan) {
-    let Some(r) = crate::ui::open(g, 78, 28, 40, 14, "dashboard", LINE_C) else {
+    let Some(r) = crate::ui::open(g, 78, 29, 40, 16, "dashboard", LINE_C) else {
         return;
     };
     let st = &state.stats;
@@ -228,7 +236,8 @@ fn dashboard(g: &mut Grid, state: &Nan) {
     let (x0, right) = (r.x + 3, r.x + r.w - 3);
 
     // clock + identity
-    let cw = big_clock(g, x0, r.y + 2, &now.format("%H:%M").to_string(), ACCENT);
+    let blink = now.timestamp_subsec_millis() < 500;
+    let cw = crate::segclock::SMALL.draw(g, x0, r.y + 2, &now.format("%H:%M").to_string(), ACCENT, DIM, blink);
     let ix = x0 + cw + 3;
     g.text(ix, r.y + 2, &now.format("%A").to_string(), ACCENT, None, right);
     g.text(ix, r.y + 3, &now.format("%d %B %Y").to_string(), FG, None, right);
@@ -238,7 +247,7 @@ fn dashboard(g: &mut Grid, state: &Nan) {
 
     // meters
     let mw = r.w - 6;
-    let mut y = r.y + 8;
+    let mut y = r.y + 2 + crate::segclock::SMALL.height() + 1;
     let temp = st.temp_c.map(|t| format!("  {t:.0}C")).unwrap_or_default();
     meter(g, x0, y, "cpu", st.cpu, &format!("{:>3.0}%{temp}", st.cpu * 100.0), mw, Alarm::High);
     y += 1;
@@ -1072,4 +1081,246 @@ fn clipboard_panel(g: &mut Grid, state: &Nan, sel: usize) {
         }
     }
     crate::ui::hint(g, r, " enter paste-ready  x delete  c clear  esc ");
+}
+
+// ── tray item menu: hangs from the bar under its item ──
+
+fn tray_menu(g: &mut Grid, state: &Nan, si: usize, m: &crate::tray::Menu) {
+    let node = m.current();
+    let rows = node.shown();
+    let title = if m.path.is_empty() {
+        state.tray.lock().unwrap().items.iter().find(|i| i.key == m.key).map(|i| i.label()).unwrap_or_default()
+    } else {
+        node.label.to_lowercase()
+    };
+    let label_w = rows.iter().map(|n| n.label.chars().count()).max().unwrap_or(0) as i32;
+    let w = (label_w + 12).clamp(24, 56).min(g.cols - 2);
+    let h = (rows.len() as i32 + 4).min(g.rows - 3);
+    let x = (m.x - 2).clamp(1, (g.cols - w - 1).max(1));
+    let r = CellRect::new(x, 2, w, h);
+    crate::ui::draw(g, r, &title, crate::desktop::LINE);
+    let visible = (h - 4).max(0) as usize;
+    let top = crate::ui::scroll(rows.len(), visible, m.sel);
+    for (vi, n) in rows.iter().enumerate().skip(top).take(visible) {
+        let y = r.y + 2 + (vi - top) as i32;
+        if n.separator {
+            crate::ui::rule(g, r, y);
+            continue;
+        }
+        let (fg, bg) = crate::ui::row(g, r, y, vi == m.sel);
+        let fg = if n.enabled { fg } else { DIM };
+        let mark = match n.toggle {
+            Some((false, on)) => if on { "[x] " } else { "[ ] " },
+            Some((true, on)) => if on { "(*) " } else { "( ) " },
+            None => "",
+        };
+        let end = r.x + r.w - 2;
+        let tx = g.text(r.x + 3, y, mark, fg, bg, end);
+        g.text(tx, y, &n.label, fg, bg, end - 2);
+        if !n.shown().is_empty() {
+            g.text(end - 1, y, ">", fg, bg, end);
+        }
+    }
+    let hint = if m.path.is_empty() { "enter pick  esc close" } else { "enter pick  h back  esc close" };
+    crate::ui::hint(g, r, hint);
+    state.tray_menu_rect.set(Some((si, r)));
+}
+
+// ── bar dropdowns: media player, claude quota ──
+
+/// A dropdown box under the bar, hanging from column `anchor`.
+fn drop_rect(g: &Grid, anchor: i32, w: i32, h: i32) -> CellRect {
+    let w = w.min(g.cols - 2);
+    let h = h.min(g.rows - 3);
+    let x = (anchor - 2).clamp(1, (g.cols - w - 1).max(1));
+    CellRect::new(x, 2, w, h)
+}
+
+fn media_panel(g: &mut Grid, state: &Nan, si: usize) {
+    use crate::dropdown::Hit;
+    use crate::mpris::clock;
+    let m = state.mpris.lock().unwrap();
+    let mut hits = state.drop_hits.borrow_mut();
+    hits.clear();
+    let Some(p) = m.current() else {
+        let r = drop_rect(g, state.drop_x, 40, 5);
+        crate::ui::draw(g, r, "media", LINE_C);
+        g.text(r.x + 3, r.y + 2, "nothing playing", MID, None, r.x + r.w - 2);
+        crate::ui::hint(g, r, "esc close");
+        state.drop_rect.set(Some((si, r)));
+        return;
+    };
+    const VIZ_H: i32 = 8;
+    let r = drop_rect(g, state.drop_x, 70, VIZ_H + 14);
+    let title = if m.players.len() > 1 {
+        let i = m.players.iter().position(|x| x.bus == p.bus).unwrap_or(0);
+        format!("media · {} {}/{}", p.identity.to_lowercase(), i + 1, m.players.len())
+    } else {
+        format!("media · {}", p.identity.to_lowercase())
+    };
+    crate::ui::draw(g, r, &title, LINE_C);
+    if m.players.len() > 1 {
+        hits.push((r.x + 2, r.x + 4 + title.chars().count() as i32, r.y, Hit::Player));
+    }
+    let (x0, right) = (r.x + 3, r.x + r.w - 3);
+    let w = right - x0;
+
+    // visualizer: dotted bars like the big clock, ghosted when quiet
+    crate::viz::touch(&state.viz);
+    let bands = state.viz.lock().unwrap().bands;
+    let cols = ((w + 1) / 3).max(1) as usize;
+    let vx = x0 + (w - (cols as i32 * 3 - 1)) / 2;
+    let vy = r.y + 2;
+    for c in 0..cols {
+        // average the bands that fall in this column
+        let (lo, hi) = (c * crate::viz::BANDS / cols, ((c + 1) * crate::viz::BANDS / cols).max(c * crate::viz::BANDS / cols + 1));
+        let level = bands[lo..hi.min(crate::viz::BANDS)].iter().sum::<f32>() / (hi - lo) as f32;
+        let lit = if p.playing { (level * VIZ_H as f32).round() as i32 } else { 0 };
+        for row in 0..VIZ_H {
+            let y = vy + VIZ_H - 1 - row;
+            let (ch, col) = if row < lit {
+                ('●', if row >= VIZ_H - 2 { FG } else { ACCENT })
+            } else {
+                ('·', DIM)
+            };
+            g.put(vx + c as i32 * 3, y, ch, col);
+            g.put(vx + c as i32 * 3 + 1, y, ch, col);
+        }
+    }
+
+    // time: 1:23 [=====·····] 3:45
+    let py = vy + VIZ_H + 1;
+    let pos = p.position_us();
+    let (a, b) = (clock(pos), if p.length_us > 0 { clock(p.length_us) } else { "--:--".into() });
+    let bx = x0 + a.chars().count() as i32 + 1;
+    let bw = (right - bx - b.chars().count() as i32 - 3).max(4);
+    g.text(x0, py, &a, FG, None, right);
+    g.put(bx, py, '[', DIM);
+    let frac = if p.length_us > 0 { pos as f32 / p.length_us as f32 } else { 0.0 };
+    let filled = (frac.clamp(0.0, 1.0) * bw as f32).round() as i32;
+    for i in 0..bw {
+        let (ch, c) = if i < filled { ('=', if p.playing { ACCENT } else { FG }) } else { ('·', DIM) };
+        g.put(bx + 1 + i, py, ch, c);
+    }
+    g.put(bx + 1 + bw, py, ']', DIM);
+    g.text(bx + bw + 3, py, &b, MID, None, right + 1);
+    if p.can_seek && p.length_us > 0 {
+        hits.push((bx + 1, bx + 1 + bw, py, Hit::Seek));
+    }
+
+    // title, then artist
+    let ty = py + 2;
+    let t = if p.title.is_empty() { p.identity.as_str() } else { p.title.as_str() };
+    let mut t: String = t.chars().take(w as usize).collect();
+    if p.title.chars().count() > w as usize {
+        t.pop();
+        t.push('…');
+    }
+    g.text(x0, ty, &t, FG, None, right);
+    let artist = match (p.artist.is_empty(), p.album.is_empty()) {
+        (false, false) => format!("{} · {}", p.artist, p.album),
+        (false, true) => p.artist.clone(),
+        (true, false) => p.album.clone(),
+        (true, true) => String::new(),
+    };
+    g.text(x0, ty + 1, &artist, MID, None, right);
+
+    // controls, centered
+    let cy = ty + 3;
+    let play = if p.playing { "[ || ]" } else { "[ >  ]" };
+    let buttons = [("[ |< ]", Hit::Prev, p.can_prev), (play, Hit::PlayPause, true), ("[ >| ]", Hit::Next, p.can_next)];
+    let total: i32 = buttons.iter().map(|b| b.0.chars().count() as i32).sum::<i32>() + 4;
+    let mut cx = x0 + (w - total) / 2;
+    for (label, hit, enabled) in buttons {
+        let bw = label.chars().count() as i32;
+        let col = if !enabled {
+            DIM
+        } else if hit == Hit::PlayPause {
+            ACCENT
+        } else {
+            FG
+        };
+        g.text(cx, cy, label, col, None, right + 1);
+        if enabled {
+            hits.push((cx, cx + bw, cy, hit));
+        }
+        cx += bw + 2;
+    }
+
+    // player volume, when it has one
+    if let Some(v) = p.volume {
+        let vy = cy + 2;
+        g.text(x0, vy, "vol", MID, None, right);
+        let vw = (w - 11).max(4);
+        g.put(x0 + 4, vy, '[', DIM);
+        let f = (v.clamp(0.0, 1.0) * vw as f64).round() as i32;
+        for i in 0..vw {
+            let (ch, c) = if i < f { ('=', FG) } else { ('·', DIM) };
+            g.put(x0 + 5 + i, vy, ch, c);
+        }
+        g.put(x0 + 5 + vw, vy, ']', DIM);
+        g.text(x0 + 7 + vw, vy, &format!("{:>3.0}%", v * 100.0), FG, None, right + 1);
+    }
+
+    let hint = if m.players.len() > 1 {
+        "space play  h l prev next  left right seek  j k vol  tab player  esc"
+    } else {
+        "space play  h l prev next  left right seek  j k vol  esc"
+    };
+    crate::ui::hint(g, r, hint);
+    state.drop_rect.set(Some((si, r)));
+}
+
+fn claude_panel(g: &mut Grid, state: &Nan, si: usize) {
+    state.drop_hits.borrow_mut().clear();
+    let r = drop_rect(g, state.drop_x, 56, 13);
+    crate::ui::draw(g, r, "claude code", LINE_C);
+    state.drop_rect.set(Some((si, r)));
+    let (x0, right) = (r.x + 3, r.x + r.w - 3);
+    let Some(q) = &state.claude else {
+        g.text(x0, r.y + 2, "no data yet: use claude code once", MID, None, right);
+        crate::ui::hint(g, r, "esc close");
+        return;
+    };
+    let mw = r.w - 6;
+    let mut y = r.y + 2;
+    for (label, limit) in [("5 hours", &q.five_hour), ("7 days", &q.seven_day)] {
+        let Some(l) = limit else { continue };
+        let used = l.now();
+        meter(g, x0, y, label, (used / 100.0) as f32, &format!("{used:>3.0}%"), mw, Alarm::High);
+        let when = if l.reset_passed() {
+            "reset since last update".to_string()
+        } else if l.resets_at > 0 {
+            let at = chrono::DateTime::from_timestamp(l.resets_at, 0)
+                .map(|t| t.with_timezone(&Local))
+                .map(|t| if t.date_naive() == Local::now().date_naive() { t.format("%H:%M") } else { t.format("%a %H:%M") }.to_string().to_lowercase())
+                .unwrap_or_default();
+            format!("resets in {} · {at}", crate::claude::until(l.resets_at))
+        } else {
+            String::new()
+        };
+        g.text(x0 + 9, y + 1, &when, DIM, None, right);
+        y += 3;
+    }
+    let mut info: Vec<String> = Vec::new();
+    if !q.model.is_empty() {
+        info.push(q.model.to_lowercase());
+    }
+    if let Some(c) = q.context {
+        info.push(format!("context {c:.0}%"));
+    }
+    if let Some(c) = q.cost {
+        info.push(format!("session ${c:.2}"));
+    }
+    g.text(x0, y, &info.join(" · "), MID, None, right);
+    if let Some(t) = q.updated.and_then(|t| t.elapsed().ok()) {
+        let m = t.as_secs() / 60;
+        let ago = match m {
+            0 => "updated just now".to_string(),
+            1..=59 => format!("updated {m}m ago"),
+            _ => format!("updated {}h ago", m / 60),
+        };
+        g.text(x0, y + 1, &ago, DIM, None, right);
+    }
+    crate::ui::hint(g, r, "esc close");
 }

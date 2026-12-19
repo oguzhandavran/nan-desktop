@@ -9,6 +9,7 @@ renkler `nande/src/desktop.rs`, panel parçaları `nande/src/ui.rs`.
 - Her şey hücrelere oturur. Pencereler bile hücre sınırına hizalanır.
 - Font: VT323, 24 px, yumuşatmasız. VT323'te olmayan karakterler için yedek font.
 - Kullanılan karakterler: ASCII, ince kutu çizgileri (`─ │ ┌ ┐ └ ┘`) ve `·`.
+  Tek istisna büyük saat: 7 segment rakamlar, yanık segment `●`, sönük `·`.
   Blok karakterleri (`█ ▄ ▂`), emoji ve simge fontları kullanılmaz.
 
 ## Renkler (rol → değer)
@@ -62,6 +63,16 @@ Tüm paneller `ui::open` ile açılır:
 - Sağ: göstergeler `MID`, uyarı halinde `ORANGE`/`RED`. Sonra saat.
 - Kısaltma yok: `bluetooth`, `wifi`, `vol`. Okunmayan kısaltmalar (`bt`) kullanılmaz.
 - Her gösterge tıklanınca kendi panelini açar.
+- Tepsi uygulamaları göstergelerin solunda, adıyla (`discord`, `steam`). Simge yok.
+  Dikkat isteyen `ORANGE`, menüsü açık olan `ACCENT`. Menüsü barın altından,
+  öğenin hizasından açılır.
+- Çalan parça: `> başlık · sanatçı`, duraklatılmışsa `|| ...` soluk. Tıklanınca
+  açılır oynatıcı, orta tık oynat/duraklat. Claude Code kotası `claude 47%`;
+  %80'de turuncu, %95'te kırmızı.
+- İmleç her yerde aynı: NaNDE'nin piksel imleçleri, uygulamalar için `nande`
+  Xcursor teması olarak da yazılır.
+- Bar dar gelince önce önemsiz parçalar düşer: bellek, hava, cpu, tepsi; en son
+  uyarılar (`dnd`, bildirim sayısı, düşük pil).
 
 ## Metin
 

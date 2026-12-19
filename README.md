@@ -18,6 +18,17 @@ what is done and what is next is in [ROADMAP.md](ROADMAP.md).
 - Window rules (app_id/title → workspace, float, fullscreen) and extra key bindings
   in `~/.config/nande/config.toml`, applied live when the file is saved.
 - Bar with workspaces, live stats and weather; launcher; notification daemon; dashboard.
+  When the bar is narrow, the least important parts (memory, weather, ...) drop out first.
+- Now playing in the bar (MPRIS: Spotify, browsers, mpv, ...); click for a dropdown player:
+  an audio visualizer (the output's monitor through `parec`), progress (click to seek), title,
+  artist, prev/play/next and volume.
+- Claude Code quota in the bar (5-hour and 7-day windows, reset times). Claude Code's statusline
+  must be `nande-claude-statusline`, which saves the status JSON and passes it on.
+- One cursor everywhere: NaNDE's pixel cursors, drawn for cursor-shape clients and written as the
+  Xcursor theme `nande` (XCURSOR_THEME, and gsettings for GTK) for apps that draw their own.
+- System tray (StatusNotifierItem): Discord, Steam, nm-applet, ... show up in the bar by name.
+  Left click activates, right click opens the app's menu as a NaNDE panel, middle click is the
+  secondary action.
 - Calendar with events (`~/.config/nande/events.txt`), live weather panel (Open-Meteo).
 - Wi-Fi, Bluetooth and volume in the bar, each with its own panel: `mod+i` wifi (scan, join, forget), `mod+b` bluetooth (search, pair, connect), `mod+v` sound (output/input device, volume, mute, port). Needs NetworkManager, BlueZ, pactl.
 - Lock screen (PAM), power menu, media/volume/brightness keys with OSD.

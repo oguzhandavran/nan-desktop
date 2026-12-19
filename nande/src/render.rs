@@ -97,83 +97,39 @@ impl GridLayer {
 
 // ── pointer art: X outline, . fill ──
 
-const ARROW: &[&str] = &[
-    "X",
-    "XX",
-    "X.X",
-    "X..X",
-    "X...X",
-    "X....X",
-    "X.....X",
-    "X......X",
-    "X.......X",
-    "X........X",
-    "X.....XXXXX",
-    "X..X..X",
-    "X.X X..X",
-    "XX  X..X",
-    "X    X..X",
-    "     X..X",
-    "      XX",
-];
-
-const IBEAM: &[&str] = &[
-    "XXX XXX",
-    "X..X..X",
-    "XXX.XXX",
-    "  X.X",
-    "  X.X",
-    "  X.X",
-    "  X.X",
-    "  X.X",
-    "  X.X",
-    "  X.X",
-    "  X.X",
-    "  X.X",
-    "  X.X",
-    "XXX.XXX",
-    "X..X..X",
-    "XXX XXX",
-];
-
-fn pixel_art(rows: &[&str]) -> MemoryRenderBuffer {
-    let w = rows.iter().map(|r| r.len()).max().unwrap_or(1) as i32;
-    let h = rows.len() as i32;
-    let mut px = vec![0u8; (w * h * 4) as usize];
-    for (y, row) in rows.iter().enumerate() {
-        for (x, c) in row.chars().enumerate() {
-            let o = (y * w as usize + x) * 4;
-            let bgra = match c {
-                'X' => [0xb8, 0xff, 0xa6, 0xff],
-                '.' => [0x00, 0x00, 0x00, 0xff],
-                _ => continue,
-            };
-            px[o..o + 4].copy_from_slice(&bgra);
-        }
-    }
-    MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None)
+fn pointer_buffer(shape: crate::cursors::Shape) -> MemoryRenderBuffer {
+    let a = crate::cursors::art(shape);
+    // RGBA -> little-endian ARGB8888 (B G R A in memory)
+    let px: Vec<u8> = a.rgba(1).chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+    MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (a.width() as i32, a.height() as i32), 1, Transform::Normal, None)
 }
 
 pub struct Pointers {
-    arrow: MemoryRenderBuffer,
-    ibeam: MemoryRenderBuffer,
+    shapes: Vec<(crate::cursors::Shape, MemoryRenderBuffer, Point<i32, Physical>)>,
 }
 
 impl Pointers {
     pub fn new() -> Self {
-        Self {
-            arrow: pixel_art(ARROW),
-            ibeam: pixel_art(IBEAM),
-        }
+        let shapes = crate::cursors::ALL
+            .iter()
+            .map(|&s| {
+                let hot = crate::cursors::art(s).hot;
+                (s, pointer_buffer(s), Point::from((hot.0 as i32, hot.1 as i32)))
+            })
+            .collect();
+        Self { shapes }
+    }
+
+    fn get(&self, icon: CursorIcon) -> (&MemoryRenderBuffer, Point<i32, Physical>) {
+        let want = crate::cursors::shape_for(icon);
+        let e = self.shapes.iter().find(|e| e.0 == want).unwrap_or(&self.shapes[0]);
+        (&e.1, e.2)
     }
 }
 
 fn pointer_elements(state: &Nan, renderer: &mut GlesRenderer, pointers: &Pointers, pos: Point<i32, Physical>) -> Vec<NanElement> {
     let mut out = Vec::new();
-    let named = |icon: CursorIcon| match icon {
-        CursorIcon::Text | CursorIcon::VerticalText => (&pointers.ibeam, Point::from((3, 8))),
-        _ => (&pointers.arrow, Point::from((0, 0))),
-    };
+    let named = |icon: CursorIcon| pointers.get(icon);
     let (buf, hot) = match &state.cursor_status {
         CursorImageStatus::Hidden => return out,
         CursorImageStatus::Surface(s) if s.alive() => {

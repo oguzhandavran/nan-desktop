@@ -2,7 +2,12 @@
 
 mod brain;
 mod calendar;
+mod claude;
 mod config;
+mod dropdown;
+mod mpris;
+mod viz;
+mod cursors;
 mod capture;
 mod center;
 mod idle;
@@ -11,6 +16,7 @@ mod apply;
 mod shot;
 mod desktop;
 mod figlet;
+mod segclock;
 mod weather;
 mod wallpaper;
 mod grid;
@@ -24,6 +30,7 @@ mod net;
 mod pam;
 mod notify;
 mod overlay;
+mod tray;
 mod ui;
 mod render;
 mod state;
@@ -109,6 +116,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Config::build(&config::File::default(), nested).expect("default config")
     });
     config.export_env();
+    // one cursor everywhere: the same pixel art as an Xcursor theme for apps
+    // that draw their own (GTK3 reads gsettings, Qt and X11 the environment)
+    match cursors::write_theme() {
+        Ok(dir) => {
+            tracing::info!("cursor theme {}", dir.display());
+            unsafe {
+                std::env::set_var("XCURSOR_THEME", cursors::THEME);
+                std::env::set_var("XCURSOR_SIZE", cursors::NOMINAL.to_string());
+            }
+            if !nested {
+                let size = cursors::NOMINAL.to_string();
+                for (key, val) in [("cursor-theme", cursors::THEME), ("cursor-size", size.as_str())] {
+                    let _ = std::process::Command::new("gsettings")
+                        .args(["set", "org.gnome.desktop.interface", key, val])
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
+                        .map(|mut c| std::thread::spawn(move || c.wait()));
+                }
+            }
+        }
+        Err(e) => tracing::warn!("cursor theme not written: {e}"),
+    }
     let font_px = config.font_px();
     autostart.splice(0..0, config.autostart.iter().cloned());
 
@@ -166,6 +196,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     state.clip_tx = Some(clip_tx);
 
+    // now playing
+    mpris::start(state.mpris.clone());
+
+    // system tray: StatusNotifierWatcher; menus come back over a channel
+    let (tray_tx, tray_rx) = channel::channel::<(String, tray::MenuNode)>();
+    event_loop.handle().insert_source(tray_rx, |event, _, state: &mut Nan| {
+        if let channel::Event::Msg((key, root)) = event {
+            state.tray_menu_loaded(key, root);
+        }
+    })?;
+    {
+        let slot = state.tray.clone();
+        std::thread::spawn(move || tray::start(slot, tray_tx));
+    }
+
     // logind: lock before sleep, `loginctl lock-session`
     let (logind_tx, logind_rx) = channel::channel();
     event_loop.handle().insert_source(logind_rx, |event, _, state: &mut Nan| {
@@ -208,6 +253,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if tick % 4 == 0 {
             state.stats.sample();
             state.check_config();
+            state.claude_tick();
             state.idle_tick();
             state.battery_tick();
             let due = {
@@ -268,6 +314,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if v.contains("shotnow") {
             event_loop.handle().insert_source(Timer::from_duration(Duration::from_secs(2)), |_, _, state: &mut Nan| {
                 state.screenshot(shot::Kind::Screen);
+                TimeoutAction::Drop
+            })?;
+        }
+        if v.contains("mediapanel") {
+            state.drop = Some(dropdown::Drop::Media);
+            state.drop_x = state.screens[0].cols - 50;
+        }
+        if v.contains("claudepanel") {
+            state.drop = Some(dropdown::Drop::Claude);
+            state.drop_x = state.screens[0].cols - 30;
+        }
+        if v.contains("traymenu") {
+            event_loop.handle().insert_source(Timer::from_duration(Duration::from_secs(4)), |_, _, state: &mut Nan| {
+                let key = state.tray.lock().unwrap().items.first().map(|i| i.key.clone());
+                if let Some(key) = key {
+                    state.tray_anchor = state.screens[0].cols - 40;
+                    tray::open_menu(state.tray.clone(), key, 0, 0);
+                }
                 TimeoutAction::Drop
             })?;
         }

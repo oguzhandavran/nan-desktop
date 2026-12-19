@@ -154,6 +154,27 @@ pub struct Nan {
     pub clips: Vec<String>,
     /// Clipboard panel open, with the selected row (0 = newest).
     pub clip_panel: Option<usize>,
+    /// System tray items (filled by D-Bus threads) and the open item menu.
+    pub tray: crate::tray::Slot,
+    pub tray_menu: Option<crate::tray::Menu>,
+    /// Item keys in bar order, as last drawn (BarHit::Tray indexes this).
+    pub tray_hits: std::cell::RefCell<Vec<String>>,
+    /// Where the open tray menu is drawn, for clicks.
+    pub tray_menu_rect: std::cell::Cell<Option<(usize, crate::grid::CellRect)>>,
+    /// Bar column of the last tray click: the menu hangs from it.
+    pub tray_anchor: i32,
+    /// Now playing (MPRIS), filled by a worker thread.
+    pub mpris: crate::mpris::Slot,
+    pub viz: crate::viz::Slot,
+    /// Claude Code quota from the statusline file.
+    pub claude: Option<crate::claude::Quota>,
+    pub claude_mtime: Option<std::time::SystemTime>,
+    /// The open bar dropdown, the bar column it hangs from, where it was
+    /// drawn and its clickable parts (x0, x1, y, what).
+    pub drop: Option<crate::dropdown::Drop>,
+    pub drop_x: i32,
+    pub drop_rect: std::cell::Cell<Option<(usize, crate::grid::CellRect)>>,
+    pub drop_hits: std::cell::RefCell<Vec<(i32, i32, i32, crate::dropdown::Hit)>>,
     pub clip_tx: Option<smithay::reexports::calloop::channel::Sender<String>>,
     /// Toast rectangles from the last overlay draw: (screen, rect, id).
     pub toast_hits: std::cell::RefCell<Vec<(usize, CellRect, u32)>>,
@@ -190,6 +211,10 @@ pub enum BarHit {
     /// 0 wifi, 1 bluetooth, 2 sound
     Net(usize),
     Layout,
+    /// Index into `tray_hits`.
+    Tray(usize),
+    Media,
+    Claude,
 }
 
 impl Nan {
@@ -276,6 +301,19 @@ impl Nan {
             center: None,
             clips: Vec::new(),
             clip_panel: None,
+            tray: Default::default(),
+            tray_menu: None,
+            tray_hits: Default::default(),
+            tray_menu_rect: Default::default(),
+            tray_anchor: 0,
+            mpris: Default::default(),
+            viz: Default::default(),
+            claude: None,
+            claude_mtime: None,
+            drop: None,
+            drop_x: 0,
+            drop_rect: Default::default(),
+            drop_hits: Default::default(),
             clip_tx: None,
             toast_hits: Default::default(),
             captures: Default::default(),

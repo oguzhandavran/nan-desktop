@@ -26,6 +26,7 @@ fn glyph(c: char) -> Option<[&'static str; 5]> {
     })
 }
 
+#[allow(dead_code)]
 /// Width in cells of `text` drawn big.
 pub fn width(text: &str) -> i32 {
     text.chars().filter_map(glyph).map(|g| g[0].chars().count() as i32).sum()

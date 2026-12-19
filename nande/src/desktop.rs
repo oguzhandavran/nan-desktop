@@ -114,43 +114,86 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
     g.text(cx - 2, 0, "│", LINE, None, cols);
 
     let st = &state.stats;
-    let mut parts: Vec<(String, Rgb)> = Vec::new();
+    // (text, color, priority, click): when the bar is too narrow the lowest
+    // priority parts go first
+    let mut parts: Vec<(String, Rgb, u8, Option<BarHit>)> = Vec::new();
+    // tray items first (leftmost), passive ones hidden
+    {
+        let t = state.tray.lock().unwrap();
+        let mut keys = state.tray_hits.borrow_mut();
+        keys.clear();
+        for it in t.items.iter().filter(|i| i.status != "Passive") {
+            let open = state.tray_menu.as_ref().is_some_and(|m| m.key == it.key);
+            let col = if open {
+                ACCENT
+            } else if it.status == "NeedsAttention" {
+                ORANGE
+            } else {
+                SUBTLE
+            };
+            parts.push((it.label(), col, 3, Some(BarHit::Tray(keys.len()))));
+            keys.push(it.key.clone());
+        }
+    }
+    // now playing: "> title · artist", "|| ..." when paused
+    {
+        let m = state.mpris.lock().unwrap();
+        if let Some(p) = m.current().filter(|p| !p.stopped) {
+            let open = state.drop == Some(crate::dropdown::Drop::Media);
+            let mark = if p.playing { ">" } else { "||" };
+            let line: String = p.line().chars().take(32).collect();
+            let col = if open { ACCENT } else if p.playing { TEXT } else { FAINT };
+            parts.push((format!("{mark} {line}"), col, 3, Some(BarHit::Media)));
+        }
+    }
+    // Claude Code quota: the window closest to running out
+    if let Some(q) = &state.claude {
+        let used = q.worst();
+        let open = state.drop == Some(crate::dropdown::Drop::Claude);
+        let col = if open {
+            ACCENT
+        } else if used >= 95.0 {
+            RED
+        } else if used >= 80.0 {
+            ORANGE
+        } else {
+            SUBTLE
+        };
+        parts.push((format!("claude {used:.0}%"), col, if used >= 80.0 { 4 } else { 2 }, Some(BarHit::Claude)));
+    }
     if state.dnd {
-        parts.push(("dnd".into(), ORANGE));
+        parts.push(("dnd".into(), ORANGE, 5, None));
     }
     if !state.notifications.is_empty() {
-        parts.push((format!("!{}", state.notifications.len()), ORANGE));
+        parts.push((format!("!{}", state.notifications.len()), ORANGE, 5, None));
     }
     // wifi, bluetooth, volume: each opens its own panel
-    // (index in parts, panel)
-    let mut net_kinds: Vec<(usize, usize)> = Vec::new();
     {
         let n = state.net.lock().unwrap();
         if n.has_nm {
-            net_kinds.push((parts.len(), 0));
-            parts.push(match (n.wifi_on, n.active_ap()) {
+            let (t, c) = match (n.wifi_on, n.active_ap()) {
                 (false, _) => ("wifi off".into(), FAINT),
                 (true, None) => ("wifi --".into(), SUBTLE),
                 (true, Some(a)) => {
                     let name: String = a.ssid.chars().take(14).collect();
                     (format!("wifi {name}"), if a.signal < 30 { ORANGE } else { SUBTLE })
                 }
-            });
+            };
+            parts.push((t, c, 4, Some(BarHit::Net(0))));
         }
         if n.has_bt {
-            net_kinds.push((parts.len(), 1));
             let conn: Vec<&str> = n.bt_connected().map(|d| d.name.as_str()).collect();
-            parts.push(match (n.bt_on, conn.as_slice()) {
+            let (t, c) = match (n.bt_on, conn.as_slice()) {
                 (false, _) => ("bluetooth off".into(), FAINT),
                 (true, []) => ("bluetooth on".into(), SUBTLE),
                 (true, [one]) => (format!("bluetooth {}", one.chars().take(14).collect::<String>()), TEXT),
                 (true, many) => (format!("bluetooth {} devices", many.len()), TEXT),
-            });
+            };
+            parts.push((t, c, 4, Some(BarHit::Net(1))));
         }
     }
     if let Some(l) = state.layout_label() {
-        net_kinds.push((parts.len(), 99));
-        parts.push((l, SUBTLE));
+        parts.push((l, SUBTLE, 4, Some(BarHit::Layout)));
     }
     // output volume; clicking opens the sound section
     let snd = {
@@ -163,31 +206,37 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
             }
         })
     };
-    if snd.is_some() {
-        net_kinds.push((parts.len(), 2));
+    if let Some((t, c)) = snd {
+        parts.push((t, c, 4, Some(BarHit::Net(2))));
     }
-    parts.extend(snd);
     if let Some(w) = &state.weather.lock().unwrap().data {
         let sky = crate::weather::Sky::from_code(w.code);
-        parts.push((format!("{} {:.0}°", sky.mini(), w.temp), SUBTLE));
+        parts.push((format!("{} {:.0}°", sky.mini(), w.temp), SUBTLE, 1, None));
     }
-    parts.push((format!("cpu {:.0}%", st.cpu * 100.0), if st.cpu > 0.85 { RED } else { SUBTLE }));
-    parts.push((format!("mem {}", crate::stats::human(st.mem_used)), SUBTLE));
+    let hot = st.cpu > 0.85;
+    parts.push((format!("cpu {:.0}%", st.cpu * 100.0), if hot { RED } else { SUBTLE }, if hot { 4 } else { 2 }, None));
+    parts.push((format!("mem {}", crate::stats::human(st.mem_used)), SUBTLE, 0, None));
     if let Some((cap, status)) = &st.battery {
         let mark = if status == "charging" { "+" } else { "" };
-        let col = if status != "charging" && *cap <= 15 { RED } else { SUBTLE };
-        parts.push((format!("bat {cap}%{mark}"), col));
+        let low = status != "charging" && *cap <= 15;
+        parts.push((format!("bat {cap}%{mark}"), if low { RED } else { SUBTLE }, if low { 5 } else { 3 }, None));
     }
-    let info_w: i32 = parts.iter().map(|(t, _)| t.chars().count() as i32 + 2).sum();
-    let mut ix = cx - 3 - info_w;
+    // leave at least 12 columns for the window title
+    let room = cx - 3 - (x + 14);
+    let width = |p: &[(String, Rgb, u8, Option<BarHit>)]| p.iter().map(|(t, ..)| t.chars().count() as i32 + 2).sum::<i32>();
+    while !parts.is_empty() && width(&parts) > room {
+        let lowest = parts.iter().map(|p| p.2).min().unwrap_or(0);
+        // drop the rightmost part of the lowest priority
+        let i = parts.iter().rposition(|p| p.2 == lowest).unwrap_or(0);
+        parts.remove(i);
+    }
+    let mut ix = cx - 3 - width(&parts);
     let title_end = ix - 1;
-    if ix > x + 6 {
-        for (i, (t, c)) in parts.iter().enumerate() {
-            let x0 = ix + 2;
-            ix = g.text(x0, 0, t, *c, None, cx - 2);
-            if let Some(k) = net_kinds.iter().find(|k| k.0 == i) {
-                hits.push((si, x0, ix, if k.1 == 99 { BarHit::Layout } else { BarHit::Net(k.1) }));
-            }
+    for (t, c, _, hit) in &parts {
+        let x0 = ix + 2;
+        ix = g.text(x0, 0, t, *c, None, cx - 2);
+        if let Some(h) = hit {
+            hits.push((si, x0, ix, *h));
         }
     }
     if let Some(w) = state.workspaces[screen.workspace].focused() {
@@ -202,12 +251,17 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
 // ── empty workspace: a big ASCII clock in a panel ──
 
 fn empty_workspace(g: &mut Grid, state: &Nan, ws: usize) {
+    let clock = crate::segclock::SMALL;
     let now = chrono::Local::now();
     let blink = now.timestamp_subsec_millis() < 500;
-    let time = now.format("%H:%M").to_string();
-    let tw = crate::figlet::width(&time);
     let hint = format!("{m}+enter terminal   {m}+d run   {m}+F1 keys", m = state.config.modkey.label());
-    let (w, h) = ((tw + 10).max(hint.chars().count() as i32 + 6), crate::figlet::HEIGHT + 8);
+    // seconds when they fit
+    let mut time = now.format("%H:%M:%S").to_string();
+    if clock.width(&time) + 10 > g.cols - 4 {
+        time.truncate(5);
+    }
+    let tw = clock.width(&time);
+    let (w, h) = ((tw + 10).max(hint.chars().count() as i32 + 6), clock.height() + 9);
     let x0 = (g.cols - w) / 2;
     let y0 = (g.rows - h) / 2;
     if x0 < 1 || y0 < 3 {
@@ -217,10 +271,20 @@ fn empty_workspace(g: &mut Grid, state: &Nan, ws: usize) {
     g.fill(r, ' ', FG, BG);
     g.frame(r, Line::Single, LINE);
     g.text(x0 + 2, y0, &format!(" workspace {} ", ws + 1), SUBTLE, None, x0 + w - 2);
-    let secs = now.format(" :%S ").to_string();
-    g.text(x0 + w - 7, y0, &secs, FAINT, None, x0 + w - 1);
-    crate::figlet::draw(g, x0 + (w - tw) / 2, y0 + 2, &time, ACCENT, FAINT, blink);
-    let date = now.format("%A, %d %B %Y").to_string().to_lowercase();
-    g.text(x0 + (w - date.chars().count() as i32) / 2, y0 + crate::figlet::HEIGHT + 3, &date, TEXT, None, x0 + w - 1);
-    g.text(x0 + (w - hint.chars().count() as i32) / 2, y0 + crate::figlet::HEIGHT + 5, &hint, FAINT, None, x0 + w - 1);
+    let cx = x0 + (w - tw) / 2;
+    clock.draw(g, cx, y0 + 2, &time, ACCENT, FAINT, blink);
+    // dotted rule, then date · 24h · week, as on the clock face
+    let ry = y0 + clock.height() + 3;
+    for xx in cx..cx + tw {
+        g.put(xx, ry, '·', FAINT);
+    }
+    let date = now.format("%a  %d %b %Y").to_string().to_lowercase();
+    g.text(cx, ry + 1, &date, TEXT, None, cx + tw);
+    let week = now.format("week %V").to_string();
+    g.text(cx + tw - week.chars().count() as i32, ry + 1, &week, SUBTLE, None, cx + tw);
+    let mid = cx + (tw - 3) / 2;
+    if mid > cx + date.chars().count() as i32 + 1 {
+        g.text(mid, ry + 1, "24h", FAINT, None, cx + tw);
+    }
+    g.text(x0 + (w - hint.chars().count() as i32) / 2, ry + 3, &hint, FAINT, None, x0 + w - 1);
 }

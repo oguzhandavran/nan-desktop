@@ -1,0 +1,12 @@
+#!/bin/sh
+# Claude Code statusline wrapper: saves the status JSON (quota, model, cost)
+# for NaNDE's bar, then hands it to the real statusline command.
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/nande"
+mkdir -p "$dir"
+tmp="$dir/claude-status.json.$$"
+cat > "$tmp"
+mv -f "$tmp" "$dir/claude-status.json"
+next="$HOME/.local/share/coucou/bin/coucou-hook"
+if [ -x "$next" ]; then
+    exec "$next" --statusline < "$dir/claude-status.json"
+fi

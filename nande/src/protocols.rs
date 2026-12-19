@@ -38,6 +38,8 @@ pub struct Protocols {
     pub relative_pointer: RelativePointerManagerState,
     pub text_input: TextInputManagerState,
     pub input_method: InputMethodManagerState,
+    /// Clients name a cursor shape and NaNDE draws its own art for it.
+    pub cursor_shape: smithay::wayland::cursor_shape::CursorShapeManagerState,
 }
 
 impl Protocols {
@@ -55,6 +57,7 @@ impl Protocols {
             relative_pointer: RelativePointerManagerState::new::<Nan>(dh),
             text_input: TextInputManagerState::new::<Nan>(dh),
             input_method: InputMethodManagerState::new::<Nan, _>(dh, |_| true),
+            cursor_shape: smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Nan>(dh),
         }
     }
 }
@@ -147,6 +150,9 @@ impl InputMethodHandler for Nan {
     }
 }
 delegate_input_method_manager!(Nan);
+// cursor-shape asks for this; tablet tool cursors are not handled yet
+impl smithay::wayland::tablet_manager::TabletSeatHandler for Nan {}
+smithay::delegate_cursor_shape!(Nan);
 
 use smithay::desktop::PopupManager;
 

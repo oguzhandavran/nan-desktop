@@ -6,6 +6,7 @@ cargo build --release
 sudo install -Dm755 target/release/nandm /usr/local/bin/nandm
 sudo install -Dm755 target/release/nande /usr/local/bin/nande
 sudo install -Dm755 nande/data/nande-session /usr/local/bin/nande-session
+install -Dm755 nande/data/nande-claude-statusline "$HOME/.local/bin/nande-claude-statusline"
 sudo install -Dm644 nande/data/nande.desktop /usr/share/wayland-sessions/nande.desktop
 sudo install -Dm644 dist/pam.d-nande /etc/pam.d/nande
 # screen sharing / screenshots through xdg-desktop-portal-wlr

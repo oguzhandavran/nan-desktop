@@ -101,7 +101,7 @@ data-device, primary-selection.
 - [x] **P1** `text-input` / `input-method`: emoji ve çok dilli giriş (fcitx5)
 - [ ] **P2** `wlr-layer-shell`: harici bar, başlatıcı, duvar kağıdı programları (waybar,
   fuzzel, swaybg) isteyenler için
-- [ ] **P2** `fractional-scale`, `cursor-shape`, `presentation-time`
+- [ ] **P2** `fractional-scale`, `presentation-time` (`cursor-shape` yapıldı)
 - [ ] **P2** `keyboard-shortcuts-inhibit`: sanal makine ve uzak masaüstü kısayolları yutmasın
 - [ ] **P2** `wlr-foreign-toplevel` / `ext-foreign-toplevel-list`: pencere listesi isteyen araçlar
 - [ ] **P2** `wlr-output-management`: `wlr-randr`, `kanshi` ile ekran ayarı
@@ -113,7 +113,7 @@ data-device, primary-selection.
 
 ## 5. Masaüstü parçaları
 
-- [x] Bar: çalışma alanları, başlık, hava, cpu, bellek, pil, wifi, bluetooth, ses, saat
+- [x] Bar: çalışma alanları, başlık, hava, cpu, bellek, pil, wifi, bluetooth, ses, saat, çalan parça, Claude Code kotası
 - [x] Uygulama başlatıcı (`.desktop` dosyalarından)
 - [x] Bildirim sunucusu (freedesktop), bildirim balonları
 - [x] Panolar: dashboard, takvim (etkinlikli), hava durumu, kısayol yardımı
@@ -123,7 +123,7 @@ data-device, primary-selection.
 - [x] **P1** Bildirim geçmişi ve "rahatsız etme" modu
 - [x] **P1** Bildirim eylemleri (butonlar) ve tıklayınca uygulamaya geçiş
 - [x] **P1** Pano geçmişi: son kopyalananlar listesi, seçip yapıştırma
-- [ ] **P2** Sistem tepsisi (StatusNotifierItem): Discord, Steam, Nextcloud simgeleri
+- [x] **P2** Sistem tepsisi (StatusNotifierItem): Discord, Steam, Nextcloud simgeleri (barda adıyla; sol tık açar, sağ tık menü, orta tık ikincil eylem)
 - [ ] **P2** Pencere değiştirici (`alt+tab`): tüm pencereler, önizleme yerine başlık listesi
 - [ ] **P2** Başlatıcıda hesap makinesi, dosya arama, komut çalıştırma, son kullanılanlar
 - [ ] **P2** Ekran kaydı (`wf-recorder` ile)
@@ -133,7 +133,7 @@ data-device, primary-selection.
   e-posta şifreleri için
 - [ ] **P3** Emoji seçici
 - [ ] **P3** Renk seçici (ekrandan renk alma)
-- [ ] **P3** Medya kontrolü paneli: çalan şarkı, ileri/geri (MPRIS)
+- [x] **P3** Medya kontrolü paneli: çalan şarkı, ileri/geri (MPRIS); barda çalan parça, açılır oynatıcı, ses görselleştirici
 
 ---
 
@@ -147,7 +147,7 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
   başlık, seçili satır, ipucu satırı, hata/uyarı rengi kuralları
 - [x] **P1** Ortak panel bileşeni: tüm paneller (wifi, ses, takvim, güç…) aynı başlık,
   liste, seçim ve ipucu kodunu kullansın
-- [ ] **P2** GTK ve Qt temalarını palete uydurma (koyu tema, vurgu rengi), imleç teması
+- [ ] **P2** GTK ve Qt temalarını palete uydurma (koyu tema, vurgu rengi). İmleç teması yapıldı: her yerde aynı `nande` imleci
 - [ ] **P2** Açılış/kapanış için hafif geçişler (karakter tabanlı, abartısız)
 - [ ] **P2** Font boyutunu kısayolla büyütme/küçültme
 - [ ] **P3** Açık tema

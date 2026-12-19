@@ -51,6 +51,8 @@ pub enum Action {
     ShotKey(Keysym),
     CenterKey(Keysym),
     ClipKey(Keysym),
+    TrayKey(Keysym),
+    DropKey(Keysym),
     Clipboard,
     Notifications,
     DoNotDisturb,
@@ -271,6 +273,22 @@ impl Nan {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
                         }
+                        if state.drop.is_some() {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::DropKey(typed))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        if state.tray_menu.is_some() {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::TrayKey(typed))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
                         if state.calendar.is_some() && !matches!(bound, Some(Action::Calendar)) {
                             let typed = handle.modified_sym();
                             return if pressed {
@@ -389,7 +407,11 @@ impl Nan {
                 }
             }
             InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.bar_click() => {}
+                if event.state() == ButtonState::Pressed && self.tray_menu_click() => {}
+            InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.drop_click() => {}
+            InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.bar_click(event.button_code()) => {}
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.lock.is_none() && self.toast_click() => {}
             InputEvent::PointerButton { event, .. } => {
@@ -557,6 +579,8 @@ impl Nan {
                 return;
             }
             Action::CloseOverlay => {
+                self.tray_menu = None;
+                self.drop = None;
                 self.power = None;
                 self.net_panel = None;
                 self.center = None;
@@ -671,6 +695,14 @@ impl Nan {
             }
             Action::CenterKey(sym) => {
                 self.center_key(sym);
+                return;
+            }
+            Action::DropKey(sym) => {
+                self.drop_key(sym);
+                return;
+            }
+            Action::TrayKey(sym) => {
+                self.tray_key(sym);
                 return;
             }
             Action::ClipKey(sym) => {
@@ -954,7 +986,7 @@ impl Nan {
     }
 
     /// A press on the bar row: workspace numbers, minimized tray, clock.
-    fn bar_click(&mut self) -> bool {
+    fn bar_click(&mut self, button: u32) -> bool {
         let pos = self.pointer_loc;
         let Some(si) = self.screen_at(pos) else { return false };
         let s = &self.screens[si];
@@ -979,6 +1011,21 @@ impl Nan {
             BarHit::Clock => self.run(Action::Calendar),
             BarHit::Net(section) => self.run(Action::Net(section)),
             BarHit::Layout => self.next_layout(),
+            BarHit::Media => {
+                const BTN_MIDDLE: u32 = 0x112;
+                if button == BTN_MIDDLE {
+                    self.media(crate::mpris::Cmd::PlayPause);
+                } else {
+                    self.toggle_drop(crate::dropdown::Drop::Media, col);
+                }
+            }
+            BarHit::Claude => self.toggle_drop(crate::dropdown::Drop::Claude, col),
+            BarHit::Tray(i) => {
+                let key = self.tray_hits.borrow().get(i).cloned();
+                if let Some(key) = key {
+                    self.tray_click(key, button, col);
+                }
+            }
         }
         self.relayout();
         true

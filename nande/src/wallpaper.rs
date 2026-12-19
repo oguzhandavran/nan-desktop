@@ -24,7 +24,14 @@ impl Wallpaper {
 
     /// The image cover-fitted to the screen, one glyph per cell.
     pub fn render(&self, cols: i32, rows: i32, cell_w: i32, cell_h: i32) -> Cells {
-        let (iw, ih) = (self.img.width() as f32, self.img.height() as f32);
+        render_rgb(&self.img, cols, rows, cell_w, cell_h)
+    }
+}
+
+/// Any picture cover-fitted to cols x rows cells, dithered to glyphs.
+pub fn render_rgb(img: &image::RgbImage, cols: i32, rows: i32, cell_w: i32, cell_h: i32) -> Cells {
+    {
+        let (iw, ih) = (img.width() as f32, img.height() as f32);
         let (sw, sh) = ((cols * cell_w) as f32, (rows * cell_h) as f32);
         let scale = (sw / iw).max(sh / ih);
         // image pixels per screen pixel, and the centred crop offset
@@ -42,9 +49,9 @@ impl Wallpaper {
                     for i in 0..SX {
                         let px = ox + ((cx * cell_w) as f32 + (i as f32 + 0.5) * cell_w as f32 / SX as f32) * k;
                         let py = oy + ((cy * cell_h) as f32 + (j as f32 + 0.5) * cell_h as f32 / SY as f32) * k;
-                        let p = self.img.get_pixel(
-                            (px as u32).min(self.img.width() - 1),
-                            (py as u32).min(self.img.height() - 1),
+                        let p = img.get_pixel(
+                            (px as u32).min(img.width() - 1),
+                            (py as u32).min(img.height() - 1),
                         );
                         for c in 0..3 {
                             acc[c] += p[c] as f32;
