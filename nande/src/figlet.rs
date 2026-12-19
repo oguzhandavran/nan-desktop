@@ -3,6 +3,7 @@
 
 use crate::grid::{Grid, Rgb};
 
+#[allow(dead_code)]
 pub const HEIGHT: i32 = 5;
 
 fn glyph(c: char) -> Option<[&'static str; 5]> {

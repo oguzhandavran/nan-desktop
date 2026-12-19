@@ -31,6 +31,12 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if state.launcher.is_some() {
             launcher(&mut g, state);
         }
+        if state.help {
+            help(&mut g, state);
+        }
+        if let Some(p) = &state.net_panel {
+            net_panel(&mut g, state, p);
+        }
         if let Some(sel) = state.power {
             power_menu(&mut g, sel);
         }
@@ -41,7 +47,7 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
 fn panel(g: &mut Grid, r: CellRect, title: &str, color: Rgb) {
     g.fill(r, ' ', FG, BG);
     g.frame(r, Line::Single, color);
-    g.text(r.x + 2, r.y, &format!(" {title} "), ACCENT, None, r.x + r.w - 2);
+    g.text(r.x + 2, r.y, &format!(" {title} "), FG, None, r.x + r.w - 2);
 }
 
 fn centered(g: &Grid, w: i32, h: i32) -> CellRect {
@@ -58,7 +64,7 @@ fn launcher(g: &mut Grid, state: &Nan) {
     if r.w < 20 || r.h < 6 {
         return;
     }
-    panel(g, r, "run", ACCENT);
+    panel(g, r, "run", LINE_C);
     let right = r.x + r.w - 2;
     let x = g.text(r.x + 2, r.y + 1, "> ", ACCENT, None, right);
     let x = g.text(x, r.y + 1, &l.query, ACCENT, None, right);
@@ -198,7 +204,7 @@ fn dashboard(g: &mut Grid, state: &Nan) {
     if r.w < 40 || r.h < 14 {
         return;
     }
-    panel(g, r, "dashboard", ACCENT);
+    panel(g, r, "dashboard", LINE_C);
     let st = &state.stats;
     let now = Local::now();
     let (x0, right) = (r.x + 3, r.x + r.w - 3);
@@ -755,4 +761,233 @@ fn power_menu(g: &mut Grid, sel: usize) {
         }
     }
     g.text(r.x + 2, r.y + r.h - 1, " enter pick  esc cancel ", MID, None, r.x + r.w - 2);
+}
+
+// ── key help (mod+F1) ──
+
+fn help(g: &mut Grid, state: &Nan) {
+    let m = state.config.modkey.label();
+    let groups: [(&str, &[(&str, &str)]); 4] = [
+        ("windows", &[
+            ("enter", "terminal"), ("d", "launcher"), ("q", "close"), ("j / k", "focus"),
+            ("shift+j / k", "swap"), ("h / l", "master size"), ("space", "promote"), ("f", "float"),
+            ("drag", "move / resize"), ("m / shift+m", "minimize, restore"),
+        ]),
+        ("workspaces", &[
+            ("1..9", "view"), ("shift+1..9", "move window"), ("o", "next screen"), ("shift+o", "send to screen"),
+        ]),
+        ("panels", &[
+            ("a", "dashboard"), ("c", "calendar"), ("w", "weather"), ("i / b / v", "wifi, bluetooth, sound"),
+            ("n", "dismiss toast"), ("F1", "this help"),
+        ]),
+        ("session", &[
+            ("esc", "lock"), ("shift+p", "power menu"), ("shift+r", "restart nande"), ("shift+e", "quit"),
+        ]),
+    ];
+    let rows: i32 = groups.iter().map(|(_, k)| k.len() as i32 + 2).sum();
+    let r = centered(g, 86, (rows + 1) / 2 + 5);
+    if r.w < 50 {
+        return;
+    }
+    panel(g, r, "keys", LINE_C);
+    let colw = (r.w - 6) / 2;
+    let (mut cx, mut cy) = (r.x + 3, r.y + 2);
+    let half = (rows + 1) / 2;
+    let mut used = 0;
+    for (title, keys) in groups {
+        if used >= half && cx == r.x + 3 {
+            cx += colw + 2;
+            cy = r.y + 2;
+        }
+        g.text(cx, cy, title, ACCENT, None, cx + colw);
+        cy += 1;
+        for (k, what) in keys {
+            g.text(cx, cy, &format!("{m}+{k}"), FG, None, cx + colw);
+            g.text(cx + 20, cy, what, MID, None, cx + colw);
+            cy += 1;
+        }
+        cy += 1;
+        used += keys.len() as i32 + 2;
+    }
+    g.text(r.x + 2, r.y + r.h - 1, " esc close ", DIM, None, r.x + r.w - 2);
+}
+
+const LINE_C: Rgb = crate::desktop::LINE;
+
+// ── wifi (mod+i), bluetooth (mod+b), sound (mod+v): one small panel each ──
+
+fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
+    use crate::desktop::{GREEN, ORANGE};
+    let n = state.net.lock().unwrap();
+    let title = ["wifi", "bluetooth", "sound"][p.section.min(2)];
+    // grow with the list: 3..=10 rows
+    let len = [n.aps.len(), n.bt.len(), n.audio.len()][p.section.min(2)];
+    let r = centered(g, 66, len.clamp(3, 10) as i32 + 8);
+    // smallest panel is 3 rows + 8 lines of chrome
+    if r.w < 44 || r.h < 11 {
+        return;
+    }
+    panel(g, r, title, LINE_C);
+    let (left, right) = (r.x + 3, r.x + r.w - 3);
+    let rows = (r.h - 8).max(1) as usize;
+    let first = |len: usize| p.sel.saturating_sub(rows - 1).min(len.saturating_sub(rows));
+    let row_style = |g: &mut Grid, y: i32, selected: bool| -> Option<Rgb> {
+        if selected {
+            g.fill(CellRect::new(r.x + 1, y, r.w - 2, 1), ' ', BG, FG);
+            Some(FG)
+        } else {
+            None
+        }
+    };
+    let on_off = |g: &mut Grid, have: bool, on: bool, missing: &str| -> i32 {
+        let (t, c) = match (have, on) {
+            (false, _) => (missing, RED),
+            (true, true) => ("on", GREEN),
+            (true, false) => ("off", MID),
+        };
+        g.text(left, r.y + 2, t, c, None, right)
+    };
+    let scanning = |g: &mut Grid| {
+        g.text(right - 10, r.y + 2, "scanning..", MID, None, right + 1);
+    };
+    // header line (state + summary), a rule, then the list
+    let y0 = r.y + 4;
+    for x in left..=right {
+        g.put(x, r.y + 3, '─', LINE_C);
+    }
+
+    let hint = match p.section {
+        0 => {
+            let x = on_off(g, n.has_nm, n.wifi_on, "nmcli missing");
+            if let Some(a) = n.active_ap() {
+                g.text(x + 3, r.y + 2, &a.ssid, ACCENT, None, right - 11);
+            }
+            if n.wifi_scanning {
+                scanning(g);
+            }
+            if n.wifi_on {
+                let f = first(n.aps.len());
+                for (i, a) in n.aps.iter().enumerate().skip(f).take(rows) {
+                    let y = y0 + (i - f) as i32;
+                    let selected = i == p.sel;
+                    let bg = row_style(g, y, selected);
+                    let on = |c: Rgb| if selected { BG } else { c };
+                    if a.active {
+                        g.text(left - 1, y, "*", on(ACCENT), bg, left);
+                    }
+                    g.text(left + 1, y, &a.ssid, on(if a.active { ACCENT } else { FG }), bg, right - 28);
+                    let lvl = crate::net::level(a.signal);
+                    for b in 0..4 {
+                        let (ch, c) = if b < lvl { ('|', on(if a.signal < 30 { ORANGE } else { FG })) } else { ('·', on(DIM)) };
+                        g.put_bg(right - 26 + b as i32, y, ch, c, bg.unwrap_or(BG));
+                    }
+                    g.text(right - 20, y, &format!("{:>3}%", a.signal), on(MID), bg, right + 1);
+                    if a.secure {
+                        g.text(right - 14, y, "lock", on(MID), bg, right + 1);
+                    }
+                    if a.known {
+                        g.text(right - 8, y, "saved", on(MID), bg, right + 1);
+                    }
+                }
+                if n.aps.is_empty() {
+                    g.text(left + 1, y0, if n.polled.is_some() { "no networks — r to scan" } else { "reading.." }, MID, None, right);
+                }
+            } else if n.has_nm {
+                g.text(left + 1, y0, "wifi is off — space turns it on", MID, None, right);
+            }
+            " enter join  d drop  x forget  r scan  space on/off "
+        }
+        1 => {
+            let x = on_off(g, n.has_bt, n.bt_on, "bluetoothctl missing");
+            let conn = n.bt_connected().count();
+            if conn > 0 {
+                g.text(x + 3, r.y + 2, &format!("{conn} connected"), FG, None, right - 11);
+            }
+            if n.bt_scanning {
+                scanning(g);
+            }
+            if n.bt_on {
+                let f = first(n.bt.len());
+                for (i, d) in n.bt.iter().enumerate().skip(f).take(rows) {
+                    let y = y0 + (i - f) as i32;
+                    let selected = i == p.sel;
+                    let bg = row_style(g, y, selected);
+                    let on = |c: Rgb| if selected { BG } else { c };
+                    if d.connected {
+                        g.text(left - 1, y, "*", on(ACCENT), bg, left);
+                    }
+                    g.text(left + 1, y, &d.name, on(if d.connected { ACCENT } else { FG }), bg, right - 12);
+                    let (what, c) = match (d.connected, d.paired) {
+                        (true, _) => ("connected", ACCENT),
+                        (false, true) => ("paired", MID),
+                        (false, false) => ("new", DIM),
+                    };
+                    g.text(right - 10, y, what, on(c), bg, right + 1);
+                }
+                if n.bt.is_empty() {
+                    g.text(left + 1, y0, "no devices — r to search", MID, None, right);
+                }
+            } else if n.has_bt {
+                g.text(left + 1, y0, "bluetooth is off — space turns it on", MID, None, right);
+            }
+            " enter connect/pair  d drop  x remove  r search  space on/off "
+        }
+        _ => {
+            if let Some(o) = n.default_output() {
+                let t = if o.mute { "muted".to_string() } else { format!("{}%", o.volume) };
+                let x = g.text(left, r.y + 2, &t, if o.mute { ORANGE } else { GREEN }, None, right);
+                g.text(x + 3, r.y + 2, &o.label(), FG, None, right);
+            } else if n.polled.is_some() && !n.has_audio {
+                g.text(left, r.y + 2, "pactl missing / no sound server", RED, None, right);
+            }
+            let f = first(n.audio.len());
+            for (i, d) in n.audio.iter().enumerate().skip(f).take(rows) {
+                let y = y0 + (i - f) as i32;
+                let selected = i == p.sel;
+                let bg = row_style(g, y, selected);
+                let on = |c: Rgb| if selected { BG } else { c };
+                if d.default {
+                    g.text(left - 1, y, "*", on(ACCENT), bg, left);
+                }
+                g.text(left + 1, y, if d.input { "in " } else { "out" }, on(MID), bg, right);
+                g.text(left + 5, y, &d.label(), on(if d.default { ACCENT } else { FG }), bg, right - 25);
+                let ticks = ((d.volume.min(100) + 5) / 10) as i32;
+                for t in 0..10 {
+                    let (ch, c) = if t < ticks && !d.mute { ('=', on(FG)) } else { ('·', on(DIM)) };
+                    g.put_bg(right - 23 + t, y, ch, c, bg.unwrap_or(BG));
+                }
+                if d.mute {
+                    g.text(right - 12, y, "mute", on(ORANGE), bg, right + 1);
+                } else {
+                    g.text(right - 12, y, &format!("{:>3}%", d.volume), on(MID), bg, right + 1);
+                }
+                if d.default {
+                    g.text(right - 5, y, "used", on(ACCENT), bg, right + 1);
+                }
+            }
+            if n.audio.is_empty() && n.polled.is_some() {
+                g.text(left + 1, y0, "no audio devices", MID, None, right);
+            }
+            " enter use  ←/→ volume  space mute  p port "
+        }
+    };
+
+    // status / password line
+    let y = r.y + r.h - 3;
+    for x in left..=right {
+        g.put(x, y, '─', LINE_C);
+    }
+    if let Some((ssid, text)) = &p.input {
+        let x = g.text(left, y + 1, &format!("password for {ssid}: "), FG, None, right);
+        let x = g.text(x, y + 1, &"*".repeat(text.chars().count()), ACCENT, None, right);
+        g.put_bg(x, y + 1, ' ', BG, ACCENT);
+    } else if let Some(b) = &n.busy {
+        g.text(left, y + 1, &format!("{b}.."), MID, None, right);
+    } else if let Some((m, ok, at)) = &n.msg {
+        if at.elapsed().as_secs() < 8 {
+            g.text(left, y + 1, m, if *ok { GREEN } else { RED }, None, right);
+        }
+    }
+    let hint = if p.input.is_some() { " enter connect  esc cancel " } else { hint };
+    g.text(r.x + 2, r.y + r.h - 1, hint, MID, None, r.x + r.w - 2);
 }

@@ -96,7 +96,7 @@ impl Screen {
     }
     /// Where windows may go: below the bar, above the hint line, 1-cell margin.
     pub fn work_area(&self) -> CellRect {
-        CellRect::new(1, 2, self.cols - 2, self.rows - 4)
+        CellRect::new(1, 2, self.cols - 2, self.rows - 3)
     }
 }
 
@@ -162,6 +162,10 @@ pub struct Nan {
     pub weather_panel: bool,
     /// Power menu open, with the selected row.
     pub power: Option<usize>,
+    pub help: bool,
+    pub net: crate::net::Slot,
+    /// Wi-Fi / Bluetooth panel.
+    pub net_panel: Option<crate::net::Panel>,
 }
 
 pub struct Drag {
@@ -177,6 +181,8 @@ pub enum BarHit {
     Workspace(usize),
     Minimized,
     Clock,
+    /// 0 wifi, 1 bluetooth, 2 sound
+    Net(usize),
 }
 
 impl Nan {
@@ -253,6 +259,9 @@ impl Nan {
             weather: Default::default(),
             weather_panel: false,
             power: None,
+            help: false,
+            net: Default::default(),
+            net_panel: None,
             wallpaper: crate::wallpaper::find().and_then(|p| {
                 crate::wallpaper::Wallpaper::load(&p)
                     .inspect(|_| tracing::info!("wallpaper {}", p.display()))

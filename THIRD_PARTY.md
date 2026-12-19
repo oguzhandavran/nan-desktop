@@ -30,3 +30,6 @@ SOFTWARE.
 
 The big digits follow the shapes of FIGlet's "standard" font.
 Weather data: Open-Meteo (https://open-meteo.com), CC BY 4.0.
+
+Font: NaNDE prefers VT323 (Peter Hull, SIL Open Font License 1.1) when it is installed,
+e.g. in ~/.local/share/fonts/VT323-Regular.ttf. The font is not bundled in this repository.

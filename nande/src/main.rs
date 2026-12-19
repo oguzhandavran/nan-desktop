@@ -13,6 +13,7 @@ mod launcher;
 mod layout;
 mod lock;
 mod media;
+mod net;
 mod pam;
 mod notify;
 mod overlay;
@@ -48,7 +49,7 @@ env:
   NANDE_MOD        super | alt    (default: alt when nested, super on tty)
   NANDE_TERMINAL   terminal command (default: kitty, then alacritty, foot)
   NANDE_FONT       path to a monospace .ttf
-  NANDE_FONT_SIZE  pixels (default 16)
+  NANDE_FONT_SIZE  pixels (default 24 for VT323, else 16)
   NANDE_XKB_LAYOUT keyboard layout (default: XKBLAYOUT from /etc/vconsole.conf)
   NANDE_DRM_DEVICE GPU to use on the TTY, e.g. /dev/dri/card1";
 
@@ -96,7 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let font_px = std::env::var("NANDE_FONT_SIZE")
         .ok()
         .and_then(|s| s.parse().ok())
-        .unwrap_or(16.0);
+        .unwrap_or_else(grid::default_px);
     let (xkb_layout, xkb_variant, xkb_options) = keyboard_layout();
     let config = Config {
         modkey,
@@ -104,7 +105,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         xkb_layout,
         xkb_variant,
         xkb_options,
-        brain: std::env::var("NANDE_BG").map(|v| v != "dots").unwrap_or(true),
+        brain: std::env::var("NANDE_BG").is_ok_and(|v| v == "brain"),
     };
 
     let mut event_loop: EventLoop<Nan> = EventLoop::try_new()?;
@@ -191,6 +192,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if due {
                 weather::refresh(state.weather.clone());
             }
+            let every = Duration::from_secs(if state.net_panel.is_some() { 2 } else { 5 });
+            if state.lock.is_none() && net::due(&state.net, every) {
+                net::poll(state.net.clone());
+            }
             let now = exe.as_ref().and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
             if !announced && built.is_some() && now.is_some() && now != built {
                 let empty = state.workspaces.iter().all(|w| w.windows.is_empty()) && state.minimized.is_empty();
@@ -230,8 +235,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
+        state.help = v.contains("help");
         if v.contains("power") {
             state.power = Some(4);
+        }
+        if v.contains("net") {
+            let section = if v.contains("netsound") { 2 } else if v.contains("netbt") { 1 } else { 0 };
+            state.net_panel = Some(net::Panel { section, ..Default::default() });
+            net::poll(state.net.clone());
         }
         if v.contains("weather") {
             state.weather_panel = true;
@@ -301,7 +312,7 @@ fn keyboard_layout() -> (String, String, Option<String>) {
 fn preview_wallpaper(out: &str, w: i32, h: i32) -> Result<(), Box<dyn std::error::Error>> {
     let path = wallpaper::find().ok_or("no wallpaper (NANDE_BG or ~/.config/nande/wallpaper.jpg)")?;
     let wp = wallpaper::Wallpaper::load(&path)?;
-    let mut raster = grid::Raster::load(16.0)?;
+    let mut raster = grid::Raster::load(grid::default_px())?;
     let (cols, rows) = (w / raster.cell_w, h / raster.cell_h);
     let cells = wp.render(cols, rows, raster.cell_w, raster.cell_h);
     let mut g = grid::Grid::new(cols, rows, desktop::BG);

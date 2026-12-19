@@ -15,6 +15,7 @@ in a fixed GitHub-dark style palette.
 - Floating windows (dialogs float on their own), mouse move/resize, minimize.
 - Bar with workspaces, live stats and weather; launcher; notification daemon; dashboard.
 - Calendar with events (`~/.config/nande/events.txt`), live weather panel (Open-Meteo).
+- Wi-Fi, Bluetooth and volume in the bar, each with its own panel: `mod+i` wifi (scan, join, forget), `mod+b` bluetooth (search, pair, connect), `mod+v` sound (output/input device, volume, mute, port). Needs NetworkManager, BlueZ, pactl.
 - Lock screen (PAM), power menu, media/volume/brightness keys with OSD.
 - Touchpad tap, natural scrolling and 3/4-finger swipes.
 - Background: Brian's Brain cellular automaton, or any picture dithered to ASCII
@@ -30,6 +31,7 @@ in a fixed GitHub-dark style palette.
 | `mod+f`, mod+drag | float / move (left) and resize (right) |
 | `mod+m`, `mod+shift+m` | minimize, restore |
 | `mod+a`, `mod+c`, `mod+w` | dashboard, calendar, weather |
+| `mod+i`, `mod+b`, `mod+v` | wifi, bluetooth, sound |
 | `mod+esc`, `mod+shift+p` | lock, power menu |
 | `mod+q`, `mod+shift+r`, `mod+shift+e` | close window, restart, quit |
 
@@ -48,7 +50,7 @@ Environment: `NANDE_TERMINAL`, `NANDE_FONT`, `NANDE_BG` (`brain`, `dots` or an i
 ## Build and install
 
 Arch Linux packages: `rust greetd xwayland-satellite` (plus `wpctl`, `brightnessctl`,
-`playerctl` for media keys, and a monospace font such as JetBrains Mono).
+`playerctl` for media keys, and a monospace font such as JetBrains Mono; VT323 is used when installed). Wi-Fi, Bluetooth and sound panels use `nmcli`, `bluetoothctl` and `pactl`.
 
 ```sh
 ./install.sh

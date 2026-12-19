@@ -162,8 +162,22 @@ const FONT_CANDIDATES: &[&str] = &[
     "/usr/share/fonts/liberation/LiberationMono-Regular.ttf",
 ];
 
+/// VT323 (a pixel font) is drawn on its 24 px grid; vector fonts at 16 px.
+pub fn default_px() -> f32 {
+    let vt = std::env::var("NANDE_FONT").map(|f| f.to_lowercase().contains("vt323")).unwrap_or_else(|_| {
+        std::env::var("HOME")
+            .map(|h| std::path::Path::new(&h).join(".local/share/fonts/VT323-Regular.ttf").exists())
+            .unwrap_or(false)
+    });
+    if vt { 24.0 } else { 16.0 }
+}
+
 pub struct Raster {
     font: fontdue::Font,
+    /// For characters the main font lacks (Turkish letters, ° · in pixel fonts).
+    fallback: Option<(fontdue::Font, f32)>,
+    /// Pixel fonts: no antialiasing, every pixel fully on or off.
+    crisp: bool,
     px: f32,
     pub cell_w: i32,
     pub cell_h: i32,
@@ -173,9 +187,14 @@ pub struct Raster {
 
 impl Raster {
     pub fn load(px: f32) -> Result<Self, String> {
+        // a user-installed pixel font wins: ~/.local/share/fonts/VT323-Regular.ttf
+        let user_font = std::env::var("HOME")
+            .ok()
+            .map(|h| format!("{h}/.local/share/fonts/VT323-Regular.ttf"));
         let path = std::env::var("NANDE_FONT")
             .ok()
             .into_iter()
+            .chain(user_font)
             .chain(FONT_CANDIDATES.iter().map(|s| s.to_string()))
             .find(|p| std::path::Path::new(p).exists())
             .ok_or("no monospace font found (set NANDE_FONT)")?;
@@ -188,8 +207,21 @@ impl Raster {
         let cell_w = font.metrics('M', px).advance_width.round().max(1.0) as i32;
         let cell_h = (lm.ascent - lm.descent).ceil().max(1.0) as i32;
         tracing::info!("font {path} @ {px}px -> cell {cell_w}x{cell_h}");
+        let fallback = FONT_CANDIDATES
+            .iter()
+            .filter(|p| **p != path && std::path::Path::new(p).exists())
+            .find_map(|p| fontdue::Font::from_bytes(std::fs::read(p).ok()?, fontdue::FontSettings::default()).ok())
+            .map(|f| {
+                // size it so its advance fits our cell
+                let adv = f.metrics('M', px).advance_width.max(1.0);
+                let fpx = px * (cell_w as f32 / adv).min(1.0);
+                (f, fpx)
+            });
+        let crisp = path.to_lowercase().contains("vt323") || std::env::var("NANDE_FONT_CRISP").is_ok();
         Ok(Self {
             font,
+            fallback,
+            crisp,
             px,
             cell_w,
             cell_h,
@@ -267,10 +299,18 @@ impl Raster {
         }
         let px_size = self.px;
         let font = &self.font;
-        let (m, bitmap) = self
-            .cache
-            .entry(cell.ch)
-            .or_insert_with(|| font.rasterize(cell.ch, px_size));
+        let fallback = &self.fallback;
+        let crisp = self.crisp;
+        let (m, bitmap) = self.cache.entry(cell.ch).or_insert_with(|| {
+            let (m, mut bmp) = match fallback {
+                Some((fb, fpx)) if font.lookup_glyph_index(cell.ch) == 0 => fb.rasterize(cell.ch, *fpx),
+                _ => font.rasterize(cell.ch, px_size),
+            };
+            if crisp {
+                bmp.iter_mut().for_each(|a| *a = if *a >= 110 { 255 } else { 0 });
+            }
+            (m, bmp)
+        });
         let ox = m.xmin;
         let oy = self.baseline - (m.height as i32 + m.ymin);
         for gy in 0..m.height as i32 {

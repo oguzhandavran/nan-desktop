@@ -43,7 +43,11 @@ pub enum Action {
     ToggleFloat,
     Weather,
     Power,
+    Help,
     PowerKey(Keysym),
+    /// Wi-Fi (0), Bluetooth (1) or sound (2) panel.
+    Net(usize),
+    NetKey(Keysym, Option<char>),
     /// Move (dx, dy) / resize (dw, dh) the focused float, in cells.
     Nudge(i32, i32, i32, i32),
     Restart,
@@ -116,7 +120,12 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (false, Keysym::c) => Action::Calendar,
         (false, Keysym::f) => Action::ToggleFloat,
         (false, Keysym::w) => Action::Weather,
+        // Turkish layouts: the dotless ı key counts too
+        (false, Keysym::i) | (false, Keysym::idotless) => Action::Net(0),
+        (false, Keysym::b) => Action::Net(1),
+        (false, Keysym::v) => Action::Net(2),
         (true, Keysym::p) | (true, Keysym::P) => Action::Power,
+        (_, Keysym::F1) | (_, Keysym::slash) | (_, Keysym::question) => Action::Help,
         (true, Keysym::r) | (true, Keysym::R) => Action::Restart,
         (false, Keysym::Left) => Action::Nudge(-2, 0, 0, 0),
         (false, Keysym::Right) => Action::Nudge(2, 0, 0, 0),
@@ -199,6 +208,14 @@ impl Nan {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
                         }
+                        if state.net_panel.is_some() && !matches!(bound, Some(Action::Net(_))) {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::NetKey(typed, typed.key_char()))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
                         if state.calendar.is_some() && !matches!(bound, Some(Action::Calendar)) {
                             let typed = handle.modified_sym();
                             return if pressed {
@@ -207,7 +224,7 @@ impl Nan {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
                         }
-                        if (state.dashboard || state.weather_panel) && bound.is_none() && handle.modified_sym() == Keysym::Escape {
+                        if (state.dashboard || state.weather_panel || state.help) && bound.is_none() && handle.modified_sym() == Keysym::Escape {
                             return if pressed {
                                 FilterResult::Intercept(Action::CloseOverlay)
                             } else {
@@ -426,6 +443,8 @@ impl Nan {
             }
             Action::CloseOverlay => {
                 self.power = None;
+                self.net_panel = None;
+                self.help = false;
                 self.dashboard = false;
                 self.weather_panel = false;
                 self.calendar = None;
@@ -467,6 +486,10 @@ impl Nan {
                     self.pointer_to(pos, 0);
                 }
             }
+            Action::Help => {
+                self.help = !self.help;
+                return;
+            }
             Action::Power => {
                 self.power = match self.power {
                     Some(_) => None,
@@ -476,6 +499,21 @@ impl Nan {
             }
             Action::PowerKey(sym) => {
                 self.power_key(sym);
+                return;
+            }
+            Action::Net(section) => {
+                // the same key closes it; another one switches panels
+                self.net_panel = match self.net_panel.take() {
+                    Some(p) if p.section == section => None,
+                    _ => {
+                        crate::net::poll(self.net.clone());
+                        Some(crate::net::Panel { section, ..Default::default() })
+                    }
+                };
+                return;
+            }
+            Action::NetKey(sym, ch) => {
+                self.net_key(sym, ch);
                 return;
             }
             Action::Weather => {
@@ -586,6 +624,129 @@ impl Nan {
         }
     }
 
+    fn net_key(&mut self, sym: Keysym, ch: Option<char>) {
+        use crate::net::{act, Op};
+        let slot = self.net.clone();
+        let Some(p) = self.net_panel.as_mut() else { return };
+        // typing a Wi-Fi password
+        if let Some((_, text)) = p.input.as_mut() {
+            match sym {
+                Keysym::Return | Keysym::KP_Enter => {
+                    let (ssid, pw) = p.input.take().unwrap();
+                    if !pw.is_empty() {
+                        act(slot, Op::Connect { ssid, password: Some(pw), known: false });
+                    }
+                }
+                Keysym::Escape => p.input = None,
+                Keysym::BackSpace => {
+                    text.pop();
+                }
+                _ => {
+                    if let Some(c) = ch.filter(|c| !c.is_control()) {
+                        text.push(c);
+                    }
+                }
+            }
+            return;
+        }
+        let (len, ap, dev, snd, wifi_on, bt_on) = {
+            let n = slot.lock().unwrap();
+            let len = [n.aps.len(), n.bt.len(), n.audio.len()][p.section.min(2)];
+            p.sel = p.sel.min(len.saturating_sub(1));
+            (len, n.aps.get(p.sel).cloned(), n.bt.get(p.sel).cloned(), n.audio.get(p.sel).cloned(), n.wifi_on, n.bt_on)
+        };
+        let wifi = p.section == 0;
+        // sound: enter makes default, left/right volume, space mute, p port
+        if p.section == 2 {
+            let Some(d) = snd else {
+                return self.net_key_common(sym, len);
+            };
+            let (name, input) = (d.name.clone(), d.input);
+            match sym {
+                Keysym::Return | Keysym::KP_Enter => {
+                    if !d.default {
+                        act(slot, Op::AudioDefault { name, input });
+                    }
+                }
+                Keysym::Left | Keysym::h | Keysym::minus => act(slot, Op::AudioVolume { name, input, delta: -5 }),
+                Keysym::Right | Keysym::l | Keysym::plus | Keysym::equal => {
+                    if d.volume < 150 {
+                        act(slot, Op::AudioVolume { name, input, delta: 5 })
+                    }
+                }
+                Keysym::space | Keysym::m | Keysym::t => act(slot, Op::AudioMute { name, input }),
+                Keysym::p => {
+                    // next usable port after the active one
+                    let usable: Vec<&(String, String, bool)> = d.ports.iter().filter(|q| q.2).collect();
+                    let cur = usable.iter().position(|q| Some(&q.0) == d.port.as_ref());
+                    if usable.len() > 1 {
+                        let next = usable[cur.map_or(0, |i| (i + 1) % usable.len())].0.clone();
+                        act(slot, Op::AudioPort { name, input, port: next });
+                    }
+                }
+                Keysym::r => crate::net::poll(slot),
+                _ => self.net_key_common(sym, len),
+            }
+            return;
+        }
+        match sym {
+            Keysym::Escape | Keysym::q | Keysym::Up | Keysym::k | Keysym::Down | Keysym::j => {
+                self.net_key_common(sym, len)
+            }
+            Keysym::space | Keysym::t => {
+                act(slot, if wifi { Op::WifiPower(!wifi_on) } else { Op::BtPower(!bt_on) });
+            }
+            Keysym::r | Keysym::s => act(slot, if wifi { Op::WifiRescan } else { Op::BtScan }),
+            Keysym::Return | Keysym::KP_Enter => {
+                if wifi {
+                    if let Some(ap) = ap.filter(|a| !a.active) {
+                        if ap.secure && !ap.known {
+                            p.input = Some((ap.ssid, String::new()));
+                        } else {
+                            act(slot, Op::Connect { ssid: ap.ssid, password: None, known: ap.known });
+                        }
+                    }
+                } else if let Some(d) = dev {
+                    act(slot, match (d.connected, d.paired) {
+                        (true, _) => Op::BtDisconnect(d.mac),
+                        (false, true) => Op::BtConnect(d.mac),
+                        (false, false) => Op::BtPair(d.mac),
+                    });
+                }
+            }
+            Keysym::d => {
+                if wifi {
+                    if let Some(ap) = ap.filter(|a| a.active) {
+                        act(slot, Op::Disconnect(ap.ssid));
+                    }
+                } else if let Some(d) = dev.filter(|d| d.connected) {
+                    act(slot, Op::BtDisconnect(d.mac));
+                }
+            }
+            Keysym::x | Keysym::Delete => {
+                if wifi {
+                    if let Some(ap) = ap.filter(|a| a.known) {
+                        act(slot, Op::Forget(ap.ssid));
+                    }
+                } else if let Some(d) = dev.filter(|d| d.paired) {
+                    act(slot, Op::BtRemove(d.mac));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Keys every section of the network panel shares.
+    fn net_key_common(&mut self, sym: Keysym, len: usize) {
+        let Some(p) = self.net_panel.as_mut() else { return };
+        match sym {
+            Keysym::Escape | Keysym::q => self.net_panel = None,
+            Keysym::Up | Keysym::k | Keysym::ISO_Left_Tab => p.sel = p.sel.saturating_sub(1),
+            Keysym::Down | Keysym::j | Keysym::Tab => p.sel = (p.sel + 1).min(len.saturating_sub(1)),
+            _ => {}
+        }
+    }
+
     fn mod_held(&self) -> bool {
         let mods = self.seat.get_keyboard().unwrap().modifier_state();
         match self.config.modkey {
@@ -654,6 +815,7 @@ impl Nan {
             BarHit::Workspace(i) => self.view(i),
             BarHit::Minimized => self.restore(),
             BarHit::Clock => self.run(Action::Calendar),
+            BarHit::Net(section) => self.run(Action::Net(section)),
         }
         self.relayout();
         true
