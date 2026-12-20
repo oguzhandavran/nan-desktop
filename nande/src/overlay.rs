@@ -70,6 +70,15 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
             None => {}
         }
     }
+    if state.color_pick && !state.captures_pending_pick() {
+        let hint = " click a pixel to copy its color   esc: cancel ";
+        let w = hint.chars().count() as i32;
+        let x = (g.cols - w) / 2;
+        let r = CellRect::new(x - 1, 2, w + 2, 3);
+        g.fill(r, ' ', FG, BG);
+        g.frame(r, Line::Single, ACCENT);
+        g.text(x, 3, hint, FG, None, x + w);
+    }
     if state.shot_select.as_ref().is_some_and(|s| s.screen == si) {
         shot_select(&mut g, state, si);
     }

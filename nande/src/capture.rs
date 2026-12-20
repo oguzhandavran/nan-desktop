@@ -40,6 +40,8 @@ pub enum Target {
     Client { frame: ZwlrScreencopyFrameV1, buffer: WlBuffer, damage: bool },
     /// NaNDE's own screenshot, saved as PNG.
     Save,
+    /// One pixel for the color picker.
+    Pick,
 }
 
 pub struct Capture {
@@ -167,6 +169,11 @@ impl Dispatch<ZwlrScreencopyFrameV1, FrameData> for Nan {
 }
 
 /// Serve the captures waiting for screen `si`, using this frame's elements.
+/// A color pick waits for this output: draw that frame without the cursor.
+pub fn picking(state: &Nan, output: &Output) -> bool {
+    state.captures.queue.iter().any(|c| matches!(c.target, Target::Pick) && c.output == *output)
+}
+
 pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements: &[NanElement]) {
     if state.captures.queue.is_empty() {
         return;
@@ -192,7 +199,7 @@ pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements
     let mut buffer_space: Option<Vec<u8>> = None;
     let mut failed = false;
     for c in &mine {
-        let tf = if matches!(c.target, Target::Save) { Transform::Normal } else { out_tf };
+        let tf = if matches!(c.target, Target::Save | Target::Pick) { Transform::Normal } else { out_tf };
         let slot = if tf == Transform::Normal { &mut upright } else { &mut buffer_space };
         if slot.is_none() {
             match read_screen(renderer, elements, (w, h).into(), tf) {
@@ -213,7 +220,7 @@ pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements
         return;
     }
     for c in mine {
-        let tf = if matches!(c.target, Target::Save) { Transform::Normal } else { out_tf };
+        let tf = if matches!(c.target, Target::Save | Target::Pick) { Transform::Normal } else { out_tf };
         let pixels = if tf == Transform::Normal { upright.as_ref() } else { buffer_space.as_ref() };
         let Some(pixels) = pixels else { continue };
         let crop = crop(pixels, w, c.region);
@@ -238,6 +245,7 @@ pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements
                 frame.ready((t.as_secs() >> 32) as u32, t.as_secs() as u32, t.subsec_nanos());
             }
             Target::Save => crate::shot::save(state, crop, c.region.size.w, c.region.size.h),
+            Target::Pick => crate::shot::picked(state, &crop),
         }
     }
 }

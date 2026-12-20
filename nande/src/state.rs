@@ -222,6 +222,8 @@ pub struct Nan {
     pub toast_hits: std::cell::RefCell<Vec<(usize, CellRect, u32)>>,
     pub captures: crate::capture::Captures,
     pub shot_select: Option<crate::shot::Select>,
+    /// Waiting for a click to read a pixel's color.
+    pub color_pick: bool,
     #[allow(dead_code)]
     pub screencopy: crate::capture::ScreencopyState,
     pub protocols: crate::protocols::Protocols,
@@ -391,6 +393,7 @@ impl Nan {
             toast_hits: Default::default(),
             captures: Default::default(),
             shot_select: None,
+            color_pick: false,
             screencopy,
             protocols,
             inhibitors: Vec::new(),

@@ -45,6 +45,7 @@ pub enum Action {
     FilesKey(Keysym, Option<char>, bool),
     Tasks,
     TasksKey(Keysym, Option<char>),
+    ColorPicker,
     SwitcherKey(Keysym),
     SwitcherCommit,
     /// Keep the screen awake (no blanking, locking or suspend while idle).
@@ -197,6 +198,7 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (true, Keysym::v) | (true, Keysym::V) => Action::Clipboard,
         (true, Keysym::n) | (true, Keysym::N) => Action::Notifications,
         (true, Keysym::b) | (true, Keysym::B) => Action::NightLight,
+        (true, Keysym::x) | (true, Keysym::X) => Action::ColorPicker,
         (false, Keysym::w) => Action::Weather,
         // Turkish layouts: the dotless ı key counts too
         (false, Keysym::i) | (false, Keysym::idotless) => Action::Net(0),
@@ -256,6 +258,12 @@ impl Nan {
                             } else {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
+                        }
+                        if state.color_pick && state.lock.is_none() {
+                            if pressed && handle.modified_sym() == Keysym::Escape {
+                                return FilterResult::Intercept(Action::ColorPicker);
+                            }
+                            return FilterResult::Intercept(Action::Focus(0));
                         }
                         if state.shot_select.is_some() && state.lock.is_none() {
                             let typed = handle.modified_sym();
@@ -505,6 +513,12 @@ impl Nan {
                     }
                 }
             }
+            // color picker: the click reads the pixel, and goes to no window
+            InputEvent::PointerButton { event, .. } if self.color_pick => {
+                if event.state() == ButtonState::Pressed {
+                    self.pick_click();
+                }
+            }
             // screenshot region: press starts, release takes it
             InputEvent::PointerButton { event, .. } if self.shot_select.is_some() => {
                 self.shot_button(event.state() == ButtonState::Pressed);
@@ -710,6 +724,10 @@ impl Nan {
             Action::Workspace(i) => self.view(i),
             Action::ReleaseShortcuts => self.release_shortcuts(),
             Action::NightLight => self.toggle_night_light(),
+            Action::ColorPicker => {
+                self.color_picker();
+                return;
+            }
             Action::Tasks => {
                 self.toggle_tasks();
                 return;

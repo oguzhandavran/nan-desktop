@@ -133,7 +133,7 @@ data-device, primary-selection.
 - [x] **P2** Secret service / anahtarlık (`gnome-keyring` başlatma; girişte PAM ile açılır), tarayıcı ve
   e-posta şifreleri için
 - [x] **P3** Emoji seçici: başlatıcıda `:kalp`, kopyalar ve yazar (renkli emoji fontu tek renk çizilir)
-- [ ] **P3** Renk seçici (ekrandan renk alma)
+- [x] **P3** Renk seçici (`mod+shift+x`): tıklanan pikselin `#rrggbb` değeri panoya
 - [x] **P3** Medya kontrolü paneli: çalan şarkı, ileri/geri (MPRIS); barda çalan parça, açılır oynatıcı, ses görselleştirici
 
 ---

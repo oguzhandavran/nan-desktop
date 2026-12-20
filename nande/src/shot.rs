@@ -96,6 +96,26 @@ impl Nan {
         }
     }
 
+    pub fn captures_pending_pick(&self) -> bool {
+        self.captures.queue.iter().any(|c| matches!(c.target, Target::Pick))
+    }
+
+    pub fn color_picker(&mut self) {
+        self.color_pick = !self.color_pick;
+    }
+
+    /// The click while picking a color: read the pixel under the pointer.
+    pub fn pick_click(&mut self) {
+        self.color_pick = false;
+        let p = self.pointer_loc;
+        let si = self.screen_at(p).unwrap_or(self.active);
+        let Some(s) = self.screens.get(si) else { return };
+        let local = p - s.origin.to_f64();
+        let (x, y) = ((local.x as i32).clamp(0, s.size.0 - 1), (local.y as i32).clamp(0, s.size.1 - 1));
+        let output = s.output.clone();
+        self.captures.queue.push(Capture { output, region: Rectangle::new((x, y).into(), (1, 1).into()), target: Target::Pick });
+    }
+
     /// Selection rectangle in cells, for the overlay.
     pub fn shot_rect_cells(&self, si: usize) -> Option<crate::grid::CellRect> {
         let sel = self.shot_select.as_ref().filter(|s| s.screen == si)?;
@@ -109,6 +129,18 @@ impl Nan {
         let y1 = (a.y.max(b.y) / ch).ceil() as i32;
         Some(crate::grid::CellRect::new(x0, y0, (x1 - x0).max(1), (y1 - y0).max(1)))
     }
+}
+
+/// The picked pixel (B,G,R,A): copy "#rrggbb" and say so.
+pub fn picked(state: &mut Nan, bgra: &[u8]) {
+    let [b, g, r, ..] = bgra else { return };
+    let hex = format!("#{r:02x}{g:02x}{b:02x}");
+    if let Ok(mut c) = std::process::Command::new("wl-copy").arg(&hex).spawn() {
+        std::thread::spawn(move || {
+            let _ = c.wait();
+        });
+    }
+    state.toast("color", &format!("{hex}   rgb({r}, {g}, {b})\ncopied to the clipboard"), false);
 }
 
 /// Encode and write on a worker thread, then copy to the clipboard.

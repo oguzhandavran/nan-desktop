@@ -418,6 +418,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 TimeoutAction::Drop
             })?;
         }
+        if v.contains("pick") {
+            // a pixel of the bar frame (#1d3a27)
+            state.pointer_loc = (55.0, 1.0).into();
+            state.pick_click();
+        }
         if v.contains("tasks") {
             state.tasks = Some(tasks::Tasks::open());
         }
