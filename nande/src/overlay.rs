@@ -1368,7 +1368,8 @@ fn power_menu(g: &mut Grid, sel: usize, state: &Nan) {
 
 fn help(g: &mut Grid, state: &Nan) {
     let m = state.config.modkey.label();
-    let groups: [(&str, &[(&str, &str)]); 4] = [
+    // a key written "!ctrl+..." is pressed without the mod key
+    let groups: [(&str, &[(&str, &str)]); 5] = [
         ("windows", &[
             ("enter", "terminal"), ("d", "launcher"), ("q", "close"), ("j / k", "focus"),
             ("arrows", "focus that way"), ("shift+arrows", "swap that way"),
@@ -1379,6 +1380,12 @@ fn help(g: &mut Grid, state: &Nan) {
         ]),
         ("workspaces", &[
             ("1..9", "view"), ("shift+1..9", "move window"), ("o", "next screen"), ("shift+o", "send to screen"),
+            ("backspace", "previous workspace"), ("`", "scratchpad terminal"), ("!alt+tab", "switch windows"),
+        ]),
+        ("apps", &[
+            ("e", "files"), ("s", "settings"), ("p", "displays"), ("!ctrl+shift+esc", "tasks"),
+            ("shift+x", "color picker"), ("d  :name", "emoji"), ("shift+b", "night light"),
+            ("- / = / 0", "font size"), ("!ctrl+print", "record screen"),
         ]),
         ("panels", &[
             ("a", "dashboard"), ("c", "calendar"), ("w", "weather"), ("i / b / v", "wifi, bluetooth, sound"),
@@ -1390,28 +1397,36 @@ fn help(g: &mut Grid, state: &Nan) {
             ("shift+space", "keyboard layout"), ("shift+r", "restart nande"), ("shift+e", "quit"),
         ]),
     ];
+    let label = |k: &str| match k.strip_prefix('!') {
+        Some(raw) => raw.to_string(),
+        None => format!("{m}+{k}"),
+    };
+    // the key column fits the longest key; groups go top to bottom, then the next column
+    let keyw = groups.iter().flat_map(|(_, ks)| ks.iter()).map(|(k, _)| label(k).chars().count() as i32).max().unwrap_or(10) + 2;
     let rows: i32 = groups.iter().map(|(_, k)| k.len() as i32 + 2).sum();
-    let Some(r) = crate::ui::open(g, 104, (rows + 1) / 2 + 5, 50, 8, "keys", LINE_C) else {
+    let Some(r) = crate::ui::open(g, 112, (rows + 1) / 2 + 6, 50, 8, "keys", LINE_C) else {
         return;
     };
     let colw = (r.w - 6) / 2;
+    let bottom = r.y + r.h - 2;
     let (mut cx, mut cy) = (r.x + 3, r.y + 2);
-    let half = (rows + 1) / 2;
-    let mut used = 0;
     for (title, keys) in groups {
-        if used >= half && cx == r.x + 3 {
+        let need = keys.len() as i32 + 1;
+        if cy + need > bottom && cx == r.x + 3 {
             cx += colw + 2;
             cy = r.y + 2;
         }
         g.text(cx, cy, title, ACCENT, None, cx + colw);
         cy += 1;
         for (k, what) in keys {
-            g.text(cx, cy, &format!("{m}+{k}"), FG, None, cx + colw);
-            g.text(cx + 24, cy, what, MID, None, cx + colw);
+            if cy >= bottom {
+                break;
+            }
+            g.text(cx, cy, &label(k), FG, None, cx + colw);
+            g.text(cx + keyw, cy, what, MID, None, cx + colw);
             cy += 1;
         }
         cy += 1;
-        used += keys.len() as i32 + 2;
     }
     crate::ui::hint(g, r, " esc close ");
 }
