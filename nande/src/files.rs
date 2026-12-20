@@ -150,7 +150,16 @@ pub fn is_picture(p: &Path) -> bool {
     matches!(ext.as_str(), "png" | "jpg" | "jpeg")
 }
 
+/// "open with" (o): the apps for the selected file's type.
+pub struct OpenWith {
+    pub path: PathBuf,
+    pub mime: String,
+    pub apps: Vec<crate::launcher::Handler>,
+    pub sel: usize,
+}
+
 pub struct Files {
+    pub open_with: Option<OpenWith>,
     pub picture: Arc<Mutex<Picture>>,
     pub viewer: Option<Viewer>,
     pub dir: PathBuf,
@@ -266,6 +275,7 @@ impl Files {
         let mut f = Files {
             picture: Arc::default(),
             viewer: None,
+            open_with: None,
             dir: dir.unwrap_or_else(home),
             entries: Vec::new(),
             shown: Vec::new(),
@@ -610,6 +620,37 @@ impl Nan {
             }
             return;
         }
+        // choosing an app to open the file with
+        if let Some(o) = f.open_with.as_mut() {
+            match sym {
+                Keysym::Up | Keysym::k => o.sel = o.sel.saturating_sub(1),
+                Keysym::Down | Keysym::j => o.sel = (o.sel + 1).min(o.apps.len().saturating_sub(1)),
+                Keysym::Return | Keysym::KP_Enter | Keysym::d => {
+                    let Some(app) = o.apps.get(o.sel).cloned() else {
+                        f.open_with = None;
+                        return;
+                    };
+                    let path = o.path.to_string_lossy().into_owned();
+                    let mime = o.mime.clone();
+                    let dir = f.dir.clone();
+                    f.open_with = None;
+                    // d: also make it the default for this type
+                    if sym == Keysym::d {
+                        let ok = crate::launcher::xdg_mime(&["default", &format!("{}.desktop", app.id), &mime]).is_some();
+                        f.say(if ok { format!("{} opens {mime} from now on", app.name) } else { "xdg-mime failed".into() }, !ok);
+                    }
+                    let cmd = crate::launcher::exec_with_file(&app.exec, &path);
+                    if app.terminal {
+                        let run = vec!["/bin/sh".into(), "-c".into(), cmd];
+                        self.spawn(&terminal_command(&self.config.terminal, &dir, Some(run)));
+                    } else {
+                        self.spawn(&["/bin/sh".into(), "-c".into(), cmd]);
+                    }
+                }
+                _ => f.open_with = None,
+            }
+            return;
+        }
         // text entry: filter, rename, new folder, confirm
         if let Some((kind, text)) = f.input.as_mut() {
             let kind = kind.clone();
@@ -814,6 +855,28 @@ impl Nan {
                 Some('t') | Some('T') => {
                     let cmd = terminal_command(&self.config.terminal, &f.dir, None);
                     self.spawn(&cmd);
+                }
+                // open with: pick an app for this file type
+                Some('o') | Some('O') => {
+                    let Some(e) = f.selected().filter(|e| !e.dir) else { return };
+                    let path = f.dir.join(&e.name);
+                    let mime = crate::launcher::xdg_mime(&["query", "filetype", &path.to_string_lossy()])
+                        .filter(|m| m.contains('/'))
+                        .unwrap_or_else(|| "application/octet-stream".into());
+                    let mut apps = crate::launcher::handlers(&mime);
+                    if mime.starts_with("text/") || mime == "application/octet-stream" {
+                        // any text editor will do for text
+                        for h in crate::launcher::handlers("text/plain") {
+                            if !apps.iter().any(|a| a.id == h.id) {
+                                apps.push(h);
+                            }
+                        }
+                    }
+                    if apps.is_empty() {
+                        f.say(format!("no app opens {mime}"), true);
+                    } else {
+                        f.open_with = Some(OpenWith { path, mime, apps, sel: 0 });
+                    }
                 }
                 // view a text file here
                 Some('i') | Some('I') => {

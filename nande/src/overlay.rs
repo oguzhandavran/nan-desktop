@@ -415,7 +415,20 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         if let Some(e) = f.selected() {
             g.text(px, top, &e.name, FG, None, right_edge);
         }
-        let is_pic = f.selected_path().is_some_and(|p| crate::files::is_picture(&p));
+        if let Some(o) = &f.open_with {
+            g.text(px, top + 1, &format!("open with ({})", o.mime), MID, None, right_edge);
+            let first = o.sel.saturating_sub(rows.saturating_sub(5));
+            for (i, app) in o.apps.iter().enumerate().skip(first).take(rows.saturating_sub(4)) {
+                let y = top + 3 + (i - first) as i32;
+                let sel = i == o.sel;
+                if sel {
+                    g.fill(CellRect::new(px, y, right_edge - px, 1), ' ', BG, FG);
+                }
+                let label = if app.default { format!("{}  (default)", app.name) } else { app.name.clone() };
+                g.text(px + 1, y, &label, if sel { BG } else { FG }, if sel { Some(FG) } else { None }, right_edge);
+            }
+        }
+        let is_pic = f.open_with.is_none() && f.selected_path().is_some_and(|p| crate::files::is_picture(&p));
         if is_pic {
             match f.picture() {
                 Some(pic) => half_blocks(g, CellRect::new(px, top + 2, right_edge - px, rows as i32 - 2), &pic),
@@ -425,7 +438,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
                 }
             }
         }
-        let lines = if is_pic { Vec::new() } else { f.preview_lines(rows) };
+        let lines = if is_pic || f.open_with.is_some() { Vec::new() } else { f.preview_lines(rows) };
         for (i, l) in lines.iter().enumerate().take(rows.saturating_sub(2)) {
             let color = if i < 2 { MID } else { DIM_TEXT };
             g.text(px, top + 2 + i as i32, l, color, None, right_edge);
@@ -456,10 +469,12 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         };
         g.text(r.x + 3, y, &info, MID, None, right_edge);
     }
-    if f.pane == Pane::Places {
+    if f.open_with.is_some() {
+        crate::ui::hint(g, r, "enter open  d open and make default  esc back");
+    } else if f.pane == Pane::Places {
         crate::ui::hint(g, r, "enter open  u eject disk  tab back to the folder  esc close");
     } else {
-        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  d trash  r rename  n folder  i view  e edit  / filter  . hidden  t terminal  tab places");
+        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  d trash  r rename  n folder  i view  e edit  o open with  / filter  . hidden  t terminal  tab places");
     }
 }
 

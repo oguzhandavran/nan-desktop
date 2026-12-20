@@ -483,6 +483,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     f.viewer = Some(viewer);
                 }
             }
+            if v.contains("openwith") {
+                if let Some(path) = f.selected_path() {
+                    let apps = launcher::handlers("image/png");
+                    f.open_with = Some(files::OpenWith { path, mime: "image/png".into(), apps, sel: 1 });
+                }
+            }
             state.files = Some(f);
         }
         if v.contains("settings") {

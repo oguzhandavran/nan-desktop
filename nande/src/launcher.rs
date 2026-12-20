@@ -325,6 +325,106 @@ fn load_apps() -> Vec<App> {
     apps
 }
 
+/// An app that can open a file type.
+#[derive(Clone, Debug)]
+pub struct Handler {
+    pub id: String,
+    pub name: String,
+    /// Exec with its field codes left in
+    pub exec: String,
+    pub terminal: bool,
+    /// what opens this type now (xdg-mime query default)
+    pub default: bool,
+}
+
+/// Apps whose MimeType lists `mime` (or its group, "image/*"), the default first.
+pub fn handlers(mime: &str) -> Vec<Handler> {
+    let lang = std::env::var("LANG").unwrap_or_default();
+    let lang = lang.split(['_', '.']).next().unwrap_or("").to_string();
+    let group = format!("{}/*", mime.split('/').next().unwrap_or(""));
+    let default = xdg_mime(&["query", "default", mime]).map(|d| d.trim_end_matches(".desktop").to_string()).unwrap_or_default();
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for dir in data_dirs() {
+        let Ok(rd) = fs::read_dir(dir.join("applications")) else { continue };
+        for p in rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "desktop")) {
+            let Some(id) = p.file_stem().and_then(|s| s.to_str()).map(String::from) else { continue };
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let Ok(text) = fs::read_to_string(&p) else { continue };
+            let mut f: HashMap<String, String> = HashMap::new();
+            let mut in_entry = false;
+            for line in text.lines() {
+                let line = line.trim();
+                if line.starts_with('[') {
+                    in_entry = line == "[Desktop Entry]";
+                } else if in_entry {
+                    if let Some((k, v)) = line.split_once('=') {
+                        f.entry(k.trim().to_string()).or_insert_with(|| v.trim().to_string());
+                    }
+                }
+            }
+            let types = f.get("MimeType").cloned().unwrap_or_default();
+            if !types.split(';').any(|t| t == mime || t == group) || f.get("Hidden").is_some_and(|h| h == "true") {
+                continue;
+            }
+            let (Some(exec), Some(name)) = (f.get("Exec").cloned(), f.get(&format!("Name[{lang}]")).or_else(|| f.get("Name")).cloned()) else { continue };
+            let default = id == default;
+            out.push(Handler { id, name, exec, terminal: f.get("Terminal").is_some_and(|t| t == "true"), default });
+        }
+    }
+    out.sort_by(|a, b| b.default.cmp(&a.default).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    // one row per name (a browser often ships two desktop files)
+    let mut names = std::collections::HashSet::new();
+    out.retain(|h| names.insert(h.name.clone()));
+    out
+}
+
+/// Run xdg-mime and return its output. It runs on the compositor's thread, so
+/// it must not reach our own displays: xdg-mime asks X (xprop) which desktop
+/// this is, and X waits for us, so DISPLAY and WAYLAND_DISPLAY are left out.
+pub fn xdg_mime(args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("xdg-mime")
+        .args(args)
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .env("XDG_CURRENT_DESKTOP", "X-Generic")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// A shell command from an Exec line and a file: %f %F %u %U become the
+/// quoted path, other codes go; with none the path is added at the end.
+pub fn exec_with_file(exec: &str, path: &str) -> String {
+    let quoted = format!("'{}'", path.replace('\'', "'\\''"));
+    let mut out = String::new();
+    let mut used = false;
+    let mut chars = exec.chars();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('%') => out.push('%'),
+            Some('f' | 'F' | 'u' | 'U') if !used => {
+                out.push_str(&quoted);
+                used = true;
+            }
+            _ => {}
+        }
+    }
+    let mut out = out.trim().to_string();
+    if !used {
+        out.push(' ');
+        out.push_str(&quoted);
+    }
+    out
+}
+
 fn parse(path: &PathBuf, id: String, lang: &str) -> Option<App> {
     let text = fs::read_to_string(path).ok()?;
     let mut f: HashMap<String, String> = HashMap::new();
@@ -399,4 +499,16 @@ fn save_history(h: &HashMap<String, u32>) {
     }
     let text: String = h.iter().map(|(id, n)| format!("{n}\t{id}\n")).collect();
     let _ = fs::write(p, text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exec_codes() {
+        assert_eq!(exec_with_file("loupe %U", "/a b/c'd.png"), "loupe '/a b/c'\\''d.png'");
+        assert_eq!(exec_with_file("gimp", "/x.png"), "gimp '/x.png'");
+        assert_eq!(exec_with_file("app --icon %i %f", "/x"), "app --icon  '/x'");
+    }
 }
