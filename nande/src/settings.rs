@@ -98,6 +98,8 @@ pub const ITEMS: &[Item] = &[
     it("look", "background", "general.background", Kind::Background, ""),
     it("desktop", "desktop folder", "general.desk", Kind::Choice(&["tree", "graph", "off"], 0), ""),
     it("desktop", "keep windows off it", "general.desk_pin", Kind::Bool(false), ""),
+    it("desktop", "app filter", "general.app_filter", Kind::Choice(&["off", "phosphor", "ascii"], 0), ""),
+    it("desktop", "apps left unfiltered", "general.filter_skip", Kind::Text(""), ""),
     it("keyboard", "layout", "keyboard.layout", Kind::Text(""), ""),
     it("keyboard", "variant", "keyboard.variant", Kind::Text(""), ""),
     it("keyboard", "options", "keyboard.options", Kind::Text(""), ""),

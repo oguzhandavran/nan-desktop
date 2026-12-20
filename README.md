@@ -174,6 +174,16 @@ its default app or a folder in the files panel, right click shows it in the file
 carries it into an app, the wheel scrolls. Windows cover it unless `desk_pin = true` (or the
 `desk_pin` action) keeps them off. It follows the folder as files come and go.
 
+### The app filter
+
+`general.app_filter` draws ordinary windows as if they ran in the terminal: `"phosphor"`
+maps their colours onto the theme (background, accent, text) with ordered dithering and faint
+scanlines, text stays readable; `"ascii"` turns every grid cell into a character
+(` .:-=+*#%@`) by the brightness under it, real ASCII art, aligned with the desktop's grid.
+`filter_skip` lists app ids left alone (video players, image editors); the `app_filter` action
+cycles the modes and `filter_window` leaves the focused app out for the session. Both are in
+settings → desktop.
+
 ### Default apps and file dialogs
 
 In a NaNDE session the built-in tools are the default apps: `nande-files.desktop`

@@ -53,6 +53,10 @@ pub enum Action {
     FilesAt(String),
     /// pin / unpin the desktop folder
     DeskPin,
+    /// the app filter: off, phosphor, ascii, off
+    AppFilter,
+    /// leave the focused app out of the filter (or back in) this session
+    FilterWindow,
     /// a picture in the viewer (`view <path>`)
     View(String),
     /// A key for the picture viewer.
@@ -1011,6 +1015,14 @@ impl Nan {
             }
             Action::Edit(path) => {
                 self.open_editor(path.map(|p| crate::config::path_arg(&p)));
+                return;
+            }
+            Action::AppFilter => {
+                self.cycle_app_filter();
+                return;
+            }
+            Action::FilterWindow => {
+                self.toggle_filter_window();
                 return;
             }
             Action::DeskPin => {

@@ -153,6 +153,10 @@ pub struct General {
     pub desk: Option<String>,
     /// Keep windows off it (else they cover it).
     pub desk_pin: bool,
+    /// Ordinary windows drawn like a terminal: "off" (default), "phosphor" or "ascii".
+    pub app_filter: Option<String>,
+    /// App ids the filter leaves alone, comma separated ("mpv, gimp").
+    pub filter_skip: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -610,6 +614,8 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "zoom_reset" => Action::Zoom(0),
         "settings" => Action::Settings,
         "desk_pin" => Action::DeskPin,
+        "app_filter" => Action::AppFilter,
+        "filter_window" => Action::FilterWindow,
         "files" => match name.split_once(char::is_whitespace).map(|(_, p)| p.trim()).filter(|p| !p.is_empty()) {
             Some(p) => Action::FilesAt(p.to_string()),
             None => Action::Files,

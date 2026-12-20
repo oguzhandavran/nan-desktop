@@ -81,6 +81,7 @@ mod winit;
 mod xwayland;
 mod xdg;
 mod desk;
+mod filter;
 
 use std::time::Duration;
 

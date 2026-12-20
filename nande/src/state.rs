@@ -146,6 +146,9 @@ pub struct Nan {
     pub xdg_conns: Vec<zbus::blocking::Connection>,
     /// The desktop folder at the left edge (desk.rs)
     pub desk: Option<crate::desk::Desk>,
+    /// App filter: element ids (filter.rs) and the apps left out this session
+    pub filter_ids: std::cell::RefCell<crate::filter::Ids>,
+    pub filter_skip: std::collections::HashSet<String>,
     pub stats: Stats,
     pub osd: crate::media::OsdSlot,
     pub lock: Option<crate::lock::Lock>,
@@ -408,6 +411,8 @@ impl Nan {
             notify_conn: None,
             xdg_conns: Vec::new(),
             desk: None,
+            filter_ids: Default::default(),
+            filter_skip: Default::default(),
             stats: Stats::new(),
             osd: Default::default(),
             lock: None,

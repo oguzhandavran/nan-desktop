@@ -36,6 +36,10 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 - **Masaüstü klasörü:** sol kenarda ASCII ağaç ya da düğüm-bağlantı graph'ı (`general.desk`,
   ayarlar → masaüstü); tıkla aç/kapa, çift tıkla aç, sağ tık dosya panelinde, sürükle-bırak;
   `desk_pin` pencereleri üstünden uzak tutar.
+- **Uygulama filtresi:** normal pencereler terminalde çalışıyor gibi çizilir (`general.app_filter`):
+  `phosphor` renkleri tema rampasına eşler, dither ve tarama çizgisi ekler; `ascii` her ızgara
+  hücresini parlaklığa göre bir karaktere çevirir. `filter_skip` ve `filter_window` istisnalar;
+  ayarlar → masaüstü.
 - **Bar:** bekleyen güncellemeler. **Yapılandırma:** adı değişen ayarlar uyarıyla çalışmaya devam eder.
 
 ### Değişenler
