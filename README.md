@@ -73,7 +73,7 @@ what is done and what is next is in [ROADMAP.md](ROADMAP.md).
 | `mod+tab`, `mod+,` / `mod+.` | next layout (tile, bstack, grid, columns, scroll), fewer/more masters |
 | `mod+arrows`, `mod+shift+arrows`, `mod+shift+h/l` | focus / swap in a direction, window size |
 | `mod+m`, `mod+shift+m` | minimize, restore |
-| `mod+a`, `mod+c`, `mod+w` | dashboard, calendar, weather |
+| `mod+a`, `mod+c`, `mod+w` | dashboard (quick toggles: 1-5 or click wifi, bluetooth, quiet, night light, awake), calendar, weather |
 | `mod+i`, `mod+b`, `mod+v` | wifi, bluetooth, sound |
 | `mod+shift+n`, `mod+shift+v`, `mod+n` | notifications, clipboard history, dismiss toast |
 | `print`, `shift+print`, `mod+print` | screenshot: region, window, screen |

@@ -930,7 +930,7 @@ fn meter(g: &mut Grid, x: i32, y: i32, label: &str, frac: f32, text: &str, width
 }
 
 fn dashboard(g: &mut Grid, state: &Nan) {
-    let Some(r) = crate::ui::open(g, 78, 29, 40, 16, "dashboard", LINE_C) else {
+    let Some(r) = crate::ui::open(g, 78, 31, 40, 16, "dashboard", LINE_C) else {
         return;
     };
     let st = &state.stats;
@@ -975,6 +975,22 @@ fn dashboard(g: &mut Grid, state: &Nan) {
     g.text(x0, y, &format!("load {}", st.load), MID, None, right);
     y += 2;
 
+    // quick toggles: a click or 1-5
+    let mut hits = state.dash_hits.borrow_mut();
+    hits.clear();
+    let mut tx = x0;
+    for (i, (label, on)) in state.quick_toggles().iter().enumerate() {
+        let text = format!("{} {label}", if *on { "[x]" } else { "[ ]" });
+        let w = text.chars().count() as i32;
+        if tx + w > right {
+            break;
+        }
+        g.text(tx, y, &text, if *on { ACCENT } else { MID }, None, right);
+        hits.push((CellRect::new(tx, y, w, 1), i));
+        tx += w + 2;
+    }
+    y += 2;
+
     // calendar | workspaces
     let split = x0 + 24;
     for cy in y..r.y + r.h - 1 {
@@ -1008,7 +1024,7 @@ fn dashboard(g: &mut Grid, state: &Nan) {
             g.text(x, wy + 1, if app.is_empty() { "-" } else { &app }, FG, None, right);
         }
     }
-    crate::ui::hint(g, r, " esc close ");
+    crate::ui::hint(g, r, " 1-5 or a click: toggles   esc close ");
 }
 
 fn calendar(g: &mut Grid, x: i32, y: i32, today: NaiveDate) {

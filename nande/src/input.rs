@@ -50,6 +50,8 @@ pub enum Action {
     DisplaysKey(Keysym),
     /// All workspaces at once (mod+g).
     Overview,
+    /// A dashboard quick toggle: 0 wifi, 1 bluetooth, 2 do not disturb, 3 night light, 4 keep awake.
+    QuickToggle(usize),
     OverviewKey(Keysym, Option<char>, bool),
     SwitcherKey(Keysym),
     SwitcherCommit,
@@ -430,6 +432,15 @@ impl Nan {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
                         }
+                        // 1-5 flip the dashboard's quick toggles
+                        let digit = handle.modified_sym().key_char().and_then(|c| c.to_digit(10)).filter(|d| (1..=5).contains(d));
+                        if let (true, None, Some(d)) = (state.dashboard, &bound, digit) {
+                            return if pressed {
+                                FilterResult::Intercept(Action::QuickToggle(d as usize - 1))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
                         if (state.dashboard || state.weather_panel || state.help) && bound.is_none() && handle.modified_sym() == Keysym::Escape {
                             return if pressed {
                                 FilterResult::Intercept(Action::CloseOverlay)
@@ -560,6 +571,8 @@ impl Nan {
             }
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.overview_click() => {}
+            InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.dashboard_click() => {}
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.files_click(event.button_code()) => {}
             InputEvent::PointerButton { event, .. }
@@ -769,6 +782,10 @@ impl Nan {
             }
             Action::Overview => {
                 self.toggle_overview();
+                return;
+            }
+            Action::QuickToggle(i) => {
+                self.quick_toggle(i);
                 return;
             }
             Action::OverviewKey(sym, ch, shift) => {
@@ -1311,6 +1328,48 @@ impl Nan {
     }
 
     /// A press on the bar row: workspace numbers, minimized tray, clock.
+    /// The dashboard's quick toggles: (label, on) in key order.
+    pub fn quick_toggles(&self) -> [(&'static str, bool); 5] {
+        let (wifi, bt) = {
+            let n = self.net.lock().unwrap();
+            (n.wifi_on, n.bt_on)
+        };
+        [("wifi", wifi), ("bluetooth", bt), ("quiet", self.dnd), ("night light", self.gamma.night), ("awake", self.caffeine)]
+    }
+
+    pub fn quick_toggle(&mut self, i: usize) {
+        let on = self.quick_toggles().get(i).map(|t| t.1).unwrap_or(false);
+        match i {
+            0 => crate::net::act(self.net.clone(), crate::net::Op::WifiPower(!on)),
+            1 => crate::net::act(self.net.clone(), crate::net::Op::BtPower(!on)),
+            2 => {
+                self.dnd = !self.dnd;
+                self.osd_text(if self.dnd { "do not disturb on" } else { "do not disturb off" });
+            }
+            3 => self.toggle_night_light(),
+            4 => self.toggle_caffeine(),
+            _ => {}
+        }
+    }
+
+    /// A click on a dashboard toggle. True when it hit one.
+    fn dashboard_click(&mut self) -> bool {
+        if !self.dashboard {
+            return false;
+        }
+        let Some(s) = self.screens.get(self.active) else { return false };
+        let local = self.pointer_loc - s.origin.to_f64();
+        let (col, row) = ((local.x / self.cell_w as f64) as i32, (local.y / self.cell_h as f64) as i32);
+        let hit = self.dash_hits.borrow().iter().find(|(r, _)| col >= r.x && col < r.x + r.w && row == r.y).map(|h| h.1);
+        match hit {
+            Some(i) => {
+                self.quick_toggle(i);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// The bar item under the pointer, if the pointer is on a bar.
     fn bar_hit_at_pointer(&self) -> Option<(usize, BarHit)> {
         let pos = self.pointer_loc;

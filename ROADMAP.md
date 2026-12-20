@@ -202,6 +202,8 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
 - [x] nanterm: `ctrl+click` bağlantı açar (OSC 8 dahil), `ctrl+shift+f` geçmişte arar, arka plandayken zil çalışma alanını acil işaretler
 - [x] Çalışma alanı genel görünümü (`mod+g`): dokuz alan 3x3, pencereyi `shift+ok` ile taşı
 - [x] Panellerde fare: dosyalar (tık, çift tık, tekerlek), ayarlar (değere tıkla), görevler, genel görünüm; çubukta tekerlek (ses, alanlar)
+- [x] Panoda hızlı ayarlar (`mod+a`, sonra 1-5 veya tık): wifi, bluetooth, rahatsız etme, gece ışığı, uyanık tut
+- [x] Kilit ekranında Caps Lock / klavye düzeni göstergesi
 - [x] XDG autostart (`xdg_autostart = "user" | "all"`; `nande autostart all` neyin başlayacağını listeler)
 
 ---
