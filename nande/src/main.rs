@@ -403,9 +403,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let now = exe.as_ref().and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
             if !announced && built.is_some() && now.is_some() && now != built {
                 let empty = state.workspaces.iter().all(|w| w.windows.is_empty()) && state.minimized.is_empty();
+                // an open panel (the editor's unsaved text above all) waits:
+                // the restart happens once it is closed
+                let busy = state.modal_open() || state.editor.is_some();
                 if empty && state.lock.is_none() {
-                    state.restart = true;
-                    state.loop_signal.stop();
+                    if !busy {
+                        state.restart = true;
+                        state.loop_signal.stop();
+                    }
                 } else {
                     announced = true;
                     let m = state.config.modkey.label();
