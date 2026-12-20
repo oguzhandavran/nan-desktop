@@ -899,7 +899,8 @@ impl Nan {
     pub fn toggle_files(&mut self) {
         self.files = match self.files {
             Some(_) => None,
-            None => Some(Files::open(None)),
+            // from a terminal: start in its shell's folder
+            None => Some(Files::open(self.focused_shell_dir())),
         };
     }
 
