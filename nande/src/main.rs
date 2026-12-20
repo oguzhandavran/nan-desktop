@@ -487,6 +487,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     l.error = Some(("Authentication failure".into(), std::time::Instant::now() - Duration::from_secs(2)));
                 }
             }
+            if v.contains("lockmedia") {
+                // a player and two notifications that came while locked
+                let mut p = mpris::Player::default();
+                p.bus = "demo".into();
+                p.identity = "mpv".into();
+                p.playing = true;
+                p.title = "Gymnopédie No.1".into();
+                p.artist = "Erik Satie".into();
+                let mut m = state.mpris.lock().unwrap();
+                m.players.push(p);
+                m.active = Some("demo".into());
+                drop(m);
+                for id in [9001, 9002] {
+                    state.history.push(notify::Notification {
+                        id,
+                        app: "mail".into(),
+                        summary: "x".into(),
+                        body: String::new(),
+                        critical: false,
+                        created: std::time::Instant::now(),
+                        expires: None,
+                        actions: Vec::new(),
+                        desktop_entry: None,
+                        value: None,
+                    });
+                }
+            }
         }
         state.help = v.contains("help");
         if v.contains("zoom") {

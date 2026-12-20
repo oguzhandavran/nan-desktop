@@ -600,3 +600,6 @@
 "the new password is empty" = "yeni parola boş"
 "the current password is wrong" = "şimdiki parola yanlış"
 "a name cannot hold : or ," = "ad : ya da , içeremez"
+"ctrl+space play/pause   ctrl+← →  previous/next" = "ctrl+space oynat/duraklat   ctrl+← →  önceki/sonraki"
+"1 new notification" = "1 yeni bildirim"
+"{} new notifications" = "{} yeni bildirim"

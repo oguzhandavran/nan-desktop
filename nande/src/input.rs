@@ -120,8 +120,9 @@ pub enum Action {
     /// A key typed while the calendar is open.
     CalendarKey(Keysym, Option<char>),
     Lock,
-    /// A key typed on the lock screen.
-    LockKey(Keysym, Option<char>),
+    /// A key typed on the lock screen (and whether ctrl is down: ctrl keys
+    /// work the music player).
+    LockKey(Keysym, Option<char>, bool),
 }
 
 impl Action {
@@ -340,7 +341,7 @@ impl Nan {
                         if state.lock.is_some() {
                             let typed = handle.modified_sym();
                             return if pressed {
-                                FilterResult::Intercept(Action::LockKey(typed, typed.key_char()))
+                                FilterResult::Intercept(Action::LockKey(typed, typed.key_char(), mods.ctrl))
                             } else {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
@@ -1212,8 +1213,8 @@ impl Nan {
                 self.calendar_key(sym, ch);
                 return;
             }
-            Action::LockKey(sym, ch) => {
-                self.lock_key(sym, ch);
+            Action::LockKey(sym, ch, ctrl) => {
+                self.lock_key(sym, ch, ctrl);
                 return;
             }
         }
@@ -1611,11 +1612,25 @@ impl Nan {
         true
     }
 
-    fn lock_key(&mut self, sym: Keysym, ch: Option<char>) {
+    fn lock_key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool) {
         let user = std::env::var("USER").unwrap_or_default();
         let tx = self.lock_tx.clone();
         // the key that woke a blanked screen only wakes it
         if self.idle.woke_at.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(800)) {
+            return;
+        }
+        // ctrl+space / ctrl+← / ctrl+→: the music, without unlocking
+        if ctrl {
+            use crate::mpris::Cmd;
+            let cmd = match sym {
+                Keysym::space => Some(Cmd::PlayPause),
+                Keysym::Left => Some(Cmd::Prev),
+                Keysym::Right => Some(Cmd::Next),
+                _ => None,
+            };
+            if let Some(c) = cmd {
+                self.mpris.lock().unwrap().send(c);
+            }
             return;
         }
         let Some(l) = self.lock.as_mut() else { return };

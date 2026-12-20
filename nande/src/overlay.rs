@@ -1929,6 +1929,26 @@ fn lock_screen(state: &Nan, cols: i32, rows: i32) -> Grid {
         (crate::i18n::t("type your password, enter to unlock").to_string(), DIM)
     };
     g.text((cols - msg.chars().count() as i32) / 2 + shake, r.y + 6, &msg, col, None, cols);
+
+    // what plays, and how to steer it without unlocking
+    let playing = state.mpris.lock().unwrap().current().map(|p| (p.playing, p.line()));
+    if let Some((on, line)) = playing {
+        let y = r.y + 9;
+        let icon = if on { "▶ " } else { "❚❚ " };
+        let max = (cols - 8).max(10) as usize;
+        let line: String = line.chars().take(max).collect();
+        let w = (icon.chars().count() + line.chars().count()) as i32;
+        let x = g.text((cols - w) / 2, y, icon, ACCENT, None, cols);
+        g.text(x, y, &line, FG, None, cols);
+        let keys = crate::i18n::t("ctrl+space play/pause   ctrl+← →  previous/next");
+        g.text((cols - keys.chars().count() as i32) / 2, y + 1, keys, DIM, None, cols);
+    }
+    // notifications that came while locked: how many, never what
+    let unread = state.history.iter().filter(|n| n.created >= l.since && n.value.is_none()).count();
+    if unread > 0 {
+        let msg = if unread == 1 { crate::i18n::t("1 new notification").to_string() } else { crate::i18n::tf("{} new notifications", &[&unread.to_string()]) };
+        g.text(2, rows - 2, &format!("● {msg}"), ACCENT, None, cols / 2);
+    }
     let since = l.since.elapsed().as_secs();
     let info = crate::i18n::tf("locked {}m ago", &[&(since / 60).to_string()]);
     g.text(cols - info.len() as i32 - 2, rows - 2, &info, DIM, None, cols);
