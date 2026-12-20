@@ -129,6 +129,12 @@ pub struct Nan {
     pub stats: Stats,
     pub osd: crate::media::OsdSlot,
     pub lock: Option<crate::lock::Lock>,
+    /// a press on a file manager row: where, and the files it would drag
+    pub files_press: Option<(smithay::utils::Point<f64, smithay::utils::Logical>, Vec<std::path::PathBuf>)>,
+    /// files being dragged out of the file manager
+    pub file_drag: Option<crate::dnd::FileDrag>,
+    /// an app's drag while the file manager is open: its file list, once read
+    pub app_drag: Option<std::sync::Arc<std::sync::Mutex<Option<String>>>>,
     pub lock_tx: Option<smithay::reexports::calloop::channel::Sender<Result<(), String>>>,
     /// Hidden windows, most recent last. Not on any workspace.
     pub minimized: Vec<Window>,
@@ -371,6 +377,9 @@ impl Nan {
             stats: Stats::new(),
             osd: Default::default(),
             lock: None,
+            files_press: None,
+            file_drag: None,
+            app_drag: None,
             lock_tx: None,
             minimized: Vec::new(),
             gesture: None,

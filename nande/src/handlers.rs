@@ -22,8 +22,7 @@ use smithay::{
         output::OutputHandler,
         selection::{
             data_device::{
-                set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler, DataDeviceState,
-                ServerDndGrabHandler,
+                set_data_device_focus, DataDeviceHandler, DataDeviceState,
             },
             primary_selection::{PrimarySelectionHandler, PrimarySelectionState},
             SelectionHandler,
@@ -95,8 +94,6 @@ impl DataDeviceHandler for Nan {
         &self.data_device_state
     }
 }
-impl ClientDndGrabHandler for Nan {}
-impl ServerDndGrabHandler for Nan {}
 delegate_data_device!(Nan);
 
 // ── output ──

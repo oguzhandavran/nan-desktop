@@ -15,6 +15,7 @@ mod imageview;
 mod files;
 mod disks;
 mod displays;
+mod dnd;
 mod emoji;
 mod gamma;
 mod printers;

@@ -675,6 +675,7 @@ impl Nan {
             InputEvent::PointerButton { event, .. } => {
                 // a release ends a drag and is still forwarded, so a client's implicit grab ends too
                 if event.state() == ButtonState::Released {
+                    self.files_press = None;
                     if let Some(d) = self.drag.take() {
                         self.remember_float(&d.window);
                         self.relayout();
@@ -780,8 +781,12 @@ impl Nan {
         if self.drag.is_some() {
             self.update_drag();
         }
+        if self.files_press.is_some() {
+            self.files_drag_motion(pos);
+        }
         let pointer = self.seat.get_pointer().unwrap();
-        let under = if self.lock.is_some() || self.drag.is_some() { None } else { self.surface_under(pos) };
+        // the file manager panel hides what is under it (and takes drops itself)
+        let under = if self.lock.is_some() || self.drag.is_some() || self.over_files_panel(pos) { None } else { self.surface_under(pos) };
         pointer.motion(
             self,
             under.clone(),

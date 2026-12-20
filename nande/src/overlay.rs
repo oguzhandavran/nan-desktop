@@ -95,6 +95,15 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
     if state.shot_select.as_ref().is_some_and(|s| s.screen == si) {
         shot_select(&mut g, state, si);
     }
+    // files being dragged: their name beside the pointer
+    if let (Some(label), Some(s)) = (state.drag_label(), state.screens.get(si)) {
+        let p = state.pointer_loc - s.origin.to_f64();
+        if p.x >= 0.0 && p.y >= 0.0 && p.x < s.size.0 as f64 && p.y < s.size.1 as f64 {
+            let (x, y) = ((p.x / state.cell_w as f64) as i32 + 2, (p.y / state.cell_h as f64) as i32 + 1);
+            let text = format!(" {label} ");
+            g.text(x, y, &text, BG, Some(ACCENT), g.cols);
+        }
+    }
     if let Some((t0, dir, screen)) = state.transition {
         if screen == si {
             wipe(&mut g, t0.elapsed().as_secs_f32(), dir);

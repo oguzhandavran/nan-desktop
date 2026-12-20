@@ -1254,6 +1254,32 @@ impl Nan {
         });
     }
 
+    /// Files dropped on the panel from an app: copied into the folder shown.
+    pub fn files_drop(&mut self, paths: Vec<PathBuf>) {
+        let Some(f) = self.files.as_ref() else { return };
+        if paths.is_empty() {
+            return;
+        }
+        if f.progress.lock().unwrap().is_some() {
+            f.say(crate::i18n::t("a copy is already running"), true);
+            return;
+        }
+        let (dir, prog) = (f.dir.clone(), f.progress.clone());
+        self.files_worker("copying", move || {
+            let n = paste(&paths, &dir, false, &prog)?;
+            Ok(crate::i18n::tf("{} copied", &[&n.to_string()]))
+        });
+    }
+
+    /// Is this point over the open file manager panel?
+    pub fn over_files_panel(&self, pos: smithay::utils::Point<f64, smithay::utils::Logical>) -> bool {
+        let (Some(f), Some(s)) = (self.files.as_ref(), self.screens.get(self.active)) else { return false };
+        let local = pos - s.origin.to_f64();
+        let (col, row) = ((local.x / self.cell_w as f64) as i32, (local.y / self.cell_h as f64) as i32);
+        let hits = f.hits.borrow();
+        hits.first().is_some_and(|(r, _)| col >= r.x && col < r.x + r.w && row >= r.y && row < r.y + r.h)
+    }
+
     /// The pointer's cell on the active screen.
     fn pointer_cell(&self) -> Option<(i32, i32)> {
         let s = self.screens.get(self.active)?;
@@ -1285,6 +1311,9 @@ impl Nan {
                 let double = f.last_click.is_some_and(|(t, r)| r == i && t.elapsed() < std::time::Duration::from_millis(450));
                 f.sel = i.min(f.shown.len().saturating_sub(1));
                 f.last_click = Some((std::time::Instant::now(), i));
+                // a drag from here carries the marked files, or this one
+                let paths = if f.marked.is_empty() { f.selected_path().into_iter().collect() } else { f.marked.clone() };
+                self.files_press = Some((self.pointer_loc, paths));
                 if double {
                     f.last_click = None;
                     self.files_key(Keysym::Return, None, false);
