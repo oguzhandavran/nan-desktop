@@ -10,7 +10,7 @@ the memory after the warm-up and fails when it grows faster than --max-mb-h.
     tools/soak.py --minutes 1440          the 24 hour run
     tools/soak.py --minutes 10            a quick look (default)
 
-Needs a build (cargo build -p nande -p nanterm), Xvfb for headless runs.
+Needs a build (cargo build -p nande -p nanterm; --bin-dir for another), Xvfb for headless runs.
 """
 
 import argparse
@@ -23,7 +23,6 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TARGET = ROOT / "target" / os.environ.get("SOAK_PROFILE", "debug")
 
 # one round of work; panel toggles come in pairs so each round ends clean
 ROUND = [
@@ -62,7 +61,9 @@ def main() -> int:
     ap.add_argument("--warmup", type=float, default=0.2, help="share of the run ignored at the start")
     ap.add_argument("--max-mb-h", type=float, default=5.0, help="allowed memory growth, MB per hour")
     ap.add_argument("--csv", default=str(ROOT / "target" / "soak.csv"))
+    ap.add_argument("--bin-dir", default=str(ROOT / "target" / "debug"), help="where nande and nanterm are")
     a = ap.parse_args()
+    TARGET = Path(a.bin_dir).resolve()
 
     nande = TARGET / "nande"
     if not nande.exists():
