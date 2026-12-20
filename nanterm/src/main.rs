@@ -241,6 +241,29 @@ struct App {
     last_click: Option<(Instant, Point, u8)>,
     scroll_acc: f64,
     focused: bool,
+    /// Searching the scrollback (ctrl+shift+f): the text, where it started, the last match.
+    search: Option<Search>,
+}
+
+struct Search {
+    text: String,
+    origin: Point,
+    current: Option<alacritty_terminal::term::search::Match>,
+}
+
+/// Plain text to a regex: special characters escaped; smart case.
+fn search_regex(text: &str) -> String {
+    let mut out = String::new();
+    if !text.chars().any(char::is_uppercase) {
+        out.push_str("(?i)");
+    }
+    for c in text.chars() {
+        if "\\.+*?()|[]{}^$#&-~".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 impl App {
@@ -379,7 +402,90 @@ impl App {
                 CursorShape::Hidden => {}
             }
         }
+        // the search line over the last row
+        if let Some(s) = &self.search {
+            let row = self.lines - 1;
+            let found = match (&s.current, s.text.is_empty()) {
+                (_, true) => String::new(),
+                (Some(_), false) => "   enter older  shift+enter newer  esc done".to_string(),
+                (None, false) => "   no match".to_string(),
+            };
+            let line: Vec<char> = format!(" search: {}_{found}", s.text).chars().collect();
+            for col in 0..self.cols {
+                let c = line.get(col).copied().unwrap_or(' ');
+                let accent = col >= 9 && col < 9 + s.text.chars().count() + 1;
+                out[row * self.cols + col] = Look { c, fg: if accent { pal().cursor } else { pal().fg }, bg: pal().selection, deco: 0 };
+            }
+        }
         out
+    }
+
+    /// Find the search text from `from`, older (up) or newer (down); select and show it.
+    fn search_step(&mut self, older: bool, restart: bool) {
+        let Some(s) = self.search.as_mut() else { return };
+        if s.text.is_empty() {
+            s.current = None;
+            self.term.lock().selection = None;
+            return;
+        }
+        let Ok(mut re) = alacritty_terminal::term::search::RegexSearch::new(&search_regex(&s.text)) else { return };
+        let mut term = self.term.lock();
+        use alacritty_terminal::index::Direction;
+        let from = match (&s.current, restart) {
+            (Some(m), false) if older => *m.start(),
+            (Some(m), false) => *m.end(),
+            _ => s.origin,
+        };
+        // step off the current match so the next one is found
+        let from = if s.current.is_some() && !restart {
+            if older {
+                from.sub(&*term, alacritty_terminal::index::Boundary::None, 1)
+            } else {
+                from.add(&*term, alacritty_terminal::index::Boundary::None, 1)
+            }
+        } else {
+            from
+        };
+        let dir = if older { Direction::Left } else { Direction::Right };
+        let found = term.search_next(&mut re, from, dir, Side::Left, None);
+        if let Some(m) = &found {
+            term.scroll_to_point(*m.start());
+            let mut sel = Selection::new(SelectionType::Simple, *m.start(), Side::Left);
+            sel.update(*m.end(), Side::Right);
+            term.selection = Some(sel);
+        }
+        drop(term);
+        if let Some(s) = self.search.as_mut() {
+            if found.is_some() || restart {
+                s.current = found;
+            }
+        }
+    }
+
+    fn search_key(&mut self, ev: &KeyEvent) {
+        let Some(s) = self.search.as_mut() else { return };
+        match ev.keysym {
+            Keysym::Escape => {
+                self.search = None;
+                self.term.lock().selection = None;
+                self.scroll_to_bottom();
+            }
+            Keysym::Return | Keysym::KP_Enter => {
+                let older = !self.mods.shift;
+                self.search_step(older, false);
+            }
+            Keysym::BackSpace => {
+                s.text.pop();
+                self.search_step(true, true);
+            }
+            _ => {
+                if let Some(t) = ev.utf8.as_deref().filter(|t| !t.chars().any(char::is_control)) {
+                    s.text.push_str(t);
+                    self.search_step(true, true);
+                }
+            }
+        }
+        self.request_redraw();
     }
 
     fn paint_cell(&mut self, col: usize, row: usize, l: Look) {
@@ -587,6 +693,20 @@ impl App {
     fn key(&mut self, ev: KeyEvent) {
         let m = self.mods;
         let sym = ev.keysym;
+        if self.search.is_some() {
+            return self.search_key(&ev);
+        }
+        if m.ctrl && m.shift && matches!(sym, Keysym::F | Keysym::f) {
+            // start where the cursor is: the bottom of the screen
+            let origin = {
+                let t = self.term.lock();
+                let c = t.grid().cursor.point;
+                Point::new(c.line, Column(t.columns().saturating_sub(1)))
+            };
+            self.search = Some(Search { text: String::new(), origin, current: None });
+            self.request_redraw();
+            return;
+        }
         // terminal shortcuts
         if m.ctrl && m.shift {
             match sym {
@@ -1217,6 +1337,7 @@ fn main() {
         last_click: None,
         scroll_acc: 0.0,
         focused: false,
+        search: None,
     };
     let _ = &app.compositor;
 
