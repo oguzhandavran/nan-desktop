@@ -7,7 +7,7 @@ An ASCII-world desktop for Linux, written in Rust:
 
 One design language throughout: plain terminal UI (ASCII and thin box lines only)
 in a dark green and white palette, VT323 pixel font. The rules are in [DESIGN.md](DESIGN.md);
-what is done and what is next is in [ROADMAP.md](ROADMAP.md).
+what is next is in [ROADMAP.md](ROADMAP.md); the finished first phase is in [docs/ROADMAP-1.md](docs/ROADMAP-1.md).
 
 ## NaNDE
 
