@@ -214,11 +214,89 @@ pub fn places() -> Vec<(String, PathBuf)> {
     if trash.is_dir() {
         out.push(("trash".into(), trash));
     }
+    for (path, name) in bookmarks() {
+        if path.is_dir() && !out.iter().any(|(_, p)| *p == path) {
+            out.push((format!("» {name}"), path));
+        }
+    }
     for (name, path) in crate::disks::mounted() {
         out.push((format!("⏏ {name}"), path));
     }
     out.push(("root /".into(), PathBuf::from("/")));
     out
+}
+
+/// GTK's bookmarks file, shared with Nautilus, Thunar and file dialogs.
+fn bookmarks_file() -> PathBuf {
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config"));
+    config.join("gtk-3.0/bookmarks")
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            // bytes, not a str slice: a % before a multi-byte letter must not panic
+            if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn percent_encode(s: &str) -> String {
+    let mut out = String::new();
+    for &c in s.as_bytes() {
+        if c.is_ascii_alphanumeric() || b"/-_.~".contains(&c) {
+            out.push(c as char);
+        } else {
+            out.push_str(&format!("%{c:02X}"));
+        }
+    }
+    out
+}
+
+/// (folder, label) of each local bookmark.
+pub fn bookmarks() -> Vec<(PathBuf, String)> {
+    let text = std::fs::read_to_string(bookmarks_file()).unwrap_or_default();
+    text.lines()
+        .filter_map(|l| {
+            let (uri, label) = l.split_once(' ').map(|(u, n)| (u, Some(n))).unwrap_or((l, None));
+            let path = PathBuf::from(percent_decode(uri.strip_prefix("file://")?));
+            let label = label.map(str::to_string).unwrap_or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into()));
+            Some((path, label))
+        })
+        .collect()
+}
+
+/// Add the folder to the bookmarks, or take it out if it is there. True if added.
+pub fn toggle_bookmark(dir: &Path) -> std::io::Result<bool> {
+    let file = bookmarks_file();
+    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    let uri = format!("file://{}", percent_encode(&dir.to_string_lossy()));
+    let mut lines: Vec<&str> = text.lines().collect();
+    let before = lines.len();
+    lines.retain(|l| l.split(' ').next() != Some(uri.as_str()));
+    let added = lines.len() == before;
+    let line;
+    if added {
+        line = uri;
+        lines.push(&line);
+    }
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    std::fs::write(&file, out)?;
+    Ok(added)
 }
 
 fn read_dir(dir: &Path) -> Result<Vec<Entry>, String> {
@@ -856,6 +934,15 @@ impl Nan {
                     let cmd = terminal_command(&self.config.terminal, &f.dir, None);
                     self.spawn(&cmd);
                 }
+                // bookmark this folder (shared with GTK file dialogs)
+                Some('b') | Some('B') => {
+                    let dir = f.dir.clone();
+                    match toggle_bookmark(&dir) {
+                        Ok(true) => f.say(format!("{} bookmarked", dir.display()), false),
+                        Ok(false) => f.say(format!("{} no longer bookmarked", dir.display()), false),
+                        Err(e) => f.say(format!("bookmark: {e}"), true),
+                    }
+                }
                 // open with: pick an app for this file type
                 Some('o') | Some('O') => {
                     let Some(e) = f.selected().filter(|e| !e.dir) else { return };
@@ -914,6 +1001,14 @@ impl Nan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn percent() {
+        assert_eq!(percent_decode("/home/ozi/Masa%C3%BCst%C3%BC"), "/home/ozi/Masaüstü");
+        assert_eq!(percent_encode("/home/ozi/Masaüstü a"), "/home/ozi/Masa%C3%BCst%C3%BC%20a");
+        assert_eq!(percent_decode("/a%2"), "/a%2");
+        assert_eq!(percent_decode("/a%üb"), "/a%üb");
+    }
 
     #[test]
     fn free_names() {
