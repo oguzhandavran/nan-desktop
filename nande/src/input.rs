@@ -630,6 +630,11 @@ impl Nan {
                 pointer.frame(self);
             }
             InputEvent::PointerAxis { event, .. } => {
+                // over the bar: the wheel turns the volume or walks the workspaces
+                let v = event.amount_v120(Axis::Vertical).map(|v| v * 15.0 / 120.0).or_else(|| event.amount(Axis::Vertical)).unwrap_or(0.0);
+                if self.bar_scroll(v) {
+                    return;
+                }
                 let source = event.source();
                 let mut frame = AxisFrame::new(event.time_msec()).source(source);
                 for axis in [Axis::Horizontal, Axis::Vertical] {
@@ -1296,6 +1301,52 @@ impl Nan {
     }
 
     /// A press on the bar row: workspace numbers, minimized tray, clock.
+    /// The bar item under the pointer, if the pointer is on a bar.
+    fn bar_hit_at_pointer(&self) -> Option<(usize, BarHit)> {
+        let pos = self.pointer_loc;
+        let si = self.screen_at(pos)?;
+        let s = &self.screens[si];
+        let local = pos - s.origin.to_f64();
+        if local.y >= self.cell_h as f64 || s.tiles.iter().any(|t| t.fullscreen) {
+            return None;
+        }
+        let col = (local.x / self.cell_w as f64) as i32;
+        self.bar_hits.borrow().iter().find(|(hs, x0, x1, _)| *hs == si && col >= *x0 && col < *x1).map(|h| (si, h.3))
+    }
+
+    /// A wheel turn over the bar; true when the bar used it. One step per
+    /// 15 units (a wheel click), so touchpads do not race.
+    fn bar_scroll(&mut self, amount: f64) -> bool {
+        if amount == 0.0 {
+            return false;
+        }
+        let Some((si, hit)) = self.bar_hit_at_pointer() else {
+            self.bar_scroll_acc = 0.0;
+            return false;
+        };
+        if !matches!(hit, BarHit::Net(2) | BarHit::Workspace(_)) {
+            return false;
+        }
+        self.bar_scroll_acc += amount;
+        while self.bar_scroll_acc.abs() >= 15.0 {
+            let down = self.bar_scroll_acc > 0.0;
+            self.bar_scroll_acc -= 15.0_f64.copysign(self.bar_scroll_acc);
+            match hit {
+                BarHit::Net(_) => {
+                    let m = if down { crate::media::Media::VolDown } else { crate::media::Media::VolUp };
+                    crate::media::run(m, self.osd.clone());
+                }
+                _ => {
+                    self.active = si;
+                    let n = crate::layout::WORKSPACES;
+                    let cur = self.screens[si].workspace;
+                    self.view(if down { (cur + 1) % n } else { (cur + n - 1) % n });
+                }
+            }
+        }
+        true
+    }
+
     fn bar_click(&mut self, button: u32) -> bool {
         let pos = self.pointer_loc;
         let Some(si) = self.screen_at(pos) else { return false };

@@ -19,6 +19,7 @@ what is done and what is next is in [ROADMAP.md](ROADMAP.md).
   in `~/.config/nande/config.toml`, applied live when the file is saved.
 - Bar with workspaces, live stats and weather; launcher; notification daemon; dashboard.
   When the bar is narrow, the least important parts (memory, weather, ...) drop out first.
+  The wheel over the volume changes it; over the workspaces it walks through them.
 - Now playing in the bar (MPRIS: Spotify, browsers, mpv, ...); click for a dropdown player:
   an audio visualizer (the output's monitor through `parec`), progress (click to seek), title,
   artist, prev/play/next and volume.

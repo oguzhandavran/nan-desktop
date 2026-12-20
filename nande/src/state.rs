@@ -198,6 +198,8 @@ pub struct Nan {
     pub tasks: Option<crate::tasks::Tasks>,
     pub displays: Option<crate::displays::Displays>,
     pub overview: Option<crate::overview::Overview>,
+    /// wheel travel over the bar not yet turned into a step
+    pub bar_scroll_acc: f64,
     pub printing: std::sync::Arc<std::sync::Mutex<crate::printers::Printing>>,
     /// Printers already reported as stopped.
     pub printers_told: Vec<String>,
@@ -383,6 +385,7 @@ impl Nan {
             tasks: None,
             displays: None,
             overview: None,
+            bar_scroll_acc: 0.0,
             printing: Default::default(),
             printers_told: Vec::new(),
             gamma: Default::default(),
