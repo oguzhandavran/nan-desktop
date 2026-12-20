@@ -1,104 +1,20 @@
-# NaNDE / NaNDM yol haritası: ikinci aşama
+# NaNDE / NaNDM yol haritası: üçüncü aşama
 
-Birinci aşama (tiling, yapılandırma, protokoller, bar, paneller, yerleşik uygulamaların
-ilk sürümleri) bitti; ayrıntısı [docs/ROADMAP-1.md](docs/ROADMAP-1.md) içinde.
-Bu aşamanın hedefi: NaNDE'yi başka bir masaüstüne ihtiyaç duymadan her gün, sorunsuz
-kullanılabilir hâle getirmek. Yani sağlamlık, eksik günlük araçlar ve yerleşik
-uygulamaların olgunlaşması.
+Birinci aşama (tiling, yapılandırma, protokoller, paneller) ve ikinci aşama (sağlamlık,
+günlük araçlar, yerleşik uygulamaların olgunlaşması) bitti; ayrıntısı
+[docs/ROADMAP-1.md](docs/ROADMAP-1.md) ve [docs/ROADMAP-2.md](docs/ROADMAP-2.md) içinde.
 
-`[x]` yapıldı, `[ ]` yapılacak. Öncelik: **P1** günlük kullanım için şart,
+Bu aşamanın hedefi: NaNDE, NaNDM ve araçlarını GNOME, KDE Plasma, Sway/niri ve GDM/SDDM
+ile **aynı ölçütlerle** karşılaştırılabilir hâle getirmek. Ölçütler: Wayland protokol
+kapsamı, erişilebilirlik, güvenlik ve yalıtım, dağıtımlarda paketlenebilirlik, ölçülmüş
+performans, belgeleme ve çeviri. Tasarım (eski görünüm) bu aşamada değişmiyor.
+
+`[x]` yapıldı, `[ ]` yapılacak. Öncelik: **P1** endüstri standardı için şart,
 **P2** olması gerekir, **P3** olsa iyi olur.
 
 ---
 
-## 1. Sağlamlık
-
-- [x] **P1** Bir panelde ya da yerleşik uygulamada çıkan hata oturumu düşürmesin: panel kodu
-  `catch_unwind` ile sarılsın, panel kapanıp bildirim gösterilsin, oturum sürsün
-- [x] **P1** Yeniden başlatmada (`mod+shift+r`, güncelleme) açık uygulamalar kaybolmasın: oturum kaydı
-  (hangi uygulama, hangi çalışma alanı, yüzen konumu) tutulsun, açılışta yeniden başlatılsın
-- [x] **P1** Düzenleyicide kaydedilmemiş metin için kurtarma dosyası: kapanma ya da çökmede
-  `~/.local/state/nande/recover/` altına yazılsın, düzenleyici açılınca sorsun
-- [x] **P2** Uzun oturum testi: 24 saat açık kalınca bellek ve CPU artmasın (sızıntı ölçümü).
-  `tools/soak.py`; 45 dk yerel koşu: bellek düz (−3,9 MB/sa), haftalık 5 saatlik CI koşusu `soak.yml`
-- [x] **P2** Ekran görüntüsüyle regresyon testleri: iç içe oturumda paneller açılıp
-  önceki görüntüyle karşılaştırılsın
-- [x] **P2** GitHub Actions: her gönderimde `cargo test`, `cargo clippy`, IPC fuzz testi
-- [x] **P2** Sürümleme: 0.2 sürümü, `CHANGELOG.md`, git etiketleri (etiket master birleşince atılır)
-- [x] **P3** Yapılandırma göçü: bir ayarın adı değişince eski ad okunup uyarı verilsin
-
-## 2. Pencere yöneticisi
-
-- [x] **P2** Kesirli ölçekleme (1.25×, 1.5×), yüksek DPI ekranlar için: `[[output]] scale`, ekranlar
-  paneli (`mod+p`) ve wlr-output-management (kanshi, wlr-randr). Hücre ızgarası mantıksal pikselde kalır,
-  her ekranın yazı tipi kendi ölçeğinde rasterize edilir (keskin metin); istemcilere
-  `wp_fractional_scale` ile tam, eskilere yukarı yuvarlanmış tamsayı ölçek gider; ekran görüntüsü ve
-  screencopy fiziksel çözünürlükte
-- [x] **P2** `linux-drm-syncobj` (açık senkronizasyon): NVIDIA ve yeni Mesa sürümlerinde titremesiz çizim. Çekirdek destekliyorsa açılır (`NANDE_NO_SYNCOBJ=1` kapatır); dmabuf'lar hazır olana dek commit bekletilir
-- [x] **P2** `tearing-control` ve VRR: oyunlarda düşük gecikme. `general.vrr = off|on|games`; tearing ipucu alınır ve VRR'yi açar. Gerçek yırtılma (async page flip) smithay'e gelince eklenecek
-- [x] **P3** Genel görünümde (`mod+g`) ve `alt+tab`'da pencere küçük resimleri, fareyle sürükleyip
-  başka alana taşıma: genel görünümde her alanda 3'e kadar canlı pencere, sürükle-bırak taşır;
-  `alt+tab` geniş ekranda seçili pencerenin canlı önizlemesini gösterir
-- [x] **P3** `drm-lease` (VR gözlükleri): "non-desktop" bağlantılar ekran yapılmaz, kiralanmaya sunulur (Monado/SteamVR)
-
-## 3. Günlük araçlar
-
-- [x] **P1** Türkçe arayüz: bütün paneller, ipuçları ve bildirimler için `tr` / `en` dil dosyaları,
-  `LANG`'a göre seçilsin
-- [x] **P2** Güncelleme bildirimi: `checkupdates` ile barda `upd N`, tıklayınca terminalde
-  `sudo pacman -Syu` (ya da `paru`)
-- [x] **P2** Ekran görüntüsü düzenleme: bölge seçtikten sonra ok, kutu, yazı, bulanıklaştırma (bildirimde "düzenle", görüntüleyicide `a`)
-- [x] **P2** Kısayol düzenleyici: ayarlarda kısayolları görme ve yeniden atama, çakışma uyarısı
-- [x] **P2** Varsayılan uygulamalar: ayarlarda tarayıcı, e-posta, resim, video, metin için seçim (`xdg-mime`)
-- [x] **P2** Duvar kâğıdı seçici: ayarlarda resim seçme, ASCII / nokta / Brian's Brain arasında geçiş
-- [x] **P2** Tarih, saat ve saat dilimi; dil ve bölge ayarları (`timedatectl`, `localectl`)
-- [x] **P2** Uygulama başına ses düzeyi (ses panelinde çalan uygulamalar)
-- [x] **P3** Ekran büyüteci ve yüksek karşıtlık teması (erişilebilirlik)
-- [x] **P3** Ekran klavyesi (dokunmatik ekranlar için): `mod+ctrl+k` / `nande msg osk`; pencereler yer açar,
-  tuşlar gerçek klavye yolundan geçer (panellerde de çalışır), shift/ctrl/alt kilitlenir; dokunmatik ekran
-  olayları artık istemcilere `wl_touch` olarak iletiliyor
-- [x] **P3** Disk kullanımı görünümü (hangi klasör ne kadar yer kaplıyor): dosyalarda `s`
-
-## 4. Yerleşik uygulamalar
-
-### Metin düzenleyici
-- [x] **P2** Bul ve değiştir (`ctrl+h`), tümünü değiştir
-- [x] **P2** Sözdizimi renklendirme (Rust, Python, shell, TOML, Markdown, JSON)
-- [x] **P2** Birden çok dosya: sekmeler, son açılanlar, başlatıcıdan dosya açma
-- [x] **P3** Uzun satırları kaydırma, boşluk ve sekme gösterimi (ctrl+l, ctrl+.)
-
-### Dosya yöneticisi
-- [x] **P2** Büyük kopyalama ve taşımada ilerleme çubuğu ve iptal
-- [x] **P2** Uygulamalara ve uygulamalardan sürükle-bırak (dosyayı tarayıcıya bırakmak): satırdan sürükle → `text/uri-list`; uygulamadan panele bırakılan dosyalar klasöre kopyalanır
-- [x] **P2** Özellikler: izinleri ve sahibi değiştirme, klasör boyutu
-- [x] **P3** Küçük resimli ızgara görünümü, sekmeler ya da çift bölme: sekmeler (`ctrl+t` aç, `ctrl+w` kapat, `ctrl+tab` /
-  `ctrl+1..9` geç); pano sekmeler arasında taşınır
-- [x] **P3** Ağ konumları (sftp, smb) `gio mount` ile: dosyalarda yerlerde `c` sunucuya bağlanır (şifre maskeli,
-  yanlış şifre yakalanır), `⇄` ile listelenir, `u` ayırır
-
-### Resim görüntüleyici
-- [x] **P2** Döndürme ve çevirme, duvar kâğıdı yapma
-- [x] **P3** Hareketli GIF, slayt gösterisi
-
-### nanterm
-- [x] **P2** Yapılandırma dosyası: font, renkler, geçmiş uzunluğu, kısayollar. Böylece
-  `ctrl+tab` ve `ctrl+shift+ok` istenirse içerideki programa (vim, micro) bırakılabilir
-- [x] **P2** Yeniden açılınca sekmeleri ve klasörleri geri getirme
-- [x] **P3** Terminalde resim gösterme (sixel / kitty grafik protokolü): pty çıktısı süzülür, resim OSC 8 bağlı
-  boş hücrelere yerleşir (kaydırmada ve geçmişte yerinde kalır); kitty'de PNG/RGB(A), parçalı gönderim, `a=q` yanıtı
-
-### Ayarlar
-- [x] **P2** Yazıcılar: ekleme, varsayılan yapma, kuyruk (CUPS): ayarlar → yazıcılar
-- [x] **P2** Başlangıç uygulamaları düzenleyicisi (`autostart` listesi)
-- [x] **P3** Kullanıcı hesabı: ad, parola değiştirme, profil resmi (NaNDM'de de görünsün): ayarlar → hesap; NaNDM tam adı gösterir
-
-## 5. NaNDM ve kilit ekranı
-
-- [x] **P2** Parmak izi (`fprintd`): kilit ekranı ve giriş için (kilit fprintd D-Bus ile, giriş pam_fprintd ile)
-- [x] **P3** Kilit ekranında medya kontrolü ve okunmamış bildirim sayısı (ctrl+space, ctrl+← →)
-- [x] **P3** Çoklu ekranda giriş ekranı her ekranda: NaNDM VT konsolunda çalışır, çekirdek konsolu bağlı tüm ekranlara aynalar ve NaNDM en küçük ekrana sığar (donanımda denenecek, bkz. 6)
-
-## 6. Gerçek donanımda denenmesi gerekenler
+## 0. Gerçek donanımda denenmesi gerekenler (ikinci aşamadan)
 
 Kodda var, gerçek oturumda henüz denenmedi. Sorun çıkanları bildir, düzelteyim:
 
@@ -128,3 +44,126 @@ Kodda var, gerçek oturumda henüz denenmedi. Sorun çıkanları bildir, düzelt
 - [ ] Dosyalar → `c` ile gerçek bir sftp/smb sunucusuna bağlanma (gvfs-backends ve gvfs-fuse kurulu olmalı)
 - [ ] Girişte gnome-keyring açılması, polkit şifre penceresi, gece ışığı (gamma)
 - [ ] Panodaki hızlı ayarlarla wifi ve bluetooth aç/kapat
+
+## 1. Platform ve Wayland protokolleri
+
+Bugün 40'a yakın protokol var; eksikler, uygulamaların "başka masaüstünde çalışıyor,
+burada çalışmıyor" dediği yerler:
+
+- [ ] **P1** `ext-session-lock-v1`: swaylock, hyprlock gibi dış kilit ekranları; kendi kilidimiz
+  de aynı yoldan geçsin (kilit çökerse oturum açık kalmasın, ekran kırmızı kilitli kalsın)
+- [ ] **P1** Kendi `xdg-desktop-portal` arka ucu (`nande-portal`): ekran paylaşımı PipeWire ile
+  (pencere / ekran seçici NaNDE panelinde), ekran görüntüsü, renk seçici, `org.freedesktop.appearance`
+  (koyu/açık tema, vurgu rengi), genel kısayollar (`GlobalShortcuts`). Bugün xdg-desktop-portal-wlr'a dayanıyoruz
+- [ ] **P1** `ext-image-copy-capture-v1` + `ext-image-capture-source-v1` (screencopy'nin yerini alan
+  standart), pencere bazında yakalama ile
+- [ ] **P1** `wlr-foreign-toplevel-management` ve `ext-workspace-v1`: waybar, nwg-panel, dock'lar
+  pencereleri ve çalışma alanlarını görsün, yönetsin
+- [ ] **P2** `wp-security-context-v1`: Flatpak/sandbox istemcileri ayrıcalıklı protokollere
+  (screencopy, data-control, virtual-keyboard, output-management) erişemesin
+- [ ] **P2** `zwp_tablet_v2`: çizim tabletleri (basınç, eğim, kalem tuşları; Krita, GIMP)
+- [ ] **P2** `zwp_pointer_gestures_v1`: touchpad sıkıştırma/kaydırma hareketleri uygulamalara da gitsin
+  (tarayıcıda yakınlaştırma), NaNDE'nin kendi hareketleriyle çakışmadan
+- [ ] **P2** `wp-color-management-v1` ve HDR: HDR ekranda HDR video/oyun, SDR içerik doğru parlaklıkta;
+  ICC profili ile renk kalibrasyonu
+- [ ] **P2** `wp-commit-timing-v1` ve `wp-fifo-v1`: oyun ve video için kare zamanlaması (Proton, mpv)
+- [ ] **P2** Gerçek tearing (async page flip) smithay desteği gelince; şu an yalnızca VRR açılıyor
+- [ ] **P2** Çoklu GPU: dizüstünde harici GPU'ya bağlı ekranlar (PRIME, kopyalayarak çizim), GPU çıkarma
+- [ ] **P3** `xdg-toplevel-drag-v1`: sekmeyi pencereden koparıp sürükleme (Firefox, Chromium)
+- [ ] **P3** `ext-transient-seat-v1` ve `wlr-virtual-pointer`: uzak masaüstü (RustDesk, wayvnc) için
+- [ ] **P3** XWayland: HiDPI'da bulanıklığı önleyen `xwayland-satellite` seçeneği, X11 sürükle-bırak köprüsü
+
+## 2. Erişilebilirlik
+
+Endüstri standardı bir masaüstünün en büyük eksiği; GNOME ve KDE'nin yasal olarak da
+istenen (EN 301 549, Section 508) kısmı:
+
+- [ ] **P1** Ekran okuyucu (Orca): NaNDE'nin kendi panelleri (bar, başlatıcı, ayarlar, dosyalar...)
+  AT-SPI2 üzerinden erişilebilir ağaç yayınlasın; odak değişimi, seçili satır, düğme adları okunsun
+- [ ] **P1** Klavyeyle tam kullanım denetimi: her panelin her işlevi fare olmadan erişilebilir mi
+  (otomatik test: her panel için klavye yolu listesi)
+- [ ] **P2** Yapışkan tuşlar, yavaş tuşlar, sıçrama tuşları (xkb erişilebilirlik özellikleri), fare tuşları
+- [ ] **P2** Ekran klavyesi: giriş alanına odaklanınca kendiliğinden açılma (`text-input-v3`), klavye
+  düzenine göre tuş etiketleri (bugün ABD düzeni), uzun basışta aksanlı harfler
+- [ ] **P2** Renk körlüğü filtreleri (protanopi, döteranopi, tritanopi) ve renkleri ters çevirme
+- [ ] **P3** Büyüteçte odağı ve metin imlecini takip etme
+
+## 3. NaNDE kabuğu
+
+- [ ] **P1** systemd kullanıcı oturumu entegrasyonu: `graphical-session.target`, `nande.service`,
+  ortam değişkenlerinin `dbus-update-activation-environment` ile aktarılması, temiz kapanış
+- [ ] **P1** Bildirimler: eylemli ve satır içi yanıtlı bildirimler (`inline-reply`), bildirim gruplama,
+  rahatsız etme modu zamanlaması, uygulama başına izin
+- [ ] **P2** Ayarlar ile GTK 4/libadwaita ve Qt 6 temalarının tam eşlenmesi (vurgu rengi, yazı tipi,
+  imleç teması ve boyutu, `gsettings` + `kdeglobals`)
+- [ ] **P2** Global arama (başlatıcıdan): dosya içerikleri (yerel dizin), ayarlar sayfaları, hesap makinesi
+  ve birim çevirme, pencereler; eklenti arayüzü
+- [ ] **P2** Pencere kuralları arayüzü (ayarlar içinden): uygulama → çalışma alanı, yüzen, boyut
+- [ ] **P2** Ekran kaydı arayüzü: bölge / pencere, ses (PipeWire), süre sayacı, bar göstergesi
+- [ ] **P3** Pencere gruplama (sekmeli kaplar) ve kaydırmalı (scrolling) yerleşim seçeneği
+- [ ] **P3** Masaüstü widget'ları (saat, takvim, sistem durumu) arka plan katmanında
+
+## 4. NaNDM (giriş yöneticisi)
+
+GDM/SDDM ile karşılaştırınca eksikler:
+
+- [ ] **P1** PAM sohbetinin tamamı: süresi dolan parolayı girişte değiştirme, "hesap kilitlendi" ve
+  kalan deneme mesajları, OTP/2FA (pam_oath, pam_u2f) soruları
+- [ ] **P1** Girişte klavye düzeni ve dil seçimi; seçilen oturuma aktarılması
+- [ ] **P2** Erişilebilirlik: yüksek karşıtlık, büyük yazı, ekran okuyucu ile giriş (speakup/espeakup)
+- [ ] **P2** Otomatik giriş ve misafir oturumu ayarı (NaNDE ayarlarından, polkit ile)
+- [ ] **P2** Akıllı kart / YubiKey ile giriş (pam_pkcs11, pam_u2f)
+- [ ] **P2** Plymouth'tan titremesiz geçiş, HiDPI konsolda yazı boyutu
+- [ ] **P3** Çoklu koltuk (multi-seat, logind seat'leri) ve uzaktan giriş (XDMCP yerine RDP: gnome-remote-desktop benzeri)
+
+## 5. Araçlar ve yerleşik uygulamalar
+
+### Dosya yöneticisi
+- [ ] **P2** Küçük resimli ızgara görünümü ve çift bölme (sekmeler yapıldı); küçük resim önbelleği
+  (`~/.cache/thumbnails`, freedesktop spec, video ve PDF için de)
+- [ ] **P2** Arama dizini (dosya adları anında, içerik isteğe bağlı), etiketler / yıldızlı dosyalar
+- [ ] **P3** Toplu yeniden adlandırma, dosya karşılaştırma
+
+### Metin düzenleyici
+- [ ] **P2** LSP istemcisi (tanıma git, tamamlama, hata altı çizgileri; rust-analyzer, pyright)
+- [ ] **P2** Çoklu imleç ve sütun seçimi, kod katlama
+- [ ] **P3** tree-sitter tabanlı sözdizimi renklendirme (bugün kendi basit ayrıştırıcımız)
+
+### nanterm
+- [ ] **P1** Kesirli ölçekte keskin çizim (`wp_fractional_scale` + viewporter; bugün 1× çizip büyütülüyor)
+- [ ] **P2** Kabuk entegrasyonu (OSC 133: komut sınırları, çıkış kodu, komuttan komuta atlama), OSC 52 pano
+- [ ] **P2** Bağlı harfler (ligatures) ve yazı tipi geri düşüşü (emoji, CJK), GPU ile çizim
+- [ ] **P3** Kitty grafik protokolünde dosyadan/paylaşılan bellekten aktarım ve animasyon
+
+### Resim görüntüleyici
+- [ ] **P2** WebP, AVIF, HEIC, SVG, RAW biçimleri; EXIF yönü ve bilgileri
+- [ ] **P3** Basit düzenleme: kırpma, boyutlandırma, parlaklık/karşıtlık
+
+### Ayarlar
+- [ ] **P1** Ağ: VPN (WireGuard, OpenVPN, NetworkManager üzerinden), hotspot, proxy, 802.1X kurumsal wifi
+- [ ] **P2** Güç: güç profilleri (power-profiles-daemon), pil sağlığı ve şarj sınırı, kapak/düğme davranışı
+- [ ] **P2** Kullanıcılar: yeni kullanıcı ekleme/silme, yönetici yapma (AccountsService, polkit)
+- [ ] **P2** Hakkında sayfası: donanım, sürümler, sistem raporu kopyalama (hata bildirimi için)
+- [ ] **P3** Güvenlik duvarı (firewalld/ufw), paylaşım (dosya paylaşımı, uzak masaüstü)
+
+### Yeni araçlar
+- [ ] **P2** Sistem izleyici: süreç ağacı, GPU kullanımı, disk/ağ geçmişi grafikleri (görev yöneticisinin büyüğü)
+- [ ] **P2** Disk aracı: bölümler, biçimlendirme, SMART durumu (UDisks2)
+- [ ] **P3** Arşiv yöneticisi arayüzü (bugün dosyalarda paketle/aç var), yazı tipi görüntüleyici
+
+## 6. Kalite, güvenlik, dağıtım
+
+- [ ] **P1** Paketler: Arch (PKGBUILD/AUR), Debian/Ubuntu (.deb), Fedora (RPM spec, COPR), Nix flake;
+  CI'da her biri için derleme
+- [ ] **P1** İmzalı sürümler: imzalı git etiketleri, sürüm notları CHANGELOG'dan otomatik, ikili dosyalar
+  için sağlama toplamları
+- [ ] **P1** Performans ölçümleri CI'da: kare süresi, girdi gecikmesi (tuştan ekrana), boşta CPU,
+  bellek; eşik aşılınca CI kırmızı
+- [ ] **P1** Güvenlik incelemesi: `unsafe` blokların denetimi, IPC soketi izinleri, polkit eylemleri,
+  dışarıdan gelen veri ayrıştırıcıları için fuzz testleri (yapılandırma, .desktop, sixel/kitty, uri-list)
+- [ ] **P2** Kullanıcı belgeleri: man sayfaları (`nande(1)`, `nande.toml(5)`, `nandm(8)`, `nanterm(1)`),
+  çevrim içi kılavuz, ilk açılışta tanıtım turu
+- [ ] **P2** Çeviri altyapısı: gettext/PO ya da Fluent, Weblate gibi bir platform, en az 5 dil
+- [ ] **P2** Kod kapsamı raporu ve entegrasyon testleri: gerçek istemcilerle (GTK, Qt, Electron, Firefox,
+  XWayland) protokol testleri, `wlcs` (Wayland conformance suite)
+- [ ] **P3** Çökme raporlama: geri izleme ve sistem bilgisiyle yerel rapor, isteğe bağlı gönderim

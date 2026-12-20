@@ -6,6 +6,36 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 
 ## [Yayınlanmadı]
 
+İkinci aşamanın geri kalanı: yol haritasındaki fiziksel test dışındaki bütün maddeler bitti
+([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
+
+### Eklenenler
+- **Pencere yöneticisi:** kesirli ölçekleme (`[[output]] scale`, ekranlar paneli, wlr-output-management;
+  ızgara her ekranın ölçeğinde keskin rasterize edilir, istemcilere `wp_fractional_scale`);
+  `linux-drm-syncobj` (explicit sync); `tearing-control` ve VRR (`general.vrr`); VR gözlükleri için
+  `drm-lease`; genel görünümde canlı pencere küçük resimleri ve sürükleyip taşıma, `alt+tab` önizlemesi.
+- **Girdi:** ekran klavyesi (`mod+ctrl+k`, `nande msg osk`; pencereler yer açar), dokunmatik ekran
+  olayları istemcilere `wl_touch` olarak; ekran büyüteci ve yüksek karşıtlık teması.
+- **Dosya yöneticisi:** sekmeler; ağ konumları (sftp, smb, ftp, dav; `gio mount`); uygulamalara ve
+  uygulamalardan sürükle-bırak; disk kullanımı görünümü; özellikler kutusu (izinler, sahip);
+  kopyalama/taşımada ilerleme ve iptal.
+- **Metin düzenleyici:** sekmeler, son açılanlar, bul ve değiştir, sözdizimi renklendirme, uzun satır
+  kaydırma ve boşluk gösterimi.
+- **nanterm:** sixel ve kitty grafik protokolüyle resim; `config.toml` (yazı tipi, renkler, geçmiş,
+  kabuk, kısayollar); sekmeleri geri getirme.
+- **Resim görüntüleyici ve ekran görüntüsü:** döndür/ayna, kaydet, arka plan yap, hareketli GIF,
+  slayt gösterisi; ekran görüntüsüne ok, kutu, yazı ve bulanıklaştırma.
+- **Ayarlar:** yazıcılar (CUPS), kullanıcı hesabı (tam ad, parola, profil resmi), kısayol düzenleyici,
+  başlangıç uygulamaları, varsayılan uygulamalar, arka plan, saat dilimi ve dil; uygulama başına ses.
+- **Kilit ve giriş:** fprintd ile parmak izi; kilit ekranında çalan parça, medya kontrolü ve yeni
+  bildirim sayısı; NaNDM kullanıcının tam adını gösterir.
+- **Bar:** bekleyen güncellemeler. **Yapılandırma:** adı değişen ayarlar uyarıyla çalışmaya devam eder.
+
+### Değişenler
+- Klavye girdisi tek bir yoldan geçer (`Nan::key`); ekran klavyesi de panelleri ve kısayolları
+  gerçek klavye gibi kullanır.
+- Ekran görüntüsü ve screencopy ölçekli ekranlarda fiziksel çözünürlükte alınır.
+
 ## [0.2.0] - 2026-12-20
 
 İkinci aşama: sağlamlık ve günlük kullanım.
