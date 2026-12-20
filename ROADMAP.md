@@ -160,10 +160,10 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
 - [x] Yanlış şifre efektleri, desen kilidi
 - [ ] **P1** Desen kilidini ayarlamak: `sudo nandm --set-pattern` (senin yapman gerekiyor: deseni sen çizmelisin)
 - [x] **P1** NaNDE ile aynı tasarım dili: yeşil-beyaz palet
-- [ ] **P2** Kullanıcı listesi (birden fazla kullanıcı varsa)
-- [ ] **P2** Klavye düzeni göstergesi ve Caps Lock uyarısı
-- [ ] **P2** Kapat / yeniden başlat / uyku seçenekleri
-- [ ] **P3** Son oturumu ve kullanıcıyı hatırlama
+- [x] **P2** Kullanıcı listesi (kullanıcı alanında ←/→)
+- [x] **P2** Klavye düzeni göstergesi ve Caps Lock uyarısı
+- [x] **P2** Kapat / yeniden başlat / uyku seçenekleri (F10/F11/F12, iki kez basınca)
+- [x] **P3** Son oturumu ve kullanıcıyı hatırlama
 
 ---
 

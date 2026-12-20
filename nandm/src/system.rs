@@ -59,3 +59,17 @@ pub fn save_remembered(user: &str, session: &str) {
     // best effort: a missing cache dir must never block login
     let _ = fs::write(CACHE, format!("user={user}\nsession={session}\n"));
 }
+
+/// Caps Lock is on (any keyboard's capslock LED).
+pub fn caps_lock() -> bool {
+    let Ok(dir) = std::fs::read_dir("/sys/class/leds") else { return false };
+    dir.flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with("::capslock"))
+        .any(|e| std::fs::read_to_string(e.path().join("brightness")).is_ok_and(|b| b.trim() != "0"))
+}
+
+/// The console keymap ("trq"), from /etc/vconsole.conf.
+pub fn keymap() -> Option<String> {
+    let conf = std::fs::read_to_string("/etc/vconsole.conf").ok()?;
+    conf.lines().find_map(|l| l.strip_prefix("KEYMAP=")).map(|v| v.trim_matches('"').to_string())
+}

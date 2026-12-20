@@ -66,6 +66,7 @@ pub struct Prompt {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Power {
+    Suspend,
     Reboot,
     Poweroff,
 }
@@ -110,6 +111,9 @@ pub struct App {
     pub alarm: Option<(u8, Instant)>,
     /// Timestamp of the logged lockdown incident, shown on the lockdown screen.
     pub incident: Option<String>,
+    /// Caps Lock on (polled), and the console keymap.
+    pub caps: bool,
+    pub keymap: Option<String>,
 }
 
 impl App {
@@ -164,6 +168,8 @@ impl App {
             mode: Mode::Login,
             alarm: None,
             incident: None,
+            caps: crate::system::caps_lock(),
+            keymap: crate::system::keymap(),
         };
         for _ in 0..rain_drops {
             let mut d = app.new_drop();
@@ -234,6 +240,7 @@ impl App {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         match k.code {
             KeyCode::F(2) => return self.cycle_session(1),
+            KeyCode::F(10) => return self.power(Power::Suspend),
             KeyCode::F(11) => return self.power(Power::Reboot),
             KeyCode::F(12) => return self.power(Power::Poweroff),
             // quitting a real greeter only makes greetd restart it, so demo only
@@ -343,6 +350,10 @@ impl App {
 
     pub fn on_tick(&mut self) {
         self.frame = self.frame.wrapping_add(1);
+        // a few times a second is plenty for the caps lock LED
+        if self.frame % 8 == 0 {
+            self.caps = crate::system::caps_lock();
+        }
         for i in 0..self.rain.len() {
             self.rain[i].y += self.rain[i].speed;
             if self.rain[i].y > 1.2 {
@@ -576,6 +587,7 @@ impl App {
 
     fn power(&mut self, p: Power) {
         let (label, verb) = match p {
+            Power::Suspend => ("suspend", "suspend"),
             Power::Reboot => ("reboot", "reboot"),
             Power::Poweroff => ("power off", "poweroff"),
         };

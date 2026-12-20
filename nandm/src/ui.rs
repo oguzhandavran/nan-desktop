@@ -128,6 +128,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     if matches!(app.mode, Mode::Login) {
         keys.extend(key("F2", "session"));
     }
+    keys.extend(key("F10", "suspend"));
     keys.extend(key("F11", "reboot"));
     keys.extend(key("F12", "poweroff"));
     overlay(f, footer, Line::from(keys), Alignment::Left);
@@ -225,6 +226,16 @@ fn login(f: &mut Frame, app: &App, body: Rect, t: Theme) {
     let masked = "*".repeat(app.password.chars().count());
     let c = field(f, t, row(2), "password", &masked, editing && app.focus == Focus::Pass);
     cursor = cursor.or(c);
+    // caps lock warning, and the keyboard layout, at the right of the password row
+    let tag = if app.caps { " CAPS ".to_string() } else { app.keymap.as_deref().map(|k| format!(" {k} ")).unwrap_or_default() };
+    if !tag.is_empty() {
+        let w = tag.chars().count() as u16;
+        let rr = row(2);
+        if rr.width > w + 20 {
+            let style = if app.caps { Style::new().fg(Color::Black).bg(t.error) } else { Style::new().fg(t.line) };
+            f.render_widget(Paragraph::new(Span::styled(tag, style)), Rect::new(rr.right() - w - 1, rr.y, w, 1));
+        }
+    }
     let sel = editing && app.focus == Focus::Session;
     let name = &app.session().name;
     let sess = if sel { format!("< {name} >") } else { format!("  {name}") };
