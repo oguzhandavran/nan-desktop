@@ -66,6 +66,7 @@ package() {
   install -Dm644 dist/xdpw-config "$pkgdir/usr/share/nan-desktop/xdpw-config"
   install -Dm644 nandm/config.example.toml "$pkgdir/etc/nandm/config.toml"
   install -Dm644 nande/data/config.toml "$pkgdir/usr/share/nan-desktop/config.toml"
+  install -Dm644 nande/data/theme.example.toml "$pkgdir/usr/share/nan-desktop/theme.example.toml"
   # the repo's install.sh puts things in /usr/local; a package lives in /usr
   sed -i 's|/usr/local/bin|/usr/bin|g' "$pkgdir/usr/bin/nande-session" \
     "$pkgdir/usr/share/wayland-sessions/nande.desktop" "$pkgdir/usr/share/nan-desktop/greetd-config.toml"
