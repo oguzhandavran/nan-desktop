@@ -58,7 +58,7 @@ impl Brain {
         let cy = (self.rand() % (self.h as u64 - 6)) as i32;
         for dy in 0..5 {
             for dx in 0..5 {
-                if self.rand() % 3 == 0 {
+                if self.rand().is_multiple_of(3) {
                     self.cells[((cy + dy) * self.w + cx + dx) as usize] = ON;
                 }
             }
@@ -107,7 +107,7 @@ impl Brain {
             for _ in 0..4 {
                 self.seed_patch();
             }
-        } else if self.gen % 40 == 0 {
+        } else if self.gen.is_multiple_of(40) {
             self.seed_patch();
         }
     }

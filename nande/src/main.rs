@@ -384,7 +384,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // once a second: stats; four times a second: notification expiry
     let mut tick = 0u32;
     event_loop.handle().insert_source(Timer::immediate(), move |_, _, state: &mut Nan| {
-        if tick % 4 == 0 {
+        if tick.is_multiple_of(4) {
             state.stats.sample();
             state.check_config();
             state.claude_tick();
@@ -394,7 +394,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let w = state.weather.lock().unwrap();
                 !w.busy && w.data.as_ref().is_none_or(|d| d.fetched.elapsed() > weather::REFRESH)
                     // after an error, retry every minute
-                    && (w.error.is_none() || tick % 240 == 0)
+                    && (w.error.is_none() || tick.is_multiple_of(240))
             };
             if due {
                 weather::refresh(state.weather.clone());

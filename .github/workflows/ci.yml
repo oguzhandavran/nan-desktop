@@ -1,0 +1,32 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libudev-dev libinput-dev \
+            libgbm-dev libxkbcommon-dev libseat-dev libpam0g-dev libdrm-dev libdbus-1-dev \
+            libwayland-dev libarchive-tools
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: test
+        run: cargo test --workspace
+      - name: ipc fuzz (longer run)
+        env:
+          NANDE_FUZZ_ITERS: "2000000"
+        run: cargo test --release -p nande fuzz

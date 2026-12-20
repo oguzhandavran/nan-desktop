@@ -781,7 +781,7 @@ pub fn recoverable() -> Vec<PathBuf> {
         .filter_map(|e| read_recovery(&e.path()))
         .map(|r| (r.at, r.path))
         .collect();
-    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.sort_by_key(|f| std::cmp::Reverse(f.0));
     found.into_iter().map(|(_, p)| p).collect()
 }
 

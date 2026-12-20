@@ -351,7 +351,7 @@ impl App {
     pub fn on_tick(&mut self) {
         self.frame = self.frame.wrapping_add(1);
         // a few times a second is plenty for the caps lock LED
-        if self.frame % 8 == 0 {
+        if self.frame.is_multiple_of(8) {
             self.caps = crate::system::caps_lock();
         }
         for i in 0..self.rain.len() {

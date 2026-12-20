@@ -62,7 +62,7 @@ fn glitch_amount(app: &App) -> usize {
         _ => 0,
     };
     // occasional heavy frame
-    let spike = if level >= 2 && app.frame % 37 == 0 { 40 } else { 0 };
+    let spike = if level >= 2 && app.frame.is_multiple_of(37) { 40 } else { 0 };
     burst + ambient + spike
 }
 
@@ -268,7 +268,7 @@ fn status(f: &mut Frame, app: &App, body: Rect, sy: u16, t: Theme, dx: i32) {
     };
     // the alarm message blinks
     let mut style = Style::new().fg(color).bold();
-    if matches!(app.alarm, Some((2.., _))) && app.frame / 5 % 2 == 0 {
+    if matches!(app.alarm, Some((2.., _))) && (app.frame / 5).is_multiple_of(2) {
         style = Style::new().fg(Color::Black).bg(Color::Red).bold();
     }
     art_block(f, &[format!(" {msg} ")], sy, body, dx, style);
@@ -277,7 +277,7 @@ fn status(f: &mut Frame, app: &App, body: Rect, sy: u16, t: Theme, dx: i32) {
 fn lockdown(f: &mut Frame, app: &App, body: Rect, t: Theme, pattern: Option<&Pattern>) {
     let dx = shake(app);
     // flicker between red shades
-    let banner = if app.frame / 3 % 7 == 0 { Color::Red } else { Color::LightRed };
+    let banner = if (app.frame / 3).is_multiple_of(7) { Color::Red } else { Color::LightRed };
     let mut y = body.y + 1;
     let title = match pattern {
         Some(_) => block_text("LOCKDOWN"),

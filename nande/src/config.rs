@@ -618,6 +618,55 @@ fn system_keyboard() -> (String, String, Option<String>) {
 }
 
 #[cfg(test)]
+mod fuzz {
+    //! IPC input fuzz: `nande msg` passes any line from any local program to
+    //! parse_action. Random and mutated lines must never panic. The iteration
+    //! count grows with NANDE_FUZZ_ITERS (CI runs more).
+
+    use super::parse_action;
+
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            // xorshift64*
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545F4914F6CDD1D)
+        }
+        fn pick<'a>(&mut self, v: &[&'a str]) -> &'a str {
+            v[(self.next() % v.len() as u64) as usize]
+        }
+    }
+
+    const WORDS: &[&str] = &[
+        "workspace", "move_to", "exec", "edit", "media", "net", "nudge", "screenshot", "terminal", "lock",
+        "restart", "focus", "swap", "ratio", "grow", "masters", "vt", "0", "1", "9", "10", "-1", "99999999999999999999",
+        "", " ", "\t", "\u{0}", "é", "🙂", "--", "../../", "$(reboot)", "a b c", "\n",
+    ];
+
+    #[test]
+    fn parse_action_never_panics() {
+        let iters: usize = std::env::var("NANDE_FUZZ_ITERS").ok().and_then(|n| n.parse().ok()).unwrap_or(20_000);
+        let mut rng = Rng(0x9E3779B97F4A7C15);
+        for _ in 0..iters {
+            let line = match rng.next() % 3 {
+                // words from the grammar, glued at random
+                0 => (0..rng.next() % 5).map(|_| rng.pick(WORDS)).collect::<Vec<_>>().join(" "),
+                // random bytes made into text
+                1 => {
+                    let bytes: Vec<u8> = (0..rng.next() % 64).map(|_| rng.next() as u8).collect();
+                    String::from_utf8_lossy(&bytes).into_owned()
+                }
+                // random unicode scalars
+                _ => (0..rng.next() % 32).filter_map(|_| char::from_u32((rng.next() % 0x11_0000) as u32)).collect(),
+            };
+            let _ = parse_action(&line);
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

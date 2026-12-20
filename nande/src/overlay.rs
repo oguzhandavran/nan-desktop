@@ -1220,7 +1220,7 @@ fn month(g: &mut Grid, x: i32, y: i32, first: NaiveDate, today: NaiveDate, weeks
         let (cx, cy) = (x + (slot % 7) as i32 * 3, y + 2 + (slot / 7) as i32);
         let label = format!("{d:>2}");
         let date = first.with_day(d).unwrap_or(first);
-        if weeks && (slot % 7 == 0 || d == 1) {
+        if weeks && (slot.is_multiple_of(7) || d == 1) {
             g.text(x0, cy, &format!("{:>2}", date.iso_week().week()), DIM, None, x0 + 2);
         }
         if date == today {
@@ -1434,7 +1434,7 @@ fn lock_screen(state: &Nan, cols: i32, rows: i32) -> Grid {
     let field_x = g.text(r.x + 2, r.y + 2, crate::i18n::t("password "), FG, None, r.x + w - 2);
     let dots: String = "*".repeat(l.input.chars().count().min((r.x + w - 4 - field_x).max(0) as usize));
     let end = g.text(field_x, r.y + 2, &dots, ACCENT, None, r.x + w - 2);
-    if !l.busy && (state.start_time.elapsed().as_millis() / 500) % 2 == 0 {
+    if !l.busy && (state.start_time.elapsed().as_millis() / 500).is_multiple_of(2) {
         g.put_bg(end, r.y + 2, ' ', BG, ACCENT);
     }
     // caps lock, or else the keyboard layout, at the right of the field: the
@@ -1559,12 +1559,11 @@ fn sky_icon(g: &mut Grid, x: i32, y: i32, sky: crate::weather::Sky, day: bool, t
             let s = (t * 2.0) as i32 % 2;
             g.text(x + s, y + 4, "- - - - - -", W_DIM, None, x + 13);
         }
-        Sky::Storm => {
-            if (t * 3.0) as i32 % 4 != 0 {
+        Sky::Storm
+            if (t * 3.0) as i32 % 4 != 0 => {
                 g.text(x + 4 + dx, y + 4, "/_", W_YELLOW, None, x + 13);
                 g.text(x + 5 + dx, y + 5, "/", W_YELLOW, None, x + 13);
             }
-        }
         _ => {}
     }
 }

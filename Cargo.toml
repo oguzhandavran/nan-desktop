@@ -6,3 +6,10 @@ members = ["nandm", "nande", "nanterm"]
 lto = true
 strip = true
 opt-level = 3
+
+[workspace.lints.clippy]
+# drawing code passes many coordinates and keeps small tuple types inline
+too_many_arguments = "allow"
+type_complexity = "allow"
+needless_range_loop = "allow"
+explicit_counter_loop = "allow"

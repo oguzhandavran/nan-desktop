@@ -196,7 +196,7 @@ impl Tasks {
     fn resort(&mut self) {
         match self.sort {
             Sort::Cpu => self.procs.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.mem.cmp(&a.mem))),
-            Sort::Mem => self.procs.sort_by(|a, b| b.mem.cmp(&a.mem)),
+            Sort::Mem => self.procs.sort_by_key(|p| std::cmp::Reverse(p.mem)),
             Sort::Pid => self.procs.sort_by_key(|p| p.pid),
             Sort::Name => self.procs.sort_by_key(|p| p.name.to_lowercase()),
         }
