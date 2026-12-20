@@ -483,6 +483,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 TimeoutAction::Drop
             })?;
         }
+        if v.contains("barscroll") {
+            // after the bar is drawn: the pointer on a workspace number, two wheel steps down
+            let t = smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_secs(2));
+            let _ = event_loop.handle().insert_source(t, |_, _, state: &mut Nan| {
+                let hit = state.bar_hits.borrow().iter().find(|h| matches!(h.3, state::BarHit::Workspace(_))).map(|h| h.1);
+                if let Some(col) = hit {
+                    state.pointer_loc = ((col as f64 + 0.5) * state.cell_w as f64, 2.0).into();
+                    state.bar_scroll(15.0);
+                    state.bar_scroll(7.0);
+                    state.bar_scroll(8.0);
+                }
+                smithay::reexports::calloop::timer::TimeoutAction::Drop
+            });
+        }
         if v.contains("pick") {
             // a pixel of the bar frame (#1d3a27)
             state.pointer_loc = (55.0, 1.0).into();

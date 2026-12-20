@@ -1316,7 +1316,7 @@ impl Nan {
 
     /// A wheel turn over the bar; true when the bar used it. One step per
     /// 15 units (a wheel click), so touchpads do not race.
-    fn bar_scroll(&mut self, amount: f64) -> bool {
+    pub fn bar_scroll(&mut self, amount: f64) -> bool {
         if amount == 0.0 {
             return false;
         }
