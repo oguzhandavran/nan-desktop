@@ -9,10 +9,17 @@ const CANDIDATES: &[&str] = &[
     "/usr/share/fonts/liberation/LiberationMono-Regular.ttf",
 ];
 
+/// NaNDE's pixel fonts, in its order, with the size each is crisp at.
+const PIXEL_FONTS: &[(&str, f32)] = &[("DepartureMono-Regular.otf", 22.0), ("VT323-Regular.ttf", 24.0)];
+
 fn user_pixel_font() -> Option<String> {
     let h = std::env::var("HOME").ok()?;
-    let p = format!("{h}/.local/share/fonts/VT323-Regular.ttf");
-    std::path::Path::new(&p).exists().then_some(p)
+    PIXEL_FONTS.iter().map(|(f, _)| format!("{h}/.local/share/fonts/{f}")).find(|p| std::path::Path::new(p).exists())
+}
+
+fn pixel_size(path: &str) -> Option<f32> {
+    let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    PIXEL_FONTS.iter().find(|(f, _)| name == f.to_lowercase() || (f.starts_with("VT323") && name.contains("vt323"))).map(|p| p.1)
 }
 
 /// The size NaNDE would pick: NANDE_FONT_SIZE, else 24 px for VT323, 16 for vector fonts.
@@ -23,12 +30,7 @@ pub fn default_px() -> f32 {
     {
         return px.clamp(6.0, 96.0);
     }
-    let path = font_path().unwrap_or_default().to_lowercase();
-    if path.contains("vt323") {
-        24.0
-    } else {
-        16.0
-    }
+    pixel_size(&font_path().unwrap_or_default()).unwrap_or(16.0)
 }
 
 pub fn font_path() -> Option<String> {
@@ -89,7 +91,7 @@ impl Font {
                 (f, fpx)
             })
             .collect();
-        let crisp = path.to_lowercase().contains("vt323") || std::env::var("NANDE_FONT_CRISP").is_ok();
+        let crisp = pixel_size(&path).is_some() || std::env::var("NANDE_FONT_CRISP").is_ok();
         Ok(Font { main, fallback, crisp, px, cell_w, cell_h, baseline: lm.ascent.round() as i32, cache: HashMap::new(), extra: Vec::new() })
     }
 

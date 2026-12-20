@@ -161,14 +161,26 @@ const FONT_CANDIDATES: &[&str] = &[
     "/usr/share/fonts/liberation/LiberationMono-Regular.ttf",
 ];
 
-/// VT323 (a pixel font) is drawn on its 24 px grid; vector fonts at 16 px.
+/// Pixel fonts NaNDE prefers when installed in ~/.local/share/fonts, each
+/// with the size its pixel grid is drawn crisp at.
+const PIXEL_FONTS: &[(&str, f32)] = &[("DepartureMono-Regular.otf", 22.0), ("VT323-Regular.ttf", 24.0)];
+
+/// The size a pixel font is crisp at, by its file name.
+fn pixel_size(path: &str) -> Option<f32> {
+    let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    PIXEL_FONTS.iter().find(|(f, _)| name == f.to_lowercase() || (f.starts_with("VT323") && name.contains("vt323"))).map(|p| p.1)
+}
+
+/// The first preferred pixel font that is installed.
+pub fn user_pixel_font() -> Option<String> {
+    let home = std::env::var("HOME").ok()?;
+    PIXEL_FONTS.iter().map(|(f, _)| format!("{home}/.local/share/fonts/{f}")).find(|p| std::path::Path::new(p).exists())
+}
+
+/// Pixel fonts at their own grid size (Departure Mono 22 px, VT323 24 px); vector fonts at 16 px.
 pub fn default_px() -> f32 {
-    let vt = std::env::var("NANDE_FONT").map(|f| f.to_lowercase().contains("vt323")).unwrap_or_else(|_| {
-        std::env::var("HOME")
-            .map(|h| std::path::Path::new(&h).join(".local/share/fonts/VT323-Regular.ttf").exists())
-            .unwrap_or(false)
-    });
-    if vt { 24.0 } else { 16.0 }
+    let path = std::env::var("NANDE_FONT").ok().or_else(user_pixel_font).unwrap_or_default();
+    pixel_size(&path).unwrap_or(16.0)
 }
 
 pub struct Raster {
@@ -191,10 +203,8 @@ pub struct Raster {
 
 impl Raster {
     pub fn load(px: f32) -> Result<Self, String> {
-        // a user-installed pixel font wins: ~/.local/share/fonts/VT323-Regular.ttf
-        let user_font = std::env::var("HOME")
-            .ok()
-            .map(|h| format!("{h}/.local/share/fonts/VT323-Regular.ttf"));
+        // a user-installed pixel font wins (Departure Mono, then VT323)
+        let user_font = user_pixel_font();
         let path = std::env::var("NANDE_FONT")
             .ok()
             .into_iter()
@@ -221,7 +231,7 @@ impl Raster {
                 let fpx = px * (cell_w as f32 / adv).min(1.0);
                 (f, fpx)
             });
-        let crisp = path.to_lowercase().contains("vt323") || std::env::var("NANDE_FONT_CRISP").is_ok();
+        let crisp = pixel_size(&path).is_some() || std::env::var("NANDE_FONT_CRISP").is_ok();
         Ok(Self {
             font,
             fallback,
