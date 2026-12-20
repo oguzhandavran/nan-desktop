@@ -88,3 +88,9 @@
 # position = [1920, 0]          # pixels; default: right of the others
 # transform = "normal"          # normal | 90 | 180 | 270 | flipped | flipped-90 ...
 # enabled = true
+
+# Night light: mod+shift+b, a click on "night" in the bar, or a schedule.
+# [night_light]
+# temperature = 4000            # kelvin, 6500 neutral, lower is warmer
+# from = "20:00"                # with "to": turns on and off by itself
+# to = "07:00"

@@ -40,6 +40,25 @@ pub struct File {
     pub bind: Vec<BindFile>,
     pub rule: Vec<Rule>,
     pub output: Vec<OutputConf>,
+    pub night_light: NightLight,
+}
+
+/// `[night_light]`: warmer colours in the evening.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct NightLight {
+    /// Kelvin; 6500 is neutral, lower is warmer.
+    pub temperature: u32,
+    /// "20:00": turn on by itself at this time (both from and to are needed).
+    pub from: Option<String>,
+    /// "07:00": and off again here.
+    pub to: Option<String>,
+}
+
+impl Default for NightLight {
+    fn default() -> Self {
+        Self { temperature: 4000, from: None, to: None }
+    }
 }
 
 /// One `[[output]]`: how a monitor is driven.
@@ -265,6 +284,7 @@ pub struct Config {
     pub brain: bool,
     pub keyboard: Keyboard,
     pub touchpad: Touchpad,
+    pub night_light: NightLight,
     pub idle: Idle,
     pub battery: Battery,
     pub autostart: Vec<String>,
@@ -344,6 +364,15 @@ impl Config {
         let xkb_layout = env("NANDE_XKB_LAYOUT").or(kb.layout.clone()).unwrap_or(sys_layout);
         let xkb_variant = env("NANDE_XKB_VARIANT").or(kb.variant.clone()).unwrap_or(sys_variant);
         let xkb_options = env("NANDE_XKB_OPTIONS").or(kb.options.clone()).or(sys_options).filter(|s| !s.is_empty());
+        if !(1000..=10000).contains(&file.night_light.temperature) {
+            return Err(format!("night_light.temperature {} (1000..10000 kelvin)", file.night_light.temperature));
+        }
+        for t in [&file.night_light.from, &file.night_light.to].into_iter().flatten() {
+            let ok = t.split_once(':').is_some_and(|(h, m)| h.parse::<u32>().is_ok_and(|h| h < 24) && m.parse::<u32>().is_ok_and(|m| m < 60));
+            if !ok {
+                return Err(format!("night_light: '{t}' is not a time (use 20:00)"));
+            }
+        }
         for o in &file.output {
             if o.name.is_empty() {
                 return Err("[[output]] needs a name (eDP-1, HDMI-A-1, ...)".into());
@@ -386,6 +415,7 @@ impl Config {
             keyboard: kb.clone(),
             touchpad: file.touchpad.clone(),
             idle: file.idle.clone(),
+            night_light: file.night_light.clone(),
             battery: file.battery.clone(),
             autostart: file.autostart.clone(),
             binds,
@@ -496,6 +526,7 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "caffeine" => Action::Caffeine,
         "focus_urgent" => Action::FocusUrgent,
         "workspace_back" => Action::WorkspaceBack,
+        "night_light" => Action::NightLight,
         "master_more" => Action::Masters(1),
         "master_less" => Action::Masters(-1),
         "grow" => Action::Grow(0.25),

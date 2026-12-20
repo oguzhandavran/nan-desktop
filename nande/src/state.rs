@@ -177,6 +177,7 @@ pub struct Nan {
     pub outputs_changed: bool,
     /// wlr-output-management: known monitors, client overrides, managers.
     pub outman: crate::outman::OutputManagement,
+    pub gamma: crate::gamma::Gamma,
     /// Inhibits taken over D-Bus (org.freedesktop.ScreenSaver).
     pub dbus_inhibits: crate::screensaver::Slot,
     /// Now playing (MPRIS), filled by a worker thread.
@@ -235,6 +236,7 @@ pub enum BarHit {
     LayoutCycle,
     /// "awake": keep-awake is on.
     Caffeine,
+    NightLight,
 }
 
 impl Nan {
@@ -250,6 +252,7 @@ impl Nan {
         let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
         let screencopy = crate::capture::ScreencopyState::new(&dh);
         crate::outman::init(&dh);
+        crate::gamma::init(&dh);
         let protocols = crate::protocols::Protocols::new(&dh, event_loop.handle(), &primary_selection_state);
         let activation_state = XdgActivationState::new::<Self>(&dh);
         let mut seat_state = SeatState::new();
@@ -334,6 +337,7 @@ impl Nan {
             prev_ws: None,
             outputs_changed: false,
             outman: Default::default(),
+            gamma: Default::default(),
             dbus_inhibits: Default::default(),
             mpris: Default::default(),
             viz: Default::default(),

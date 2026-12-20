@@ -76,7 +76,7 @@ Gerçek, her gün kullanılabilir bir masaüstü ortamında olması gerekenler.
 - [x] **P1** Klavye düzeni değiştirme (tr/us) ve bardaki gösterge
 - [ ] **P2** Ayarlar paneli: touchpad hızı, fare hızı, klavye tekrar hızı, düzen,
   ekran zaman aşımı. Değişiklikler yapılandırma dosyasına yazılmalı
-- [ ] **P2** Gece ışığı (mavi ışık filtresi), saate göre
+- [x] **P2** Gece ışığı (mavi ışık filtresi), saate göre (`mod+shift+b`, `[night_light]`)
 - [ ] **P2** Güç profilleri (performans/dengeli/tasarruf, `powerprofilesctl`)
 - [ ] **P2** VPN durumu ve bağlantısı (NetworkManager üzerinden)
 - [ ] **P2** Mikrofon kullanımda göstergesi
@@ -105,7 +105,7 @@ data-device, primary-selection.
 - [x] **P2** `keyboard-shortcuts-inhibit` (`mod+shift+Escape` geri alır): sanal makine ve uzak masaüstü kısayolları yutmasın
 - [x] **P2** `ext-foreign-toplevel-list`: pencere listesi isteyen araçlar
 - [x] **P2** `wlr-output-management`: `wlr-randr`, `kanshi` ile ekran ayarı
-- [ ] **P2** `wlr-gamma-control`: gece ışığı programları (`wlsunset`)
+- [x] **P2** `wlr-gamma-control`: gece ışığı programları (`wlsunset`)
 - [ ] **P3** `xdg-dialog`, `xdg-toplevel-icon`, `tearing-control`, `content-type`,
   (`xdg-foreign`, `single-pixel-buffer`, `xdg-system-bell`, `virtual-keyboard` yapıldı) `linux-drm-syncobj`, `drm-lease` (VR)
 

@@ -189,6 +189,8 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
                 if let Err(e) = b.drm.activate(false) {
                     tracing::error!("drm activate: {e}");
                 }
+                // the VT we came back from may have left its own gamma
+                state.gamma.dirty = true;
                 for s in b.surfaces.values_mut() {
                     if let Err(e) = s.compositor.reset_state() {
                         tracing::warn!("reset_state: {e}");
@@ -258,6 +260,7 @@ fn scan(b: &mut Backend, state: &mut Nan) {
     for crtc in gone {
         if let Some(s) = b.surfaces.remove(&crtc) {
             tracing::info!("output {} disconnected", s.output.name());
+            state.gamma_output_gone(&s.output);
             state.remove_screen(&s.output);
             state.display_handle.remove_global::<Nan>(s.global);
         }
@@ -338,6 +341,9 @@ fn add_output(
     output.change_current_state(Some(wl_mode), Some(transform), None, Some(at.into()));
     let size = transform.transform_size(wl_mode.size);
     state.add_screen(output.clone(), size.w, size.h, at);
+    let gamma_len = b.drm.get_crtc(crtc).map(|c| c.gamma_length()).unwrap_or(0);
+    state.gamma.sizes.insert(name.clone(), gamma_len);
+    state.gamma.dirty = true;
     tracing::info!("output {name} {}x{}@{} at {at:?} {transform:?}", wl_mode.size.w, wl_mode.size.h, wl_mode.refresh);
 
     b.surfaces.insert(
@@ -384,6 +390,7 @@ fn reconfigure(b: &mut Backend, state: &mut Nan) {
         if conf.as_ref().and_then(|c| c.enabled) == Some(false) {
             if let Some(s) = b.surfaces.remove(&crtc) {
                 tracing::info!("output {name} turned off");
+                state.gamma_output_gone(&s.output);
                 state.remove_screen(&s.output);
                 state.display_handle.remove_global::<Nan>(s.global);
             }
@@ -420,6 +427,16 @@ fn render_all(b: &mut Backend, state: &mut Nan) {
     }
     if std::mem::take(&mut state.outputs_changed) {
         reconfigure(b, state);
+    }
+    if std::mem::take(&mut state.gamma.dirty) {
+        for (crtc, s) in &b.surfaces {
+            if let Some(r) = state.gamma_for(&s.output.name()) {
+                let n = r.len() / 3;
+                if let Err(e) = b.drm.set_gamma(*crtc, &r[..n], &r[n..2 * n], &r[2 * n..]) {
+                    tracing::warn!("gamma on {}: {e}", s.output.name());
+                }
+            }
+        }
     }
     let Backend {
         surfaces, renderer, pointers, ..

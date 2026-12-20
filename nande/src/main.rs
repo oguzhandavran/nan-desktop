@@ -5,6 +5,7 @@ mod calendar;
 mod claude;
 mod config;
 mod dropdown;
+mod gamma;
 mod ipc;
 mod mpris;
 mod outman;
@@ -323,6 +324,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state.outman_refresh();
         }
         state.sync_toplevel_list();
+        state.night_light_tick();
         TimeoutAction::ToDuration(Duration::from_millis(250))
     })?;
 

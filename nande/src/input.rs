@@ -32,6 +32,7 @@ pub enum Action {
     WorkspaceBack,
     /// Take the compositor shortcuts back from a client that inhibited them.
     ReleaseShortcuts,
+    NightLight,
     /// Keep the screen awake (no blanking, locking or suspend while idle).
     Caffeine,
     /// More or fewer windows in the master area.
@@ -169,6 +170,7 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (true, Keysym::space) => Action::LayoutNext,
         (true, Keysym::v) | (true, Keysym::V) => Action::Clipboard,
         (true, Keysym::n) | (true, Keysym::N) => Action::Notifications,
+        (true, Keysym::b) | (true, Keysym::B) => Action::NightLight,
         (false, Keysym::w) => Action::Weather,
         // Turkish layouts: the dotless ı key counts too
         (false, Keysym::i) | (false, Keysym::idotless) => Action::Net(0),
@@ -611,6 +613,7 @@ impl Nan {
             }
             Action::Workspace(i) => self.view(i),
             Action::ReleaseShortcuts => self.release_shortcuts(),
+            Action::NightLight => self.toggle_night_light(),
             Action::WorkspaceBack => {
                 if let Some(p) = self.prev_ws {
                     self.view(p);
@@ -1102,6 +1105,7 @@ impl Nan {
             BarHit::Claude => self.toggle_drop(crate::dropdown::Drop::Claude, col),
             BarHit::LayoutCycle => self.run(Action::CycleLayout),
             BarHit::Caffeine => self.toggle_caffeine(),
+            BarHit::NightLight => self.toggle_night_light(),
             BarHit::Tray(i) => {
                 let key = self.tray_hits.borrow().get(i).cloned();
                 if let Some(key) = key {

@@ -192,6 +192,9 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
     if state.caffeine {
         parts.push(("awake".into(), ACCENT, 5, Some(BarHit::Caffeine)));
     }
+    if state.gamma.night {
+        parts.push(("night".into(), ORANGE, 5, Some(BarHit::NightLight)));
+    }
     if state.dnd {
         parts.push(("dnd".into(), ORANGE, 5, None));
     }
