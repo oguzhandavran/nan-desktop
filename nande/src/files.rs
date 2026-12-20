@@ -233,6 +233,9 @@ pub fn places() -> Vec<(String, PathBuf)> {
             out.push((label.to_string(), p));
         }
     }
+    if recent_file().is_file() {
+        out.push((RECENT.into(), home.clone()));
+    }
     let trash = home.join(".local/share/Trash/files");
     if trash.is_dir() {
         out.push(("trash".into(), trash));
@@ -247,6 +250,38 @@ pub fn places() -> Vec<(String, PathBuf)> {
     }
     out.push(("root /".into(), PathBuf::from("/")));
     out
+}
+
+/// The place that lists recently used files.
+pub const RECENT: &str = "recent";
+
+fn recent_file() -> PathBuf {
+    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/share"));
+    data.join("recently-used.xbel")
+}
+
+/// Files in recently-used.xbel (what GTK apps opened), newest first, those still there.
+pub fn recent_files(max: usize) -> Vec<PathBuf> {
+    let text = std::fs::read_to_string(recent_file()).unwrap_or_default();
+    let attr = |tag: &str, name: &str| -> Option<String> {
+        let start = tag.find(&format!("{name}=\""))? + name.len() + 2;
+        let end = tag[start..].find('"')? + start;
+        Some(tag[start..end].to_string())
+    };
+    let unescape = |s: &str| s.replace("&apos;", "'").replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+    let mut items: Vec<(String, PathBuf)> = text
+        .split("<bookmark ")
+        .skip(1)
+        .filter_map(|b| {
+            let tag = &b[..b.find('>')?];
+            let href = unescape(&attr(tag, "href")?);
+            let path = PathBuf::from(percent_decode(href.strip_prefix("file://")?));
+            let when = attr(tag, "modified").or_else(|| attr(tag, "visited")).unwrap_or_default();
+            Some((when, path))
+        })
+        .collect();
+    items.sort_by(|a, b| b.0.cmp(&a.0));
+    items.into_iter().map(|(_, p)| p).filter(|p| p.exists()).take(max).collect()
 }
 
 /// GTK's bookmarks file, shared with Nautilus, Thunar and file dialogs.
@@ -530,6 +565,36 @@ impl Files {
                 *stale.lock().unwrap() = true;
             }
         });
+    }
+
+    /// The recently used files, as find results with whole paths.
+    pub fn show_recent(&mut self) {
+        self.find_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let from = self.selected().map(|e| e.name.clone()).unwrap_or_default();
+        self.history.push((self.dir.clone(), from));
+        self.dir = home();
+        let entries: Vec<Entry> = recent_files(200)
+            .into_iter()
+            .map(|p| {
+                let meta = std::fs::metadata(&p).ok();
+                Entry {
+                    name: p.to_string_lossy().into_owned(),
+                    dir: meta.as_ref().is_some_and(|m| m.is_dir()),
+                    link: false,
+                    size: meta.as_ref().map(|m| m.len()).unwrap_or(0),
+                    modified: meta.and_then(|m| m.modified().ok()),
+                }
+            })
+            .collect();
+        let n = entries.len();
+        *self.found.lock().unwrap() = entries;
+        self.find = Some("recent files".into());
+        self.sel = 0;
+        self.filter.clear();
+        self.marked.clear();
+        self.reload();
+        // keep the newest-first order: reload sorted nothing, the list is as found
+        *self.status.lock().unwrap() = Some((format!("{n} recent files   esc back"), false));
     }
 
     /// Leave the find results for the plain folder.
@@ -1050,7 +1115,8 @@ impl Nan {
                         }
                         Input::Rename => {
                             if let Some(p) = f.selected_path().filter(|_| !text.is_empty() && !text.contains('/')) {
-                                let to = f.dir.join(&text);
+                                // beside the file (find results live below dir, recent ones anywhere)
+                                let to = p.parent().unwrap_or(&f.dir).join(&text);
                                 match std::fs::rename(&p, &to) {
                                     Ok(()) => {
                                         f.reload();
@@ -1143,8 +1209,12 @@ impl Nan {
                     self.files_worker("ejecting", move || crate::disks::eject(&path));
                 }
                 Keysym::Return | Keysym::KP_Enter => {
-                    if let Some((_, p)) = places.get(f.place) {
-                        f.go(p.clone());
+                    if let Some((name, p)) = places.get(f.place) {
+                        if name == RECENT {
+                            f.show_recent();
+                        } else {
+                            f.go(p.clone());
+                        }
                         f.pane = Pane::List;
                     }
                 }
@@ -1427,6 +1497,29 @@ mod tests {
         assert!(d.join("many/b.txt").exists() && d.join("many/proj/sub/a.txt").exists());
         assert!(!std::fs::read_dir(&d).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".extracting")));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn recent_parse() {
+        let h = std::env::temp_dir().join(format!("nande-recent-{}", std::process::id()));
+        std::fs::create_dir_all(&h).unwrap();
+        let (a, b) = (h.join("old file.txt"), h.join("new&.txt"));
+        std::fs::write(&a, "").unwrap();
+        std::fs::write(&b, "").unwrap();
+        let xbel = format!(
+            "<xbel>\n<bookmark href=\"file://{}\" modified=\"2026-01-01T00:00:00Z\">\n</bookmark>\n<bookmark href=\"file://{}\" modified=\"2026-12-01T00:00:00Z\">\n</bookmark>\n<bookmark href=\"file:///gone\" modified=\"2026-12-02T00:00:00Z\"></bookmark></xbel>",
+            percent_encode(&a.to_string_lossy()),
+            percent_encode(&b.to_string_lossy()).replace('&', "&amp;")
+        );
+        let old = std::env::var_os("XDG_DATA_HOME");
+        std::env::set_var("XDG_DATA_HOME", &h);
+        std::fs::write(h.join("recently-used.xbel"), xbel).unwrap();
+        assert_eq!(recent_files(10), vec![b.clone(), a.clone()]);
+        match old {
+            Some(v) => std::env::set_var("XDG_DATA_HOME", v),
+            None => std::env::remove_var("XDG_DATA_HOME"),
+        }
+        std::fs::remove_dir_all(&h).unwrap();
     }
 
     #[test]

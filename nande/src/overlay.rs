@@ -404,7 +404,8 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         let y = top + i as i32;
         hits.push((CellRect::new(r.x + 2, y, pw, 1), crate::files::Hit::Place(i)));
         let sel = f.pane == Pane::Places && i == f.place;
-        let here = *path == f.dir;
+        let recent = f.find.as_deref() == Some("recent files");
+        let here = if name == crate::files::RECENT { recent } else { *path == f.dir && !recent };
         let color = if sel { BG } else if here { ACCENT } else { MID };
         if sel {
             g.fill(CellRect::new(r.x + 2, y, pw, 1), ' ', BG, FG);
@@ -429,7 +430,12 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         }
         let fg = if sel && focus { BG } else if marked { ORANGE_C } else if e.dir { ACCENT } else { FG };
         let mark = if marked { "*" } else { " " };
-        let name = if e.dir { format!("{mark}{}/", e.name) } else if e.link { format!("{mark}{}@", e.name) } else { format!("{mark}{}", e.name) };
+        // whole paths (recent files) read shorter from ~
+        let shown_name = match e.name.strip_prefix(home.to_string_lossy().as_ref()) {
+            Some(rest) if e.name.starts_with('/') => format!("~{rest}"),
+            _ => e.name.clone(),
+        };
+        let name = if e.dir { format!("{mark}{shown_name}/") } else if e.link { format!("{mark}{shown_name}@") } else { format!("{mark}{shown_name}") };
         g.text(lx, y, &name, fg, bg, lx + name_w);
         let size = if e.dir { String::new() } else { human(e.size) };
         let dim = if sel && focus { BG } else { MID };

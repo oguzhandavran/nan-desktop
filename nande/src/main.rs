@@ -566,7 +566,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     f.viewer = Some(viewer);
                 }
             }
-            if let Some(q) = v.split("find=").nth(1).and_then(|q| q.split_whitespace().next()) {
+            if v.contains("recent") {
+                f.show_recent();
+            }
+                        if let Some(q) = v.split("find=").nth(1).and_then(|q| q.split_whitespace().next()) {
                 f.start_find(q.to_string());
             }
                         if v.contains("openwith") {
