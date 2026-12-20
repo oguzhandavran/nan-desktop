@@ -46,6 +46,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if let Some(sel) = state.power {
             power_menu(&mut g, sel, state);
         }
+        if let Some(sw) = &state.switcher {
+            switcher(&mut g, state, sw);
+        }
         if let Some(m) = &state.tray_menu {
             tray_menu(&mut g, state, si, m);
         }
@@ -59,6 +62,32 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         shot_select(&mut g, state, si);
     }
     g
+}
+
+// ── alt+tab ──
+
+fn switcher(g: &mut Grid, state: &Nan, sw: &crate::switcher::Switcher) {
+    let rows = sw.items.len().min(14) as i32;
+    let Some(r) = crate::ui::open(g, 72, rows + 4, 36, 6, "windows", ACCENT) else {
+        return;
+    };
+    // keep the selection in view
+    let first = sw.sel.saturating_sub(rows as usize - 1);
+    for (row, (i, w)) in sw.items.iter().enumerate().skip(first).take(rows as usize).enumerate() {
+        let y = r.y + 2 + row as i32;
+        let ws = state.workspaces.iter().position(|x| x.windows.contains(w)).map(|n| n + 1).unwrap_or(0);
+        let app = crate::state::window_app_id(w);
+        let app: String = app.rsplit('.').next().unwrap_or("").chars().take(14).collect();
+        let title = crate::state::window_title(w);
+        let (fg, bg) = if i == sw.sel { (BG, Some(ACCENT)) } else { (FG, None) };
+        if i == sw.sel {
+            g.fill(CellRect::new(r.x + 1, y, r.w - 2, 1), ' ', BG, ACCENT);
+        }
+        g.text(r.x + 3, y, &format!("{ws}"), if i == sw.sel { BG } else { MID }, bg, r.x + 6);
+        g.text(r.x + 6, y, &app, if i == sw.sel { BG } else { ACCENT }, bg, r.x + 22);
+        g.text(r.x + 22, y, &title, fg, bg, r.x + r.w - 2);
+    }
+    crate::ui::hint(g, r, " tab next  shift+tab back  release alt to switch ");
 }
 
 // ── screenshot region selection ──

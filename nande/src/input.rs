@@ -33,6 +33,10 @@ pub enum Action {
     /// Take the compositor shortcuts back from a client that inhibited them.
     ReleaseShortcuts,
     NightLight,
+    /// alt+tab / alt+shift+tab
+    Switcher(bool),
+    SwitcherKey(Keysym),
+    SwitcherCommit,
     /// Keep the screen awake (no blanking, locking or suspend while idle).
     Caffeine,
     /// More or fewer windows in the master area.
@@ -246,6 +250,22 @@ impl Nan {
                             } else {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
+                        }
+                        // alt+tab: walk while alt is held, switch when it is let go
+                        let tab = matches!(handle.modified_sym(), Keysym::Tab | Keysym::ISO_Left_Tab);
+                        if state.switcher.is_some() {
+                            if !mods.alt {
+                                return FilterResult::Intercept(Action::SwitcherCommit);
+                            }
+                            return match (pressed, tab) {
+                                (true, true) => FilterResult::Intercept(Action::Switcher(mods.shift)),
+                                (true, false) => FilterResult::Intercept(Action::SwitcherKey(handle.modified_sym())),
+                                _ => FilterResult::Intercept(Action::Focus(0)),
+                            };
+                        }
+                        // alt+tab only when alt is not the mod key (then mod+tab cycles layouts)
+                        if tab && pressed && mods.alt && !mods.ctrl && !mods.logo && modkey == ModKey::Super {
+                            return FilterResult::Intercept(Action::Switcher(mods.shift));
                         }
                         if handle.modified_sym() == Keysym::XF86_ScreenSaver {
                             return FilterResult::Intercept(if pressed { Action::Lock } else { Action::Focus(0) });
@@ -614,6 +634,18 @@ impl Nan {
             Action::Workspace(i) => self.view(i),
             Action::ReleaseShortcuts => self.release_shortcuts(),
             Action::NightLight => self.toggle_night_light(),
+            Action::Switcher(back) => {
+                self.switcher_step(back);
+                return;
+            }
+            Action::SwitcherKey(sym) => {
+                self.switcher_key(sym);
+                return;
+            }
+            Action::SwitcherCommit => {
+                self.switcher_commit();
+                return;
+            }
             Action::WorkspaceBack => {
                 if let Some(p) = self.prev_ws {
                     self.view(p);

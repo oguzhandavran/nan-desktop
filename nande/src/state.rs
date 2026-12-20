@@ -179,6 +179,9 @@ pub struct Nan {
     pub outman: crate::outman::OutputManagement,
     pub gamma: crate::gamma::Gamma,
     pub profiles: crate::profiles::Slot,
+    /// Windows by last focus, newest first (alt+tab order).
+    pub mru: Vec<Window>,
+    pub switcher: Option<crate::switcher::Switcher>,
     /// Inhibits taken over D-Bus (org.freedesktop.ScreenSaver).
     pub dbus_inhibits: crate::screensaver::Slot,
     /// Now playing (MPRIS), filled by a worker thread.
@@ -340,6 +343,8 @@ impl Nan {
             outman: Default::default(),
             gamma: Default::default(),
             profiles: Default::default(),
+            mru: Vec::new(),
+            switcher: None,
             dbus_inhibits: Default::default(),
             mpris: Default::default(),
             viz: Default::default(),
@@ -512,6 +517,7 @@ impl Nan {
     /// Recompute tiles on every screen, configure + place windows, update focus.
     pub fn relayout(&mut self) {
         self.settle_urgent();
+        self.note_focus();
         let (cw, ch) = (self.cell_w, self.cell_h);
         let visible: Vec<usize> = self.screens.iter().map(|s| s.workspace).collect();
 

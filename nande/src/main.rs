@@ -23,6 +23,7 @@ mod shot;
 mod desktop;
 mod figlet;
 mod segclock;
+mod switcher;
 mod weather;
 mod wallpaper;
 mod grid;
@@ -346,6 +347,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if v.contains("shotnow") {
             event_loop.handle().insert_source(Timer::from_duration(Duration::from_secs(2)), |_, _, state: &mut Nan| {
                 state.screenshot(shot::Kind::Screen);
+                TimeoutAction::Drop
+            })?;
+        }
+        if v.contains("switcher") {
+            event_loop.handle().insert_source(Timer::from_duration(Duration::from_secs(4)), |_, _, state: &mut Nan| {
+                state.switcher_step(false);
                 TimeoutAction::Drop
             })?;
         }
