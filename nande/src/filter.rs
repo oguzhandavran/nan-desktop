@@ -1,9 +1,12 @@
 //! The app filter: ordinary windows drawn as if they ran in a terminal.
 //! `general.app_filter`:
+//! - "dots": every cell split into 2x4 dots, each in the colour under it
+//!   and bigger where it is brighter (halftone);
 //! - "phosphor": colours mapped onto the theme's ramp (background, accent,
 //!   text) with ordered dithering and faint scanlines; text stays readable;
 //! - "ascii": every grid cell becomes one character (` .:-=+*#%@`) by the
-//!   brightness under it, as real ASCII art (small text no longer reads);
+//!   brightness under it, in the colour under it, as real ASCII art (small
+//!   text no longer reads);
 //! - "off" (default).
 //! `general.filter_skip` lists app ids drawn as they are ("mpv, gimp");
 //! the `filter_window` action adds or removes the focused app for the session.
@@ -64,6 +67,19 @@ float luma(vec4 c) {
     return dot(rgb, vec3(0.299, 0.587, 0.114));
 }
 
+// premultiplied in, plain colour out
+vec3 plain(vec4 c) {
+    return c.a > 0.001 ? c.rgb / c.a : vec3(0.0);
+}
+
+// the hue kept, brought up so that dim colours still show on the dark ground
+vec3 vivid(vec3 c, float l) {
+    float m = max(max(c.r, c.g), c.b);
+    vec3 hue = m > 0.001 ? c / m : vec3(1.0);
+    vec3 grey = vec3(dot(hue, vec3(0.299, 0.587, 0.114)));
+    return mix(grey, hue, 1.15) * mix(0.5, 1.0, l);
+}
+
 float bayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
 float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
 
@@ -95,7 +111,28 @@ void main() {
     vec2 frag = gl_FragCoord.xy;
     float a = color.a;
     vec3 rgb;
-    if (u_mode > 1.5) {
+    if (u_mode > 2.5) {
+        // dots: each cell split 2x4 (braille density); every dot in the
+        // colour under it, bigger where it is brighter (halftone)
+        vec2 pos = vec2(frag.x, u_height - frag.y);
+        vec2 pitch = u_cell / vec2(2.0, 4.0);
+        vec2 dcell = floor(pos / pitch);
+        vec2 d = (dcell + 0.5) * pitch - pos;
+        vec2 c = v_coords + dFdx(v_coords) * d.x - dFdy(v_coords) * d.y;
+        vec4 s = texture2D(tex, c);
+#if defined(NO_ALPHA)
+        s.a = 1.0;
+#endif
+        vec3 src = clamp(plain(s), 0.0, 1.0);
+        float l = dot(src, vec3(0.299, 0.587, 0.114));
+        vec3 sat = clamp(mix(vec3(l), src, 1.25), 0.0, 1.0);
+        float unit = min(pitch.x, pitch.y);
+        float dist = length(d) / unit;
+        float radius = mix(0.2, 0.56, l);
+        float on = 1.0 - smoothstep(radius - 0.5 / unit, radius + 0.5 / unit, dist);
+        rgb = mix(u_dark, sat, on);
+        a = s.a;
+    } else if (u_mode > 1.5) {
         // the desktop grid's cell this pixel is in (counted from the top),
         // sampled around its centre
         vec2 pos = vec2(frag.x, u_height - frag.y);
@@ -111,6 +148,7 @@ void main() {
         vec4 s2 = texture2D(tex, c + ox - oy);
         vec4 s3 = texture2D(tex, c - ox - oy);
         float l = (luma(s0) + luma(s1) + luma(s2) + luma(s3)) * 0.25;
+        vec3 avg = (plain(s0) + plain(s1) + plain(s2) + plain(s3)) * 0.25;
         a = max(max(s0.a, s1.a), max(s2.a, s3.a));
 #if defined(NO_ALPHA)
         a = 1.0;
@@ -121,7 +159,8 @@ void main() {
         if (g.x >= 0.0 && g.x < 1.0 && g.y >= 0.0 && g.y < 1.0) {
             on = glyph(ramp_glyph(floor(clamp(l, 0.0, 0.999) * 10.0)), g);
         }
-        rgb = mix(u_dark, ramp(0.4 + 0.6 * l), on);
+        // the character in the colour under it
+        rgb = mix(u_dark, vivid(avg, l), on);
     } else {
         float l = luma(color);
         float levels = 8.0;
@@ -143,13 +182,15 @@ void main() {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode {
-    Phosphor,
+    Dots,
     Ascii,
+    Phosphor,
 }
 
 impl Mode {
     pub fn from_config(s: Option<&str>) -> Option<Mode> {
         match s.unwrap_or("off") {
+            "dots" => Some(Mode::Dots),
             "phosphor" => Some(Mode::Phosphor),
             "ascii" => Some(Mode::Ascii),
             _ => None,
@@ -227,7 +268,7 @@ pub fn setup(renderer: &mut GlesRenderer, mode: Mode, cell: (f64, f64), height: 
     let program = program(renderer)?;
     // what the picture depends on: new ids (a full redraw) when it changes
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (mode == Mode::Ascii, crate::theme::map(BG), crate::theme::map(ACCENT), crate::theme::map(FG), cell.0.to_bits(), cell.1.to_bits(), height.to_bits()).hash(&mut h);
+    (mode as u8, crate::theme::map(BG), crate::theme::map(ACCENT), crate::theme::map(FG), cell.0.to_bits(), cell.1.to_bits(), height.to_bits()).hash(&mut h);
     let key = h.finish();
     {
         let mut ids = ids.borrow_mut();
@@ -237,14 +278,18 @@ pub fn setup(renderer: &mut GlesRenderer, mode: Mode, cell: (f64, f64), height: 
         }
     }
     let uniforms = vec![
-        Uniform::new("u_mode", if mode == Mode::Ascii { 2.0f32 } else { 1.0 }),
+        Uniform::new("u_mode", match mode {
+            Mode::Phosphor => 1.0f32,
+            Mode::Ascii => 2.0,
+            Mode::Dots => 3.0,
+        }),
         Uniform::new("u_cell", (cell.0.max(2.0) as f32, cell.1.max(2.0) as f32)),
         Uniform::new("u_height", height as f32),
         Uniform::new("u_dark", rgb(BG)),
         Uniform::new("u_mid", rgb(ACCENT)),
         Uniform::new("u_bright", rgb(FG)),
     ];
-    let pad = if mode == Mode::Ascii { cell.0.max(cell.1).ceil() as i32 } else { 0 };
+    let pad = if mode == Mode::Phosphor { 0 } else { cell.0.max(cell.1).ceil() as i32 };
     Some(Setup { program, uniforms, pad })
 }
 
@@ -338,12 +383,13 @@ pub fn applies(app_id: &str, skip_config: Option<&str>, skip_session: &std::coll
 }
 
 impl crate::state::Nan {
-    /// off, phosphor, ascii, off (for the session; settings keep it)
+    /// off, dots, ascii, phosphor, off (for the session; settings keep it)
     pub fn cycle_app_filter(&mut self) {
         let next = match Mode::from_config(self.config.general.app_filter.as_deref()) {
-            None => "phosphor",
-            Some(Mode::Phosphor) => "ascii",
-            Some(Mode::Ascii) => "off",
+            None => "dots",
+            Some(Mode::Dots) => "ascii",
+            Some(Mode::Ascii) => "phosphor",
+            Some(Mode::Phosphor) => "off",
         };
         self.config.general.app_filter = Some(next.to_string());
         self.osd_text(&crate::i18n::tf("app filter: {}", &[crate::i18n::t(next)]));
@@ -374,6 +420,7 @@ mod tests {
         assert_eq!(Mode::from_config(None), None);
         assert_eq!(Mode::from_config(Some("ascii")), Some(Mode::Ascii));
         assert_eq!(Mode::from_config(Some("phosphor")), Some(Mode::Phosphor));
+        assert_eq!(Mode::from_config(Some("dots")), Some(Mode::Dots));
         let none = std::collections::HashSet::new();
         assert!(applies("firefox", Some("mpv, gimp"), &none));
         assert!(!applies("MPV", Some("mpv, gimp"), &none));

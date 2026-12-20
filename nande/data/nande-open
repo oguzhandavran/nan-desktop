@@ -1,0 +1,10 @@
+#!/bin/sh
+# nande-open files|view|edit URI
+# What NaNDE's desktop entries run: the file in NaNDE's own tool, or, when
+# the running session cannot take it (an older build, no session), in the
+# app ~/.config/mimeapps.list names, as on any other desktop.
+kind=$1
+shift
+[ -n "$1" ] || exec nande msg "$kind"
+nande msg "$kind" "$1" >/dev/null 2>&1 && exit 0
+exec env XDG_CURRENT_DESKTOP=none xdg-open "$1"

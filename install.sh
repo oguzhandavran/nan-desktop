@@ -10,6 +10,7 @@ sudo install -Dm644 nanterm/data/nanterm.desktop /usr/local/share/applications/n
 sudo install -Dm644 dist/man/nande.1 /usr/local/share/man/man1/nande.1
 sudo install -Dm644 dist/man/nanterm.1 /usr/local/share/man/man1/nanterm.1
 sudo install -Dm755 nande/data/nande-session /usr/local/bin/nande-session
+sudo install -Dm755 nande/data/nande-open /usr/local/bin/nande-open
 install -Dm755 nande/data/nande-claude-statusline "$HOME/.local/bin/nande-claude-statusline"
 sudo install -Dm644 nande/data/nande.desktop /usr/share/wayland-sessions/nande.desktop
 sudo install -Dm644 dist/pam.d-nande /etc/pam.d/nande

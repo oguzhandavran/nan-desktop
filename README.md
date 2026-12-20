@@ -176,10 +176,11 @@ carries it into an app, the wheel scrolls. Windows cover it unless `desk_pin = t
 
 ### The app filter
 
-`general.app_filter` draws ordinary windows as if they ran in the terminal: `"phosphor"`
-maps their colours onto the theme (background, accent, text) with ordered dithering and faint
-scanlines, text stays readable; `"ascii"` turns every grid cell into a character
-(` .:-=+*#%@`) by the brightness under it, real ASCII art, aligned with the desktop's grid.
+`general.app_filter` draws ordinary windows as if they ran in the terminal: `"dots"` splits
+every grid cell into 2x4 dots, each in the colour under it and bigger where it is brighter
+(colour halftone); `"ascii"` turns every cell into a character (` .:-=+*#%@`) by the
+brightness under it, in its colour, aligned with the desktop's grid; `"phosphor"` maps the
+colours onto the theme (one hue) with dithering and scanlines, text stays readable.
 `filter_skip` lists app ids left alone (video players, image editors); the `app_filter` action
 cycles the modes and `filter_window` leaves the focused app out for the session. Both are in
 settings → desktop.
