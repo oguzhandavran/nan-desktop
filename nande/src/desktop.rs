@@ -317,7 +317,7 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
     }
     if let Some(w) = &state.weather.lock().unwrap().data {
         let sky = crate::weather::Sky::from_code(w.code);
-        parts.push((format!("{} {:.0}°", sky.mini(), w.temp), SUBTLE, 1, None));
+        parts.push((format!("{} {:.0}°", sky.mini(), w.temp), SUBTLE, 1, Some(BarHit::Weather)));
     }
     let hot = st.cpu > 0.85;
     parts.push((format!("cpu {:.0}%", st.cpu * 100.0), if hot { RED } else { SUBTLE }, if hot { 4 } else { 2 }, None));

@@ -558,6 +558,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 smithay::reexports::calloop::timer::TimeoutAction::Drop
             });
         }
+        if v.contains("weatherclick") {
+            // click the weather on the bar once it has loaded
+            let t = smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_secs(6));
+            let _ = event_loop.handle().insert_source(t, |_, _, state: &mut Nan| {
+                let hit = state.bar_hits.borrow().iter().find(|h| h.3 == state::BarHit::Weather).map(|h| h.1);
+                if let Some(x) = hit {
+                    state.pointer_loc = ((x as f64 + 0.5) * state.cell_w as f64, 0.5 * state.cell_h as f64).into();
+                    state.bar_click(0x110);
+                }
+                smithay::reexports::calloop::timer::TimeoutAction::Drop
+            });
+        }
         if v.contains("overclick") {
             // click the first window row of workspace 3 in the overview
             let t = smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_secs(6));

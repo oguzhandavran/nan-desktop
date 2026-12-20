@@ -286,6 +286,8 @@ pub enum BarHit {
     Caffeine,
     NightLight,
     Record,
+    /// The weather: opens the weather panel.
+    Weather,
 }
 
 impl Nan {

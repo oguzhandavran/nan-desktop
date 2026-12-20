@@ -1462,7 +1462,7 @@ impl Nan {
         true
     }
 
-    fn bar_click(&mut self, button: u32) -> bool {
+    pub fn bar_click(&mut self, button: u32) -> bool {
         let pos = self.pointer_loc;
         let Some(si) = self.screen_at(pos) else { return false };
         let s = &self.screens[si];
@@ -1513,6 +1513,7 @@ impl Nan {
             BarHit::Caffeine => self.toggle_caffeine(),
             BarHit::NightLight => self.toggle_night_light(),
             BarHit::Record => self.toggle_recording(),
+            BarHit::Weather => self.run(Action::Weather),
             BarHit::Tray(i) => {
                 let key = self.tray_hits.borrow().get(i).cloned();
                 if let Some(key) = key {
