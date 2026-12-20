@@ -160,6 +160,8 @@ pub struct Nan {
     /// Do not disturb: notifications go to the history without a toast.
     pub dnd: bool,
     pub loop_handle: smithay::reexports::calloop::LoopHandle<'static, Nan>,
+    /// the fast timer for an animated picture is running
+    pub gif_timer: bool,
     /// Past notifications, oldest first.
     pub history: Vec<Notification>,
     /// Notification center open, with the selected row (0 = newest).
@@ -383,6 +385,7 @@ impl Nan {
             net: Default::default(),
             dnd: false,
             loop_handle: event_loop.handle(),
+            gif_timer: false,
             history: Vec::new(),
             center: None,
             clips: Vec::new(),

@@ -510,3 +510,8 @@
 "a add command  enter on/off  d remove command  esc back" = "a komut ekle  enter aç/kapat  d komutu kaldır  esc geri"
 "app" = "uyg"
 "enter next output  ←/→ volume  space mute" = "enter sonraki çıkış  ←/→ ses  space sessiz"
+"  slide show" = "  slayt gösterisi"
+"←/→ next  +/- zoom  0 fit  r turn  f mirror  S save  w background  s slides  d trash  esc close " = "←/→ sonraki  +/- yakınlaş  0 sığdır  r döndür  f ayna  S kaydet  w arka plan  s slayt  d çöp  esc kapat "
+"animated pictures are not saved" = "hareketli resimler kaydedilmez"
+"too big to save here" = "burada kaydetmek için çok büyük"
+"set as background" = "arka plan yapıldı"

@@ -454,6 +454,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.files_tick();
         state.editor_tick();
         state.image_tick();
+        if state.image_view.as_ref().is_some_and(|v| v.animating()) && !state.gif_timer {
+            state.gif_timer = true;
+            // a GIF plays on its own fast timer, gone with the animation
+            let _ = state.loop_handle.insert_source(Timer::from_duration(Duration::from_millis(20)), |_, _, state: &mut Nan| {
+                if state.image_view.as_ref().is_some_and(|v| v.animating()) {
+                    state.image_tick();
+                    TimeoutAction::ToDuration(Duration::from_millis(20))
+                } else {
+                    state.gif_timer = false;
+                    TimeoutAction::Drop
+                }
+            });
+        }
         state.tasks_tick();
         state.printers_tick();
         state.displays_tick();

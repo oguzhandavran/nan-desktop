@@ -15,23 +15,119 @@ use crate::state::Nan;
 /// Bigger pictures are shrunk on load: GPUs cap texture sizes.
 const MAX_SIDE: u32 = 8192;
 
+/// How long a picture stays in the slide show.
+const SLIDE: std::time::Duration = std::time::Duration::from_secs(5);
+
 pub fn is_image(p: &Path) -> bool {
     let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp")
 }
 
-/// A decoded picture: BGRA pixels for the GPU, and the file's own size.
+/// One frame: width, height, BGRA pixels, how long it shows (ms).
+#[derive(Clone)]
+struct Frame {
+    w: u32,
+    h: u32,
+    px: Vec<u8>,
+    ms: u32,
+}
+
+/// A decoded picture (an animated GIF has many frames) and the file's own size.
 struct Decoded {
     index: usize,
-    result: Result<(u32, u32, Vec<u8>, (u32, u32)), String>,
+    result: Result<(Vec<Frame>, (u32, u32)), String>,
 }
 
 pub struct Loaded {
     pub buffer: MemoryRenderBuffer,
     /// the texture's size (smaller than `orig` when shrunk on load)
     pub size: (i32, i32),
-    /// the picture's size in the file
+    /// the picture's size in the file (turned with the picture)
     pub orig: (u32, u32),
+    /// the frames as decoded, before turning, and the file's size unturned
+    raw: Vec<Frame>,
+    base_orig: (u32, u32),
+    /// the frames as shown, and which one is up
+    frames: Vec<(MemoryRenderBuffer, u32)>,
+    frame: usize,
+    next_frame: std::time::Instant,
+}
+
+/// Quarter turns clockwise, then a mirror.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Turn {
+    pub quarter: u8,
+    pub mirror: bool,
+}
+
+fn rotate_cw(f: &Frame) -> Frame {
+    let (w, h) = (f.w as usize, f.h as usize);
+    let mut out = vec![0u8; f.px.len()];
+    for y in 0..h {
+        for x in 0..w {
+            // (x, y) goes to (h-1-y, x) in a picture h wide
+            let (nx, ny) = (h - 1 - y, x);
+            let (src, dst) = ((y * w + x) * 4, (ny * h + nx) * 4);
+            out[dst..dst + 4].copy_from_slice(&f.px[src..src + 4]);
+        }
+    }
+    Frame { w: f.h, h: f.w, px: out, ms: f.ms }
+}
+
+fn mirror(f: &Frame) -> Frame {
+    let w = f.w as usize;
+    let mut out = f.px.clone();
+    for row in out.chunks_exact_mut(w * 4) {
+        for x in 0..w / 2 {
+            for c in 0..4 {
+                row.swap(x * 4 + c, (w - 1 - x) * 4 + c);
+            }
+        }
+    }
+    Frame { px: out, ..f.clone() }
+}
+
+fn turned(f: &Frame, t: Turn) -> Frame {
+    let mut out = f.clone();
+    for _ in 0..t.quarter % 4 {
+        out = rotate_cw(&out);
+    }
+    if t.mirror {
+        out = mirror(&out);
+    }
+    out
+}
+
+fn buffer(f: &Frame) -> MemoryRenderBuffer {
+    MemoryRenderBuffer::from_slice(&f.px, Fourcc::Argb8888, (f.w as i32, f.h as i32), 1, Transform::Normal, None)
+}
+
+impl Loaded {
+    fn build(raw: Vec<Frame>, orig: (u32, u32), turn: Turn) -> Self {
+        let frames: Vec<(MemoryRenderBuffer, u32)> = raw.iter().map(|f| (buffer(&turned(f, turn)), f.ms)).collect();
+        let first = turned(&raw[0], Turn { quarter: turn.quarter, mirror: false });
+        let base_orig = orig;
+        let orig = if turn.quarter % 2 == 1 { (orig.1, orig.0) } else { orig };
+        Loaded {
+            buffer: frames[0].0.clone(),
+            size: (first.w as i32, first.h as i32),
+            orig,
+            raw,
+            base_orig,
+            frames,
+            frame: 0,
+            next_frame: std::time::Instant::now() + std::time::Duration::from_millis(frames_ms(0)),
+        }
+    }
+
+    pub fn animated(&self) -> bool {
+        self.frames.len() > 1
+    }
+}
+
+/// A frame's delay, with the usual floor for "0" (browsers use ~100 ms).
+fn frames_ms(ms: u32) -> u64 {
+    if ms < 20 { 100 } else { ms as u64 }
 }
 
 pub struct ImageView {
@@ -43,12 +139,62 @@ pub struct ImageView {
     pub pan: (f64, f64),
     pub loaded: Option<Loaded>,
     pub error: Option<String>,
+    pub turn: Turn,
+    /// the slide show: the next picture comes at this time
+    pub slideshow: Option<std::time::Instant>,
     slot: Arc<Mutex<Option<Decoded>>>,
     /// one black pixel, stretched behind the picture
     pub backdrop: MemoryRenderBuffer,
 }
 
-fn decode(path: &Path) -> Result<(u32, u32, Vec<u8>, (u32, u32)), String> {
+/// Frames past this many bytes are dropped (a long GIF can be huge).
+const MAX_ANIM_BYTES: usize = 512 << 20;
+
+fn decode(path: &Path) -> Result<(Vec<Frame>, (u32, u32)), String> {
+    let is_gif = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
+    if is_gif {
+        if let Some(r) = decode_gif(path) {
+            return r;
+        }
+    }
+    let (w, h, px, orig) = decode_still(path)?;
+    Ok((vec![Frame { w, h, px, ms: 0 }], orig))
+}
+
+/// An animated GIF's frames; None for a still one (decoded the usual way).
+fn decode_gif(path: &Path) -> Option<Result<(Vec<Frame>, (u32, u32)), String>> {
+    use image::AnimationDecoder;
+    let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let dec = image::codecs::gif::GifDecoder::new(file).ok()?;
+    let mut out = Vec::new();
+    let mut bytes = 0usize;
+    for f in dec.into_frames() {
+        let Ok(f) = f else { break };
+        let (num, den) = f.delay().numer_denom_ms();
+        let ms = num.checked_div(den).unwrap_or(0);
+        let buf = f.into_buffer();
+        let (w, h) = buf.dimensions();
+        if w > MAX_SIDE || h > MAX_SIDE {
+            return None;
+        }
+        let mut px = buf.into_raw();
+        for p in px.chunks_exact_mut(4) {
+            p.swap(0, 2);
+        }
+        bytes += px.len();
+        out.push(Frame { w, h, px, ms });
+        if bytes > MAX_ANIM_BYTES {
+            break;
+        }
+    }
+    if out.len() < 2 {
+        return None;
+    }
+    let orig = (out[0].w, out[0].h);
+    Some(Ok((out, orig)))
+}
+
+fn decode_still(path: &Path) -> Result<(u32, u32, Vec<u8>, (u32, u32)), String> {
     let img = image::ImageReader::open(path)
         .map_err(|e| e.to_string())?
         .with_guessed_format()
@@ -80,7 +226,7 @@ impl ImageView {
             0
         });
         let backdrop = MemoryRenderBuffer::from_slice(&[0x0c, 0x0c, 0x0c, 0xf0], Fourcc::Argb8888, (1, 1), 1, Transform::Normal, None);
-        let mut v = ImageView { files, index, zoom: None, pan: (0.0, 0.0), loaded: None, error: None, slot: Default::default(), backdrop };
+        let mut v = ImageView { files, index, zoom: None, pan: (0.0, 0.0), loaded: None, error: None, turn: Turn::default(), slideshow: None, slot: Default::default(), backdrop };
         v.load();
         v
     }
@@ -94,6 +240,7 @@ impl ImageView {
         self.error = None;
         self.zoom = None;
         self.pan = (0.0, 0.0);
+        self.turn = Turn::default();
         let (path, index, slot) = (self.files[self.index].clone(), self.index, self.slot.clone());
         std::thread::spawn(move || {
             let result = decode(&path);
@@ -101,21 +248,67 @@ impl ImageView {
         });
     }
 
-    /// Take a finished decode. True when something changed.
+    /// Take a finished decode, show the next GIF frame, run the slide show.
+    /// True when something changed.
     pub fn tick(&mut self) -> bool {
-        let Some(d) = self.slot.lock().unwrap().take() else { return false };
+        let now = std::time::Instant::now();
+        let mut changed = false;
+        if let Some(l) = self.loaded.as_mut().filter(|l| l.animated() && now >= l.next_frame) {
+            l.frame = (l.frame + 1) % l.frames.len();
+            l.buffer = l.frames[l.frame].0.clone();
+            l.next_frame = now + std::time::Duration::from_millis(frames_ms(l.frames[l.frame].1));
+            changed = true;
+        }
+        if self.slideshow.is_some_and(|at| now >= at) && self.loaded.is_some() {
+            self.slideshow = Some(now + SLIDE);
+            self.step(1);
+            changed = true;
+        }
+        let Some(d) = self.slot.lock().unwrap().take() else { return changed };
         // a picture we already moved away from
         if d.index != self.index {
-            return false;
+            return changed;
         }
         match d.result {
-            Ok((w, h, px, orig)) => {
-                let buffer = MemoryRenderBuffer::from_slice(&px, Fourcc::Argb8888, (w as i32, h as i32), 1, Transform::Normal, None);
-                self.loaded = Some(Loaded { buffer, size: (w as i32, h as i32), orig });
-            }
+            Ok((raw, orig)) => self.loaded = Some(Loaded::build(raw, orig, Turn::default())),
             Err(e) => self.error = Some(e),
         }
         true
+    }
+
+    /// Something that needs the fast timer: a GIF playing.
+    pub fn animating(&self) -> bool {
+        self.loaded.as_ref().is_some_and(|l| l.animated())
+    }
+
+    fn set_turn(&mut self, t: Turn) {
+        self.turn = t;
+        if let Some(l) = self.loaded.take() {
+            self.loaded = Some(Loaded::build(l.raw, l.base_orig, t));
+        }
+        self.zoom = None;
+        self.pan = (0.0, 0.0);
+    }
+
+    /// Write the picture turned as shown, over the file.
+    pub fn save_turned(&self) -> Result<(), String> {
+        let l = self.loaded.as_ref().ok_or("not loaded")?;
+        if l.animated() {
+            return Err(crate::i18n::t("animated pictures are not saved").into());
+        }
+        let f = turned(&l.raw[0], self.turn);
+        if f.w.max(f.h) < l.orig.0.max(l.orig.1) {
+            return Err(crate::i18n::t("too big to save here").into());
+        }
+        let mut px = f.px;
+        for p in px.chunks_exact_mut(4) {
+            p.swap(0, 2);
+        }
+        let img = image::RgbaImage::from_raw(f.w, f.h, px).ok_or("bad size")?;
+        let path = self.path();
+        let jpeg = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("jpg") || e.eq_ignore_ascii_case("jpeg"));
+        let r = if jpeg { image::DynamicImage::ImageRgba8(img).to_rgb8().save(path) } else { img.save(path) };
+        r.map_err(|e| e.to_string())
     }
 
     pub fn step(&mut self, by: isize) {
@@ -172,6 +365,17 @@ impl ImageView {
             Keysym::Home | Keysym::g => self.go(0),
             Keysym::End | Keysym::G => self.go(self.files.len() - 1),
             _ => match ch {
+                Some('r') => self.set_turn(Turn { quarter: (self.turn.quarter + 1) % 4, ..self.turn }),
+                Some('R') => self.set_turn(Turn { quarter: (self.turn.quarter + 3) % 4, ..self.turn }),
+                // a mirror after a turn: left-right as seen
+                Some('f') => self.set_turn(Turn { mirror: !self.turn.mirror, ..self.turn }),
+                Some('v') => self.set_turn(Turn { quarter: (self.turn.quarter + 2) % 4, mirror: !self.turn.mirror }),
+                Some('s') => {
+                    self.slideshow = match self.slideshow {
+                        Some(_) => None,
+                        None => Some(std::time::Instant::now() + SLIDE),
+                    }
+                }
                 Some('+') | Some('=') => self.zoom_by(1.25, screen),
                 Some('-') => self.zoom_by(0.8, screen),
                 Some('0') => {
@@ -222,6 +426,30 @@ impl Nan {
             }
             return;
         }
+        // S: save the turned picture over the file
+        if ch == Some('S') {
+            let msg = match v.save_turned() {
+                Ok(()) => crate::i18n::t("saved").to_string(),
+                Err(e) => crate::i18n::tf("cannot save: {}", &[&e]),
+            };
+            self.osd_text(&msg);
+            return;
+        }
+        // w: make it the background
+        if ch == Some('w') {
+            let path = v.path().to_path_buf();
+            let home = crate::files::home();
+            let shown = match path.strip_prefix(&home) {
+                Ok(rel) => format!("~/{}", rel.display()),
+                Err(_) => path.display().to_string(),
+            };
+            let msg = match crate::settings::set_value("general.background", &shown) {
+                Ok(()) => crate::i18n::t("set as background").to_string(),
+                Err(e) => e,
+            };
+            self.osd_text(&msg);
+            return;
+        }
         if !v.key(sym, ch, screen) {
             self.image_view = None;
         }
@@ -260,5 +488,47 @@ impl Nan {
             _ => {}
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn px(f: &Frame, x: usize, y: usize) -> u8 {
+        f.px[(y * f.w as usize + x) * 4]
+    }
+
+    #[test]
+    fn decodes_gif_frames() {
+        let path = std::env::var("NANDE_TEST_GIF").map(PathBuf::from).unwrap_or_else(|_| {
+            let p = std::env::temp_dir().join(format!("nande-anim-{}.gif", std::process::id()));
+            let mut enc = image::codecs::gif::GifEncoder::new(std::fs::File::create(&p).unwrap());
+            for i in 0..3u8 {
+                let img = image::RgbaImage::from_pixel(4, 2, image::Rgba([i * 80, 10, 10, 255]));
+                enc.encode_frame(image::Frame::from_parts(img, 0, 0, image::Delay::from_numer_denom_ms(70, 1))).unwrap();
+            }
+            drop(enc);
+            p
+        });
+        let (frames, orig) = decode(&path).unwrap();
+        assert!(frames.len() >= 2, "{} frames", frames.len());
+        assert!(orig.0 > 0);
+    }
+
+    #[test]
+    fn turns_and_mirrors() {
+        // 3x2: values 0..6 in the first byte
+        let f = Frame { w: 3, h: 2, px: (0..6u8).flat_map(|v| [v, 0, 0, 255]).collect(), ms: 0 };
+        let r = rotate_cw(&f);
+        assert_eq!((r.w, r.h), (2, 3));
+        // the bottom-left pixel (0,1)=3 lands top-left
+        assert_eq!((px(&r, 0, 0), px(&r, 1, 0), px(&r, 0, 2), px(&r, 1, 2)), (3, 0, 5, 2));
+        let m = mirror(&f);
+        assert_eq!((px(&m, 0, 0), px(&m, 2, 0), px(&m, 1, 1)), (2, 0, 4));
+        let four = turned(&f, Turn { quarter: 4, mirror: false });
+        assert_eq!(four.px, f.px);
+        let back = turned(&turned(&f, Turn { quarter: 1, mirror: false }), Turn { quarter: 3, mirror: false });
+        assert_eq!(back.px, f.px);
     }
 }

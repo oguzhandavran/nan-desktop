@@ -694,6 +694,17 @@ impl Nan {
     }
 }
 
+/// Set one value in config.toml (comments kept); the live reload applies it.
+pub fn set_value(key: &str, v: &str) -> Result<(), String> {
+    let mut s = Settings::open();
+    if let Some(e) = s.error.take() {
+        return Err(e);
+    }
+    s.set(key, value(v));
+    s.save();
+    s.error.map_or(Ok(()), Err)
+}
+
 /// Background choices: the two built-in ones, then pictures in the usual places.
 fn backgrounds() -> Vec<String> {
     use std::path::{Path, PathBuf};

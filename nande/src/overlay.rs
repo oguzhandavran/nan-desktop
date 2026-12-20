@@ -371,7 +371,10 @@ fn image_caption(g: &mut Grid, state: &Nan, v: &crate::imageview::ImageView) {
     }
     g.fill(CellRect::new(0, y, g.cols, 1), ' ', FG, BG);
     let x = g.text(0, y, &info, FG, Some(BG), g.cols);
-    let keys = crate::i18n::t("←/→ previous/next  +/- zoom  0 fit  1 actual size  d trash  esc close ");
+    if v.slideshow.is_some() {
+        info.push_str(crate::i18n::t("  slide show"));
+    }
+    let keys = crate::i18n::t("←/→ next  +/- zoom  0 fit  r turn  f mirror  S save  w background  s slides  d trash  esc close ");
     let kx = (g.cols - keys.chars().count() as i32).max(x + 2);
     g.text(kx, y, keys, MID, Some(BG), g.cols);
 }

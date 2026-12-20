@@ -69,8 +69,8 @@ uygulamaların olgunlaşması.
 - [ ] **P3** Ağ konumları (sftp, smb) `gio mount` ile
 
 ### Resim görüntüleyici
-- [ ] **P2** Döndürme ve çevirme, duvar kâğıdı yapma
-- [ ] **P3** Hareketli GIF, slayt gösterisi
+- [x] **P2** Döndürme ve çevirme, duvar kâğıdı yapma
+- [x] **P3** Hareketli GIF, slayt gösterisi
 
 ### nanterm
 - [ ] **P2** Yapılandırma dosyası: font, renkler, geçmiş uzunluğu, kısayollar. Böylece
