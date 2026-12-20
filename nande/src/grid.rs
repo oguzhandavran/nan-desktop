@@ -159,6 +159,10 @@ const FONT_CANDIDATES: &[&str] = &[
     "/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-Regular.ttf",
     "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
     "/usr/share/fonts/liberation/LiberationMono-Regular.ttf",
+    // Debian, Ubuntu, Fedora paths
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
 ];
 
 /// VT323 (a pixel font) is drawn on its 24 px grid; vector fonts at 16 px.
