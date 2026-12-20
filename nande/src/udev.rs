@@ -312,7 +312,7 @@ fn add_output(
         tracing::info!("output {name} is turned off");
         return Ok(());
     }
-    let mode = pick_mode(conn.modes(), conf.as_ref());
+    let mode = pick_mode(conn.modes(), conf.as_ref()).ok_or("connector offers no modes")?;
     let surface = b.drm.create_surface(crtc, mode, &[conn.handle()])?;
     let (pw, ph) = conn.size().unwrap_or((0, 0));
     let output = Output::new(
@@ -391,18 +391,19 @@ fn presentation_feedback(state: &Nan, si: usize, output: &Output) -> smithay::de
 }
 
 /// The configured mode if the monitor has it (closest refresh), else the preferred one.
-fn pick_mode(modes: &[smithay::reexports::drm::control::Mode], conf: Option<&crate::config::OutputConf>) -> smithay::reexports::drm::control::Mode {
-    let preferred = modes.iter().find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED)).copied().unwrap_or(modes[0]);
-    let Some((w, h, hz)) = conf.and_then(|c| c.mode()) else { return preferred };
+/// None when the connector lists no modes (it is going away).
+fn pick_mode(modes: &[smithay::reexports::drm::control::Mode], conf: Option<&crate::config::OutputConf>) -> Option<smithay::reexports::drm::control::Mode> {
+    let preferred = modes.iter().find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED)).or(modes.first()).copied()?;
+    let Some((w, h, hz)) = conf.and_then(|c| c.mode()) else { return Some(preferred) };
     let same: Vec<_> = modes.iter().filter(|m| m.size() == (w, h)).copied().collect();
     let pick = match hz {
         Some(hz) => same.iter().min_by(|a, b| (a.vrefresh() as f32 - hz).abs().total_cmp(&(b.vrefresh() as f32 - hz).abs())).copied(),
         None => same.iter().max_by_key(|m| (m.mode_type().contains(ModeTypeFlags::PREFERRED), m.vrefresh())).copied(),
     };
-    pick.unwrap_or_else(|| {
+    Some(pick.unwrap_or_else(|| {
         tracing::warn!("mode {w}x{h} not offered; using the preferred one");
         preferred
-    })
+    }))
 }
 
 /// The config's [[output]] sections changed: apply mode, position and
@@ -426,7 +427,7 @@ fn reconfigure(b: &mut Backend, state: &mut Nan) {
             continue;
         }
         let Ok(info) = b.drm.get_connector(conn_handle, false) else { continue };
-        let mode = pick_mode(info.modes(), conf.as_ref());
+        let Some(mode) = pick_mode(info.modes(), conf.as_ref()) else { continue };
         let wl_mode = WlMode::from(mode);
         let s = b.surfaces.get_mut(&crtc).unwrap();
         if output.current_mode() != Some(wl_mode) {
