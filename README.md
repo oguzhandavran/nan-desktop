@@ -139,6 +139,10 @@ NaNDE's own terminal, in the desktop's font and palette. Set `terminal = "nanter
 | `ctrl+click` | open the link under the pointer (OSC 8 links too) |
 | `ctrl+shift+f` | search the scrollback (enter older, shift+enter newer) |
 | `ctrl+shift+n` | new window in the shell's current folder |
+| `ctrl+shift+t`, `ctrl+tab`, `ctrl+pgup/pgdn` | new tab, switch tabs (click a tab; middle click closes it) |
+| `ctrl+shift+e`, `ctrl+shift+o` | split the pane: side by side, stacked |
+| `ctrl+shift+arrows`, `ctrl+shift+alt+arrows` | focus the pane in a direction, move the divider |
+| `ctrl+shift+w` | close the pane |
 
 Selecting with the mouse copies to the primary selection; double click selects a word,
 triple click a line. `nanterm -d DIR -e COMMAND ARGS...` starts in a folder or runs a command.

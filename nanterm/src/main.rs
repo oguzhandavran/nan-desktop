@@ -4,6 +4,7 @@
 mod boxes;
 mod font;
 mod keys;
+mod panes;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -22,6 +23,8 @@ use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::tty;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
+
+use panes::{neighbour, Divider, Node, Rect};
 
 use smithay_client_toolkit::reexports::calloop::channel::{channel, Event as ChannelEvent, Sender};
 use smithay_client_toolkit::reexports::calloop::{EventLoop, LoopHandle};
@@ -162,12 +165,16 @@ fn blend(bg: u32, fg: u32, a: u8) -> u32 {
 
 // ── the terminal side ──
 
+/// Events from a pane's terminal thread carry the pane's id.
 #[derive(Clone)]
-struct Proxy(Sender<TermEvent>);
+struct Proxy {
+    id: usize,
+    tx: Sender<(usize, TermEvent)>,
+}
 
 impl EventListener for Proxy {
     fn send_event(&self, event: TermEvent) {
-        let _ = self.0.send(event);
+        let _ = self.tx.send((self.id, event));
     }
 }
 
@@ -202,6 +209,35 @@ fn blank() -> Look {
     Look { c: ' ', fg: pal().fg, bg: pal().bg, deco: 0 }
 }
 
+/// One shell: its terminal, its pty, and where it sits in the window.
+struct Pane {
+    term: Arc<FairMutex<Term<Proxy>>>,
+    pty: Option<EventLoopSender>,
+    shell_pid: Option<u32>,
+    title: String,
+    rect: Rect,
+}
+
+impl Pane {
+    fn window_size(&self, font: &font::Font) -> WindowSize {
+        WindowSize {
+            num_lines: self.rect.lines as u16,
+            num_cols: self.rect.cols as u16,
+            cell_width: font.cell_w as u16,
+            cell_height: font.cell_h as u16,
+        }
+    }
+
+    fn cwd(&self) -> Option<std::path::PathBuf> {
+        self.shell_pid.and_then(|p| std::fs::read_link(format!("/proc/{p}/cwd")).ok())
+    }
+}
+
+struct Tab {
+    root: Node,
+    focus: usize,
+}
+
 struct App {
     registry_state: RegistryState,
     seat_state: SeatState,
@@ -220,16 +256,22 @@ struct App {
     pointer: Option<wl_pointer::WlPointer>,
 
     font: font::Font,
-    term: Arc<FairMutex<Term<Proxy>>>,
-    pty: Option<EventLoopSender>,
-    /// the shell's pid, to open a new window where it is
-    shell_pid: Option<u32>,
-    /// The shell starts once the window has its size, so it sees the real one.
-    shell: Option<(tty::Options, Proxy)>,
+    panes: HashMap<usize, Pane>,
+    next_pane: usize,
+    tabs: Vec<Tab>,
+    tab: usize,
+    /// the active tab's dividers and the tab bar's buttons, from the last layout
+    dividers: Vec<Divider>,
+    tab_hits: Vec<(usize, usize, usize)>,
+    events: Sender<(usize, TermEvent)>,
+    /// The first shell starts once the window has its size, so it sees the real one.
+    first: Option<tty::Options>,
+    title: String,
     mods: Modifiers,
 
     width: i32,
     height: i32,
+    /// the window's grid
     cols: usize,
     lines: usize,
     pixels: Vec<u32>,
@@ -245,7 +287,7 @@ struct App {
     last_click: Option<(Instant, Point, u8)>,
     scroll_acc: f64,
     focused: bool,
-    /// Searching the scrollback (ctrl+shift+f): the text, where it started, the last match.
+    /// Searching the focused pane's scrollback (ctrl+shift+f).
     search: Option<Search>,
 }
 
@@ -271,46 +313,240 @@ fn search_regex(text: &str) -> String {
 }
 
 impl App {
+    // ── panes and tabs ──
+
+    fn focus_id(&self) -> usize {
+        self.tabs.get(self.tab).map(|t| t.focus).unwrap_or(usize::MAX)
+    }
+
+    /// The focused pane. There is always one while the window is open.
+    fn cur(&self) -> &Pane {
+        &self.panes[&self.focus_id()]
+    }
+
+    fn term(&self) -> Arc<FairMutex<Term<Proxy>>> {
+        self.cur().term.clone()
+    }
+
     fn send(&self, bytes: impl Into<Cow<'static, [u8]>>) {
-        if let Some(p) = &self.pty {
+        self.send_to(self.focus_id(), bytes);
+    }
+
+    fn send_to(&self, id: usize, bytes: impl Into<Cow<'static, [u8]>>) {
+        if let Some(p) = self.panes.get(&id).and_then(|p| p.pty.as_ref()) {
             let _ = p.send(Msg::Input(bytes.into()));
         }
     }
 
-    fn start_shell(&mut self) {
-        let Some((opts, proxy)) = self.shell.take() else { return };
-        let pty = tty::new(&opts, self.window_size(), 0).unwrap_or_else(|e| {
-            eprintln!("nanterm: cannot start the shell: {e}");
-            std::process::exit(1)
+    /// A new pane with a shell (or `opts`' command) started in `dir`.
+    fn new_pane(&mut self, opts: Option<tty::Options>, dir: Option<std::path::PathBuf>, rect: Rect) -> Option<usize> {
+        let id = self.next_pane;
+        self.next_pane += 1;
+        let proxy = Proxy { id, tx: self.events.clone() };
+        let config = Config { scrolling_history: 10_000, ..Config::default() };
+        let size = Size { cols: rect.cols.max(2), lines: rect.lines.max(1) };
+        let term = Arc::new(FairMutex::new(Term::new(config, &size, proxy.clone())));
+        let mut opts = opts.unwrap_or_else(|| tty::Options {
+            shell: None,
+            working_directory: None,
+            drain_on_exit: true,
+            env: HashMap::new(),
         });
-        self.shell_pid = Some(pty.child().id());
-        let pty_loop = PtyLoop::new(self.term.clone(), proxy, pty, true, false).expect("pty loop");
-        self.pty = Some(pty_loop.channel());
+        if dir.is_some() {
+            opts.working_directory = dir;
+        }
+        let mut pane = Pane { term: term.clone(), pty: None, shell_pid: None, title: "nanterm".into(), rect };
+        let pty = match tty::new(&opts, pane.window_size(&self.font), 0) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("nanterm: cannot start the shell: {e}");
+                return None;
+            }
+        };
+        pane.shell_pid = Some(pty.child().id());
+        let pty_loop = PtyLoop::new(term, proxy, pty, true, false).expect("pty loop");
+        pane.pty = Some(pty_loop.channel());
         pty_loop.spawn();
+        self.panes.insert(id, pane);
+        Some(id)
     }
 
-    fn window_size(&self) -> WindowSize {
-        WindowSize {
-            num_lines: self.lines as u16,
-            num_cols: self.cols as u16,
-            cell_width: self.font.cell_w as u16,
-            cell_height: self.font.cell_h as u16,
+    /// The area the active tab's panes share: below the tab bar, if any.
+    fn pane_area(&self) -> Rect {
+        let top = usize::from(self.tabs.len() > 1);
+        Rect { col: 0, row: top, cols: self.cols, lines: self.lines.saturating_sub(top).max(1) }
+    }
+
+    /// Lay the active tab out; terminals whose size changed are told.
+    fn relayout(&mut self) {
+        let Some(tab) = self.tabs.get(self.tab) else { return };
+        let (mut rects, mut dividers) = (Vec::new(), Vec::new());
+        tab.root.place(self.pane_area(), &mut rects, &mut dividers);
+        self.dividers = dividers;
+        for (id, r) in rects {
+            let font = &self.font;
+            let Some(p) = self.panes.get_mut(&id) else { continue };
+            if p.rect != r || p.term.lock().columns() != r.cols {
+                p.rect = r;
+                p.term.lock().resize(Size { cols: r.cols.max(2), lines: r.lines.max(1) });
+                if let Some(pty) = &p.pty {
+                    let _ = pty.send(Msg::Resize(p.window_size(font)));
+                }
+            }
+        }
+        self.shown.clear();
+        self.update_title();
+        self.dirty = true;
+    }
+
+    fn tab_rects(&self) -> Vec<(usize, Rect)> {
+        let mut rects = Vec::new();
+        if let Some(tab) = self.tabs.get(self.tab) {
+            tab.root.place(self.pane_area(), &mut rects, &mut Vec::new());
+        }
+        rects
+    }
+
+    /// Run `f`, then tell programs that asked which pane lost and gained focus.
+    fn moving_focus(&mut self, f: impl FnOnce(&mut Self)) {
+        let before = self.focus_id();
+        f(self);
+        let after = self.focus_id();
+        if before == after {
+            return;
+        }
+        self.search = None;
+        for (id, on) in [(before, false), (after, true)] {
+            let Some(p) = self.panes.get(&id) else { continue };
+            let report = {
+                let mut t = p.term.lock();
+                t.is_focused = on && self.focused;
+                if !on {
+                    t.selection = None;
+                }
+                t.mode().contains(TermMode::FOCUS_IN_OUT)
+            };
+            if report && self.focused {
+                self.send_to(id, if on { &b"\x1b[I"[..] } else { &b"\x1b[O"[..] });
+            }
+        }
+        self.relayout();
+        self.request_redraw();
+    }
+
+    fn update_title(&mut self) {
+        let t = self.panes.get(&self.focus_id()).map(|p| p.title.clone()).unwrap_or_default();
+        let t = if self.tabs.len() > 1 { format!("[{}/{}] {t}", self.tab + 1, self.tabs.len()) } else { t };
+        if t != self.title {
+            self.window.set_title(t.clone());
+            self.title = t;
         }
     }
 
-    /// Window pixels to columns and lines; tell the terminal and the shell.
+    fn new_tab(&mut self) {
+        let dir = self.cur().cwd();
+        let was_single = self.tabs.len() == 1;
+        // the tab bar appears with the second tab
+        let area = Rect { row: 1, lines: self.lines.saturating_sub(1).max(1), ..self.pane_area() };
+        let Some(id) = self.new_pane(None, dir, area) else { return };
+        self.moving_focus(|app| {
+            app.tabs.push(Tab { root: Node::Leaf(id), focus: id });
+            app.tab = app.tabs.len() - 1;
+        });
+        if was_single {
+            self.relayout();
+        }
+    }
+
+    fn split(&mut self, side: bool) {
+        let at = self.focus_id();
+        let dir = self.cur().cwd();
+        let r = self.cur().rect;
+        let half = if side {
+            Rect { cols: (r.cols / 2).max(2), ..r }
+        } else {
+            Rect { lines: (r.lines / 2).max(1), ..r }
+        };
+        let Some(id) = self.new_pane(None, dir, half) else { return };
+        self.moving_focus(|app| {
+            let tab = &mut app.tabs[app.tab];
+            tab.root.split(at, id, side);
+            tab.focus = id;
+        });
+    }
+
+    /// A pane is gone (its shell exited, or ctrl+shift+w): its sibling or
+    /// the next tab takes over; the last one closes the window.
+    fn close_pane(&mut self, id: usize) {
+        let Some(pane) = self.panes.remove(&id) else { return };
+        if let Some(p) = &pane.pty {
+            let _ = p.send(Msg::Shutdown);
+        }
+        let Some(ti) = self.tabs.iter().position(|t| t.root.contains(id)) else { return };
+        let tab = self.tabs.remove(ti);
+        let focus = tab.focus;
+        match tab.root.remove(id) {
+            Some(root) => {
+                let focus = if focus == id || !root.contains(focus) { root.first() } else { focus };
+                self.tabs.insert(ti, Tab { root, focus });
+            }
+            None => {
+                if self.tab > ti || self.tab >= self.tabs.len() {
+                    self.tab = self.tab.saturating_sub(1);
+                }
+            }
+        }
+        if self.tabs.is_empty() {
+            self.exit = true;
+            return;
+        }
+        self.search = None;
+        if let Some(p) = self.panes.get(&self.focus_id()) {
+            p.term.lock().is_focused = self.focused;
+        }
+        self.relayout();
+        self.request_redraw();
+    }
+
+    fn go_tab(&mut self, i: usize) {
+        if i < self.tabs.len() && i != self.tab {
+            self.moving_focus(|app| app.tab = i);
+        }
+    }
+
+    fn step_tab(&mut self, by: isize) {
+        let n = self.tabs.len() as isize;
+        if n > 1 {
+            self.go_tab((self.tab as isize + by).rem_euclid(n) as usize);
+        }
+    }
+
+    fn focus_dir(&mut self, dx: i32, dy: i32) {
+        let rects = self.tab_rects();
+        if let Some(id) = neighbour(&rects, self.focus_id(), dx, dy) {
+            self.moving_focus(|app| app.tabs[app.tab].focus = id);
+        }
+    }
+
+    fn grow(&mut self, dx: i32, dy: i32) {
+        let id = self.focus_id();
+        let side = dx != 0;
+        let by = 0.05 * (dx + dy) as f32;
+        if self.tabs[self.tab].root.grow(id, side, by) {
+            self.relayout();
+            self.request_redraw();
+        }
+    }
+
+    /// Window pixels to a grid of cells; lay the panes out again.
     fn resize(&mut self, w: i32, h: i32) {
         self.width = w.max(1);
         self.height = h.max(1);
         self.cols = (((self.width - 2 * PAD) / self.font.cell_w).max(2)) as usize;
         self.lines = (((self.height - 2 * PAD) / self.font.cell_h).max(1)) as usize;
         self.pixels = vec![pal().bg; (self.width * self.height) as usize];
-        self.shown.clear();
         self.buffer = None;
-        self.term.lock().resize(Size { cols: self.cols, lines: self.lines });
-        if let Some(p) = &self.pty {
-            let _ = p.send(Msg::Resize(self.window_size()));
-        }
+        self.relayout();
         self.dirty = true;
     }
 
@@ -332,23 +568,81 @@ impl App {
         }
     }
 
-    /// Take a snapshot of the grid as Looks.
-    fn looks(&self) -> Vec<Look> {
-        let term = self.term.lock();
-        let content = term.renderable_content();
+    /// The whole window as Looks: tab bar, dividers, every pane.
+    fn looks(&mut self) -> Vec<Look> {
         let mut out = vec![blank(); self.cols * self.lines];
+        let line_color = pal().ansi[8];
+        if self.tabs.len() > 1 {
+            self.tab_bar(&mut out);
+        }
+        for d in &self.dividers {
+            for k in 0..d.len {
+                let (col, row) = if d.down { (d.col, d.row + k) } else { (d.col + k, d.row) };
+                if col < self.cols && row < self.lines {
+                    out[row * self.cols + col] = Look { c: if d.down { '│' } else { '─' }, fg: line_color, bg: pal().bg, deco: 0 };
+                }
+            }
+        }
+        let focus = self.focus_id();
+        let mut ids = Vec::new();
+        if let Some(t) = self.tabs.get(self.tab) {
+            t.root.leaves(&mut ids);
+        }
+        for id in ids {
+            if let Some(p) = self.panes.get(&id) {
+                self.pane_looks(p, id == focus, &mut out);
+            }
+        }
+        out
+    }
+
+    fn tab_bar(&mut self, out: &mut [Look]) {
+        self.tab_hits.clear();
+        for c in out.iter_mut().take(self.cols) {
+            *c = Look { c: ' ', fg: pal().fg, bg: pal().selection, deco: 0 };
+        }
+        let mut x = 0;
+        for (i, t) in self.tabs.iter().enumerate() {
+            let title = self.panes.get(&t.focus).map(|p| p.title.as_str()).unwrap_or("");
+            let title: String = title.chars().take(24).collect();
+            let label = format!(" {} {title} ", i + 1);
+            let active = i == self.tab;
+            let (fg, bg) = if active { (pal().bg, pal().cursor) } else { (pal().fg, pal().selection) };
+            let start = x;
+            for c in label.chars() {
+                if x >= self.cols {
+                    break;
+                }
+                out[x] = Look { c, fg, bg, deco: 0 };
+                x += 1;
+            }
+            self.tab_hits.push((start, x, i));
+            if x < self.cols {
+                x += 1;
+            }
+        }
+    }
+
+    /// One pane's grid, written at its place in the window.
+    fn pane_looks(&self, p: &Pane, focused: bool, out: &mut [Look]) {
+        let r = p.rect;
+        let term = p.term.lock();
+        let content = term.renderable_content();
         let offset = content.display_offset as i32;
         let sel = content.selection;
         let colors = content.colors;
+        let at = |row: usize, col: usize| (r.row + row) * self.cols + r.col + col;
+        let fits = |row: usize, col: usize| row < r.lines && col < r.cols && r.row + row < self.lines && r.col + col < self.cols;
         for ic in content.display_iter {
             let row = ic.point.line.0 + offset;
             let col = ic.point.column.0;
-            if row < 0 || row as usize >= self.lines || col >= self.cols {
+            if row < 0 || !fits(row as usize, col) {
                 continue;
             }
+            let row = row as usize;
             let cell = ic.cell;
             if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
-                out[row as usize * self.cols + col] = Look { c: ' ', fg: pal().fg, bg: u32::MAX, deco: 0 };
+                out[at(row, col)] = Look { c: ' ', fg: pal().fg, bg: u32::MAX, deco: 0 };
                 continue;
             }
             // bold brightens the eight base colors, dim darkens
@@ -385,20 +679,20 @@ impl App {
             if cell.flags.contains(Flags::STRIKEOUT) {
                 deco |= 2;
             }
-            if cell.flags.contains(Flags::WIDE_CHAR) {
+            // a wide character on the pane's last column would spill over its edge
+            if cell.flags.contains(Flags::WIDE_CHAR) && col + 1 < r.cols {
                 deco |= 4;
             }
-            out[row as usize * self.cols + col] = Look { c: cell.c, fg, bg, deco };
+            out[at(row, col)] = Look { c: cell.c, fg, bg, deco };
         }
-        // the cursor
+        // the cursor: solid in the focused pane, hollow elsewhere
         let cur = content.cursor;
         let row = cur.point.line.0 + offset;
-        if content.mode.contains(TermMode::SHOW_CURSOR) && row >= 0 && (row as usize) < self.lines && cur.point.column.0 < self.cols {
-            let i = row as usize * self.cols + cur.point.column.0;
-            let l = &mut out[i];
+        if content.mode.contains(TermMode::SHOW_CURSOR) && row >= 0 && fits(row as usize, cur.point.column.0) {
+            let l = &mut out[at(row as usize, cur.point.column.0)];
             let ccolor = colors[NamedColor::Cursor].map(pack).unwrap_or(pal().cursor);
             match cur.shape {
-                CursorShape::Block if self.focused => {
+                CursorShape::Block if self.focused && focused => {
                     l.bg = ccolor;
                     l.fg = pal().bg;
                 }
@@ -408,34 +702,37 @@ impl App {
                 CursorShape::Hidden => {}
             }
         }
-        // the search line over the last row
-        if let Some(s) = &self.search {
-            let row = self.lines - 1;
+        // the search line over the pane's last row
+        if let (Some(s), true) = (&self.search, focused) {
+            let row = r.lines - 1;
             let found = match (&s.current, s.text.is_empty()) {
                 (_, true) => String::new(),
                 (Some(_), false) => "   enter older  shift+enter newer  esc done".to_string(),
                 (None, false) => "   no match".to_string(),
             };
             let line: Vec<char> = format!(" search: {}_{found}", s.text).chars().collect();
-            for col in 0..self.cols {
+            for col in 0..r.cols {
+                if !fits(row, col) {
+                    break;
+                }
                 let c = line.get(col).copied().unwrap_or(' ');
                 let accent = col >= 9 && col < 9 + s.text.chars().count() + 1;
-                out[row * self.cols + col] = Look { c, fg: if accent { pal().cursor } else { pal().fg }, bg: pal().selection, deco: 0 };
+                out[at(row, col)] = Look { c, fg: if accent { pal().cursor } else { pal().fg }, bg: pal().selection, deco: 0 };
             }
         }
-        out
     }
 
     /// Find the search text from `from`, older (up) or newer (down); select and show it.
     fn search_step(&mut self, older: bool, restart: bool) {
+        let term = self.term();
         let Some(s) = self.search.as_mut() else { return };
         if s.text.is_empty() {
             s.current = None;
-            self.term.lock().selection = None;
+            term.lock().selection = None;
             return;
         }
         let Ok(mut re) = alacritty_terminal::term::search::RegexSearch::new(&search_regex(&s.text)) else { return };
-        let mut term = self.term.lock();
+        let mut term = term.lock();
         use alacritty_terminal::index::Direction;
         let from = match (&s.current, restart) {
             (Some(m), false) if older => *m.start(),
@@ -473,7 +770,7 @@ impl App {
         match ev.keysym {
             Keysym::Escape => {
                 self.search = None;
-                self.term.lock().selection = None;
+                self.term().lock().selection = None;
                 self.scroll_to_bottom();
             }
             Keysym::Return | Keysym::KP_Enter => {
@@ -671,7 +968,7 @@ impl App {
         if text.is_empty() {
             return;
         }
-        let bracketed = self.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
+        let bracketed = self.term().lock().mode().contains(TermMode::BRACKETED_PASTE);
         let mut out = Vec::with_capacity(text.len() + 12);
         if bracketed {
             out.extend_from_slice(b"\x1b[200~");
@@ -686,7 +983,8 @@ impl App {
     }
 
     fn scroll_to_bottom(&mut self) {
-        let mut t = self.term.lock();
+        let term = self.term();
+        let mut t = term.lock();
         if t.grid().display_offset() != 0 {
             t.scroll_display(Scroll::Bottom);
             drop(t);
@@ -696,16 +994,60 @@ impl App {
 
     // ── keys ──
 
+    /// Tabs and splits. True when the key was one of them.
+    fn layout_key(&mut self, sym: Keysym) -> bool {
+        let m = self.mods;
+        if m.ctrl && !m.shift && !m.alt {
+            match sym {
+                Keysym::Tab | Keysym::Page_Down => self.step_tab(1),
+                Keysym::Page_Up => self.step_tab(-1),
+                _ => return false,
+            }
+            return true;
+        }
+        if !(m.ctrl && m.shift) {
+            return false;
+        }
+        let dir = match sym {
+            Keysym::Left => Some((-1, 0)),
+            Keysym::Right => Some((1, 0)),
+            Keysym::Up => Some((0, -1)),
+            Keysym::Down => Some((0, 1)),
+            _ => None,
+        };
+        if let Some((dx, dy)) = dir {
+            if m.alt {
+                self.grow(dx, dy);
+            } else {
+                self.focus_dir(dx, dy);
+            }
+            return true;
+        }
+        match sym {
+            Keysym::ISO_Left_Tab | Keysym::Tab => self.step_tab(-1),
+            Keysym::T | Keysym::t => self.new_tab(),
+            Keysym::W | Keysym::w => self.close_pane(self.focus_id()),
+            Keysym::E | Keysym::e => self.split(true),
+            Keysym::O | Keysym::o => self.split(false),
+            _ => return false,
+        }
+        true
+    }
+
     fn key(&mut self, ev: KeyEvent) {
         let m = self.mods;
         let sym = ev.keysym;
         if self.search.is_some() {
             return self.search_key(&ev);
         }
+        if self.layout_key(sym) {
+            return;
+        }
         if m.ctrl && m.shift && matches!(sym, Keysym::F | Keysym::f) {
             // start where the cursor is: the bottom of the screen
             let origin = {
-                let t = self.term.lock();
+                let term = self.term();
+                let t = term.lock();
                 let c = t.grid().cursor.point;
                 Point::new(c.line, Column(t.columns().saturating_sub(1)))
             };
@@ -717,7 +1059,7 @@ impl App {
         if m.ctrl && m.shift {
             match sym {
                 Keysym::C | Keysym::c => {
-                    if let Some(s) = self.term.lock().selection_to_string() {
+                    if let Some(s) = self.term().lock().selection_to_string() {
                         Self::copy(&s, false);
                     }
                     return;
@@ -729,7 +1071,7 @@ impl App {
                 }
                 // a new window in the shell's current folder
                 Keysym::N | Keysym::n => {
-                    let dir = self.shell_pid.and_then(|p| std::fs::read_link(format!("/proc/{p}/cwd")).ok());
+                    let dir = self.cur().cwd();
                     let mut cmd = std::process::Command::new(std::env::current_exe().unwrap_or_else(|_| "nanterm".into()));
                     if let Some(d) = dir {
                         cmd.current_dir(d);
@@ -752,7 +1094,7 @@ impl App {
             }
         }
         if m.shift && !m.ctrl {
-            let page = self.lines as i32 - 1;
+            let page = self.cur().rect.lines as i32 - 1;
             let scroll = match sym {
                 Keysym::Page_Up => Some(Scroll::Delta(page)),
                 Keysym::Page_Down => Some(Scroll::Delta(-page)),
@@ -761,8 +1103,9 @@ impl App {
                 _ => None,
             };
             if let Some(s) = scroll {
-                if !self.term.lock().mode().contains(TermMode::ALT_SCREEN) {
-                    self.term.lock().scroll_display(s);
+                let term = self.term();
+                if !term.lock().mode().contains(TermMode::ALT_SCREEN) {
+                    term.lock().scroll_display(s);
                     self.request_redraw();
                     return;
                 }
@@ -773,12 +1116,9 @@ impl App {
                 return;
             }
         }
-        let app_cursor = self.term.lock().mode().contains(TermMode::APP_CURSOR);
+        let app_cursor = self.term().lock().mode().contains(TermMode::APP_CURSOR);
         if let Some(bytes) = keys::encode(sym, ev.utf8.as_deref(), &m, app_cursor) {
-            {
-                let mut t = self.term.lock();
-                t.selection = None;
-            }
+            self.term().lock().selection = None;
             self.scroll_to_bottom();
             self.send(bytes);
             self.request_redraw();
@@ -787,7 +1127,8 @@ impl App {
 
     // ── mouse ──
 
-    fn cell_at(&self, x: f64, y: f64) -> (usize, usize, Side) {
+    /// Window pixels to a window cell.
+    fn window_cell(&self, x: f64, y: f64) -> (usize, usize, Side) {
         let fx = (x - PAD as f64) / self.font.cell_w as f64;
         let col = (fx.max(0.0) as usize).min(self.cols.saturating_sub(1));
         let row = (((y - PAD as f64) / self.font.cell_h as f64).max(0.0) as usize).min(self.lines.saturating_sub(1));
@@ -795,34 +1136,52 @@ impl App {
         (col, row, side)
     }
 
-    fn grid_point(&self, col: usize, row: usize) -> Point {
-        let offset = self.term.lock().grid().display_offset() as i32;
+    fn pane_at(&self, col: usize, row: usize) -> Option<usize> {
+        let mut ids = Vec::new();
+        self.tabs.get(self.tab)?.root.leaves(&mut ids);
+        ids.into_iter().find(|id| self.panes.get(id).is_some_and(|p| p.rect.contains(col, row)))
+    }
+
+    /// Window pixels to a cell of pane `id`, clamped to the pane.
+    fn cell_in(&self, id: usize, x: f64, y: f64) -> (usize, usize, Side) {
+        let (col, row, side) = self.window_cell(x, y);
+        let r = self.panes.get(&id).map(|p| p.rect).unwrap_or_default();
+        let col = col.clamp(r.col, (r.col + r.cols).saturating_sub(1)) - r.col;
+        let row = row.clamp(r.row, (r.row + r.lines).saturating_sub(1)) - r.row;
+        (col, row, side)
+    }
+
+    fn grid_point(&self, id: usize, col: usize, row: usize) -> Point {
+        let offset = self.panes[&id].term.lock().grid().display_offset() as i32;
         Point::new(Line(row as i32 - offset), Column(col))
     }
 
-    /// The http(s) link under a cell, if any.
+    /// The http(s) link under a cell of the focused pane, if any.
     fn url_at(&self, col: usize, row: usize) -> Option<String> {
-        let term = self.term.lock();
+        let p = self.cur();
+        let cols = p.rect.cols;
+        let term = p.term.lock();
         let line = Line(row as i32 - term.grid().display_offset() as i32);
+        let cols = cols.min(term.columns());
         // an OSC 8 link on the cell wins (ls --hyperlink, gcc, systemctl)
-        if let Some(link) = term.grid()[line][Column(col.min(self.cols.saturating_sub(1)))].hyperlink() {
+        if let Some(link) = term.grid()[line][Column(col.min(cols.saturating_sub(1)))].hyperlink() {
             let uri = link.uri().to_string();
             if uri.contains("://") {
                 return Some(uri);
             }
         }
-        let text: Vec<char> = (0..self.cols).map(|c| term.grid()[line][Column(c)].c).collect();
+        let text: Vec<char> = (0..cols).map(|c| term.grid()[line][Column(c)].c).collect();
         drop(term);
         find_url(&text, col)
     }
 
-    fn mouse_mode(&self) -> Option<TermMode> {
-        let mode = *self.term.lock().mode();
+    fn mouse_mode(&self, id: usize) -> Option<TermMode> {
+        let mode = *self.panes.get(&id)?.term.lock().mode();
         (mode.intersects(TermMode::MOUSE_MODE) && !self.mods.shift).then_some(mode)
     }
 
     /// Report a button to a program that asked for the mouse (SGR or X10 encoding).
-    fn report(&self, mode: TermMode, button: u8, col: usize, row: usize, press: bool) {
+    fn report(&self, id: usize, mode: TermMode, button: u8, col: usize, row: usize, press: bool) {
         let mut b = button;
         if self.mods.shift {
             b += 4;
@@ -835,16 +1194,22 @@ impl App {
         }
         if mode.contains(TermMode::SGR_MOUSE) {
             let fin = if press { 'M' } else { 'm' };
-            self.send(format!("\x1b[<{b};{};{}{fin}", col + 1, row + 1).into_bytes());
+            self.send_to(id, format!("\x1b[<{b};{};{}{fin}", col + 1, row + 1).into_bytes());
         } else {
             let b = if press { b } else { 3 + (b & !3) };
             let enc = |v: usize| (32 + 1 + v).min(255) as u8;
-            self.send(vec![0x1b, b'[', b'M', 32 + b, enc(col), enc(row)]);
+            self.send_to(id, vec![0x1b, b'[', b'M', 32 + b, enc(col), enc(row)]);
         }
     }
 
     fn pointer_event(&mut self, ev: &PointerEvent) {
         let (x, y) = ev.position;
+        // a held button keeps talking to the focused pane, else the one under the pointer
+        let under = {
+            let (c, r, _) = self.window_cell(x, y);
+            self.pane_at(c, r)
+        };
+        let id = if self.pressed.is_some() || self.selecting { self.focus_id() } else { under.unwrap_or(self.focus_id()) };
         match ev.kind {
             PointerEventKind::Enter { serial } => {
                 self.pointer_at = (x, y);
@@ -855,8 +1220,8 @@ impl App {
             PointerEventKind::Leave { .. } => {}
             PointerEventKind::Motion { .. } => {
                 self.pointer_at = (x, y);
-                let (col, row, side) = self.cell_at(x, y);
-                if let Some(mode) = self.mouse_mode() {
+                let (col, row, side) = self.cell_in(id, x, y);
+                if let Some(mode) = self.mouse_mode(id) {
                     if let Some(btn) = self.pressed {
                         if mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION) {
                             let b = match btn {
@@ -864,32 +1229,53 @@ impl App {
                                 BTN_MIDDLE => 1,
                                 _ => 2,
                             };
-                            self.report(mode, b + 32, col, row, true);
+                            self.report(id, mode, b + 32, col, row, true);
                         }
-                    } else if mode.contains(TermMode::MOUSE_MOTION) {
-                        self.report(mode, 35, col, row, true);
+                    } else if mode.contains(TermMode::MOUSE_MOTION) && under == Some(id) {
+                        self.report(id, mode, 35, col, row, true);
                     }
                     return;
                 }
                 if self.selecting {
-                    let p = self.grid_point(col, row);
-                    if let Some(s) = self.term.lock().selection.as_mut() {
+                    let p = self.grid_point(id, col, row);
+                    if let Some(s) = self.panes[&id].term.lock().selection.as_mut() {
                         s.update(p, side);
                     }
                     self.request_redraw();
                 }
             }
             PointerEventKind::Press { button, .. } => {
-                let (col, row, side) = self.cell_at(x, y);
+                // the tab bar: a click picks a tab, a middle click closes it
+                let (_, wrow, _) = self.window_cell(x, y);
+                if self.tabs.len() > 1 && wrow == 0 {
+                    let (wcol, _, _) = self.window_cell(x, y);
+                    if let Some(&(_, _, i)) = self.tab_hits.iter().find(|(a, b, _)| wcol >= *a && wcol < *b) {
+                        if button == BTN_MIDDLE {
+                            let mut ids = Vec::new();
+                            self.tabs[i].root.leaves(&mut ids);
+                            for id in ids {
+                                self.close_pane(id);
+                            }
+                        } else {
+                            self.go_tab(i);
+                        }
+                    }
+                    return;
+                }
+                let Some(id) = under else { return };
+                if id != self.focus_id() {
+                    self.moving_focus(|app| app.tabs[app.tab].focus = id);
+                }
+                let (col, row, side) = self.cell_in(id, x, y);
                 self.pressed = Some(button);
-                if let Some(mode) = self.mouse_mode() {
+                if let Some(mode) = self.mouse_mode(id) {
                     let b = match button {
                         BTN_LEFT => 0,
                         BTN_MIDDLE => 1,
                         BTN_RIGHT => 2,
                         _ => return,
                     };
-                    self.report(mode, b, col, row, true);
+                    self.report(id, mode, b, col, row, true);
                     return;
                 }
                 match button {
@@ -902,7 +1288,7 @@ impl App {
                         }
                     }
                     BTN_LEFT => {
-                        let p = self.grid_point(col, row);
+                        let p = self.grid_point(id, col, row);
                         // double click selects a word, triple a line
                         let clicks = match self.last_click {
                             Some((t, lp, n)) if t.elapsed() < Duration::from_millis(400) && lp == p => n % 3 + 1,
@@ -914,7 +1300,7 @@ impl App {
                             3 => SelectionType::Lines,
                             _ => SelectionType::Simple,
                         };
-                        self.term.lock().selection = Some(Selection::new(ty, p, side));
+                        self.panes[&id].term.lock().selection = Some(Selection::new(ty, p, side));
                         self.selecting = true;
                         self.request_redraw();
                     }
@@ -927,21 +1313,21 @@ impl App {
             }
             PointerEventKind::Release { button, .. } => {
                 self.pressed = None;
-                if let Some(mode) = self.mouse_mode() {
-                    let (col, row, _) = self.cell_at(x, y);
+                if let Some(mode) = self.mouse_mode(id) {
+                    let (col, row, _) = self.cell_in(id, x, y);
                     let b = match button {
                         BTN_LEFT => 0,
                         BTN_MIDDLE => 1,
                         BTN_RIGHT => 2,
                         _ => return,
                     };
-                    self.report(mode, b, col, row, false);
+                    self.report(id, mode, b, col, row, false);
                     return;
                 }
                 if button == BTN_LEFT && self.selecting {
                     self.selecting = false;
                     let text = {
-                        let mut t = self.term.lock();
+                        let mut t = self.panes[&id].term.lock();
                         // a plain click with no drag leaves nothing selected
                         if t.selection.as_ref().is_some_and(|s| s.is_empty()) {
                             t.selection = None;
@@ -963,18 +1349,21 @@ impl App {
                     self.scroll_acc -= n as f64 * self.font.cell_h as f64;
                     n
                 };
+                // the wheel scrolls the pane under the pointer, focused or not
+                let Some(id) = under else { return };
                 if lines == 0 {
                     return;
                 }
-                let (col, row, _) = self.cell_at(x, y);
-                if let Some(mode) = self.mouse_mode() {
+                let (col, row, _) = self.cell_in(id, x, y);
+                if let Some(mode) = self.mouse_mode(id) {
                     let b = if lines < 0 { 64 } else { 65 };
                     for _ in 0..lines.unsigned_abs() {
-                        self.report(mode, b, col, row, true);
+                        self.report(id, mode, b, col, row, true);
                     }
                     return;
                 }
-                let mode = *self.term.lock().mode();
+                let term = self.panes[&id].term.clone();
+                let mode = *term.lock().mode();
                 if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
                     let up = lines < 0;
                     let app = mode.contains(TermMode::APP_CURSOR);
@@ -984,32 +1373,41 @@ impl App {
                         (false, true) => b"\x1bOB",
                         (false, false) => b"\x1b[B",
                     };
-                    self.send(seq.repeat(lines.unsigned_abs() as usize));
+                    self.send_to(id, seq.repeat(lines.unsigned_abs() as usize));
                     return;
                 }
-                self.term.lock().scroll_display(Scroll::Delta(-lines));
+                term.lock().scroll_display(Scroll::Delta(-lines));
                 self.request_redraw();
             }
         }
     }
 
-    // ── events from the terminal thread ──
+    // ── events from the terminal threads ──
 
-    fn term_event(&mut self, ev: TermEvent) {
+    fn term_event(&mut self, id: usize, ev: TermEvent) {
+        let Some(pane) = self.panes.get_mut(&id) else { return };
         match ev {
             TermEvent::Wakeup => self.request_redraw(),
-            TermEvent::Title(t) => self.window.set_title(t),
-            TermEvent::ResetTitle => self.window.set_title("nanterm"),
-            TermEvent::PtyWrite(s) => self.send(s.into_bytes()),
+            TermEvent::Title(t) => {
+                pane.title = t;
+                self.update_title();
+                self.request_redraw();
+            }
+            TermEvent::ResetTitle => {
+                pane.title = "nanterm".into();
+                self.update_title();
+                self.request_redraw();
+            }
+            TermEvent::PtyWrite(s) => self.send_to(id, s.into_bytes()),
             TermEvent::ClipboardStore(ty, text) => {
                 Self::copy(&text, ty == alacritty_terminal::term::ClipboardType::Selection);
             }
             TermEvent::ClipboardLoad(ty, fmt) => {
                 let text = Self::clipboard(ty == alacritty_terminal::term::ClipboardType::Selection);
-                self.send(fmt(&text).into_bytes());
+                self.send_to(id, fmt(&text).into_bytes());
             }
             TermEvent::ColorRequest(i, fmt) => {
-                let c = self.term.lock().colors()[i].map(pack).unwrap_or_else(|| {
+                let c = pane.term.lock().colors()[i].map(pack).unwrap_or_else(|| {
                     if i < 256 {
                         indexed(i as u8)
                     } else {
@@ -1020,15 +1418,15 @@ impl App {
                         }
                     }
                 });
-                self.send(fmt(unpack(c)).into_bytes());
+                self.send_to(id, fmt(unpack(c)).into_bytes());
             }
             TermEvent::TextAreaSizeRequest(fmt) => {
-                let ws = self.window_size();
-                self.send(fmt(ws).into_bytes());
+                let ws = pane.window_size(&self.font);
+                self.send_to(id, fmt(ws).into_bytes());
             }
-            TermEvent::ChildExit(_) | TermEvent::Exit => self.exit = true,
+            TermEvent::ChildExit(_) | TermEvent::Exit => self.close_pane(id),
             // only worth telling when the user is looking elsewhere
-            TermEvent::Bell if !self.focused => {
+            TermEvent::Bell if !self.focused || id != self.focus_id() => {
                 if let Some(b) = &self.bell {
                     b.ring(Some(self.window.wl_surface()));
                 }
@@ -1037,6 +1435,7 @@ impl App {
         }
     }
 }
+
 
 /// The link around `col` in a line of cells: starts at "http://" or "https://",
 /// ends at a space or a quote; trailing punctuation is left out.
@@ -1114,7 +1513,15 @@ impl WindowHandler for App {
             self.resize(w, h);
         }
         if first {
-            self.start_shell();
+            let opts = self.first.take();
+            let area = self.pane_area();
+            match self.new_pane(opts, None, area) {
+                Some(id) => {
+                    self.tabs.push(Tab { root: Node::Leaf(id), focus: id });
+                    self.relayout();
+                }
+                None => std::process::exit(1),
+            }
         }
         self.frame_pending = false;
         self.draw();
@@ -1176,8 +1583,9 @@ impl KeyboardHandler for App {
 impl App {
     fn focus(&mut self, on: bool) {
         self.focused = on;
+        let Some(p) = self.panes.get(&self.focus_id()) else { return };
         let report = {
-            let mut t = self.term.lock();
+            let mut t = p.term.lock();
             t.is_focused = on;
             t.mode().contains(TermMode::FOCUS_IN_OUT)
         };
@@ -1249,7 +1657,12 @@ fn usage() -> ! {
         "nanterm {}: NaN desktop's terminal\n\n\
          usage: nanterm [-d DIR] [-T TITLE] [--app-id ID] [-e COMMAND ARGS...]\n\n\
          keys:  ctrl+shift+c/v copy/paste   shift+insert paste selection\n\
-         \x20      shift+pgup/pgdn scrollback   ctrl+plus/minus/0 font size\n\n\
+         \x20      shift+pgup/pgdn scrollback   ctrl+plus/minus/0 font size\n\
+         \x20      ctrl+shift+f search          ctrl+shift+n new window\n\
+         \x20      ctrl+shift+t new tab         ctrl+tab, ctrl+pgup/pgdn switch tabs\n\
+         \x20      ctrl+shift+e split beside    ctrl+shift+o split below\n\
+         \x20      ctrl+shift+arrows focus      ctrl+shift+alt+arrows move the divider\n\
+         \x20      ctrl+shift+w close the pane\n\n\
          env:   NANTERM_FONT, NANTERM_FONT_SIZE (else NANDE_FONT, NANDE_FONT_SIZE)",
         env!("CARGO_PKG_VERSION")
     );
@@ -1322,12 +1735,8 @@ fn main() {
     window.set_min_size(Some((120, 60)));
     window.commit();
 
-    // the terminal and its shell
-    let (tx, rx) = channel::<TermEvent>();
-    let proxy = Proxy(tx);
-    let (cols, lines) = (80usize, 24usize);
-    let config = Config { scrolling_history: 10_000, ..Config::default() };
-    let term = Arc::new(FairMutex::new(Term::new(config, &Size { cols, lines }, proxy.clone())));
+    // the first shell starts when the window has its size
+    let (tx, rx) = channel::<(usize, TermEvent)>();
     tty::setup_env();
     std::env::set_var("TERM_PROGRAM", "nanterm");
     let opts = tty::Options {
@@ -1339,8 +1748,8 @@ fn main() {
 
     handle
         .insert_source(rx, |ev, _, app: &mut App| {
-            if let ChannelEvent::Msg(ev) = ev {
-                app.term_event(ev);
+            if let ChannelEvent::Msg((id, ev)) = ev {
+                app.term_event(id, ev);
             }
         })
         .expect("term channel");
@@ -1362,15 +1771,20 @@ fn main() {
         keyboard: None,
         pointer: None,
         font,
-        term,
-        pty: None,
-        shell_pid: None,
-        shell: Some((opts, proxy)),
+        panes: HashMap::new(),
+        next_pane: 1,
+        tabs: Vec::new(),
+        tab: 0,
+        dividers: Vec::new(),
+        tab_hits: Vec::new(),
+        events: tx,
+        first: Some(opts),
+        title: String::new(),
         mods: Modifiers::default(),
         width: 0,
         height: 0,
-        cols,
-        lines,
+        cols: 80,
+        lines: 24,
         pixels: Vec::new(),
         shown: Vec::new(),
         configured: false,
@@ -1392,7 +1806,9 @@ fn main() {
             break;
         }
     }
-    if let Some(p) = &app.pty {
-        let _ = p.send(Msg::Shutdown);
+    for p in app.panes.values() {
+        if let Some(pty) = &p.pty {
+            let _ = pty.send(Msg::Shutdown);
+        }
     }
 }
