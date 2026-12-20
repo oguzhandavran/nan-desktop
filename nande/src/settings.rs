@@ -54,6 +54,7 @@ pub const ITEMS: &[Item] = &[
     it("night light", "turn on at", "night_light.from", Kind::Text(""), ""),
     it("night light", "turn off at", "night_light.to", Kind::Text(""), ""),
     it("battery", "warn at", "battery.warn", Kind::Int(15, 5, 50, 5), "%"),
+    it("disks", "mount usb disks", "general.automount", Kind::Bool(true), ""),
 ];
 
 pub struct Settings {

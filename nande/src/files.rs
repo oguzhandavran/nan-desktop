@@ -88,6 +88,9 @@ pub fn places() -> Vec<(String, PathBuf)> {
     if trash.is_dir() {
         out.push(("trash".into(), trash));
     }
+    for (name, path) in crate::disks::mounted() {
+        out.push((format!("⏏ {name}"), path));
+    }
     out.push(("root /".into(), PathBuf::from("/")));
     out
 }
@@ -526,6 +529,18 @@ impl Nan {
                 Keysym::Up | Keysym::k => f.place = f.place.saturating_sub(1),
                 Keysym::Down | Keysym::j => f.place = (f.place + 1).min(places.len() - 1),
                 Keysym::Tab | Keysym::Right | Keysym::l => f.pane = Pane::List,
+                // eject a mounted disk
+                Keysym::u => {
+                    let Some((name, path)) = places.get(f.place).cloned() else { return };
+                    if !name.starts_with('⏏') {
+                        return;
+                    }
+                    if f.dir.starts_with(&path) {
+                        f.go(home());
+                        f.pane = Pane::Places;
+                    }
+                    self.files_worker("ejecting", move || crate::disks::eject(&path));
+                }
                 Keysym::Return | Keysym::KP_Enter => {
                     if let Some((_, p)) = places.get(f.place) {
                         f.go(p.clone());

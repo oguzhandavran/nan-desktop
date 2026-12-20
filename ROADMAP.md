@@ -80,7 +80,7 @@ Gerçek, her gün kullanılabilir bir masaüstü ortamında olması gerekenler.
 - [x] **P2** Güç profilleri (performans/dengeli/tasarruf, `powerprofilesctl`; güç menüsünde)
 - [x] **P2** VPN durumu ve bağlantısı (NetworkManager üzerinden; barda `vpn ad`, wifi panelinde `v`)
 - [x] **P2** Mikrofon kullanımda göstergesi (barda kırmızı `mic <uygulama>`)
-- [ ] **P3** Disk takılınca bildirim ve bağlama (udisks)
+- [x] **P3** Disk takılınca bağlama ve bildirim (udisks); dosya yöneticisinde `⏏` yer, `u` çıkarır. `automount = false` kapatır
 - [ ] **P3** Yazıcı durumu
 
 ---

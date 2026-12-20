@@ -137,6 +137,8 @@ pub struct General {
     pub theme_apps: bool,
     /// Short character wipes on workspace switches (default on).
     pub animations: Option<bool>,
+    /// Mount USB sticks and SD cards when they are plugged in (default on).
+    pub automount: Option<bool>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]

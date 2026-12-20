@@ -7,6 +7,7 @@ mod claude;
 mod config;
 mod dropdown;
 mod files;
+mod disks;
 mod emoji;
 mod gamma;
 mod tasks;
@@ -255,6 +256,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         event_loop.handle().insert_source(rx, |event, _, state: &mut Nan| {
             if let channel::Event::Msg(e) = event {
                 state.polkit_event(e);
+            }
+        })?;
+    }
+    // removable disks: mount and tell
+    if state.config.general.automount.unwrap_or(true) && (!nested || std::env::var_os("NANDE_DISKS").is_some()) {
+        let (tx, rx) = channel::channel::<disks::Event>();
+        disks::start(tx);
+        event_loop.handle().insert_source(rx, |event, _, state: &mut Nan| {
+            if let channel::Event::Msg(e) = event {
+                match e {
+                    disks::Event::Mounted { label, path, size } => {
+                        let size = if size > 0 { format!("  ({})", files::human(size)) } else { String::new() };
+                        state.toast("disk", &format!("{label}{size}\nmounted at {path}\nmod+e to browse"), false);
+                    }
+                    disks::Event::Failed { label, error } => state.toast("disk", &format!("{label}: could not mount\n{error}"), true),
+                    disks::Event::Removed { label } => state.toast("disk", &format!("{label} removed"), false),
+                }
             }
         })?;
     }
