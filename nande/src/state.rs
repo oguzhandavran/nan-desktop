@@ -732,6 +732,10 @@ impl Nan {
             || self.net_panel.is_some()
             || self.center.is_some()
             || self.clip_panel.is_some()
+            || self.settings.is_some()
+            || self.files.is_some()
+            || self.tasks.is_some()
+            || self.displays.is_some()
     }
 
     pub fn find_window(&self, surface: &WlSurface) -> Option<(usize, Window)> {

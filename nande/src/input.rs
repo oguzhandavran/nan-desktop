@@ -885,6 +885,14 @@ impl Nan {
                     self.lock = Some(crate::lock::Lock::new());
                     self.launcher = None;
                     self.dashboard = false;
+                    // panels that show files or processes close behind the lock
+                    self.files = None;
+                    self.tasks = None;
+                    self.settings = None;
+                    self.color_pick = false;
+                    if self.displays.is_some() {
+                        self.toggle_displays();
+                    }
                     self.cursor_status = smithay::input::pointer::CursorImageStatus::default_named();
                     let pos = self.pointer_loc;
                     self.pointer_to(pos, 0);
