@@ -10,6 +10,7 @@ mod files;
 mod disks;
 mod emoji;
 mod gamma;
+mod printers;
 mod theme;
 mod tasks;
 mod ipc;
@@ -263,6 +264,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         })?;
     }
+    printers::start(state.printing.clone());
     // removable disks: mount and tell
     if state.config.general.automount.unwrap_or(true) && (!nested || std::env::var_os("NANDE_DISKS").is_some()) {
         let (tx, rx) = channel::channel::<disks::Event>();
@@ -387,6 +389,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.recording_tick();
         state.files_tick();
         state.tasks_tick();
+        state.printers_tick();
         TimeoutAction::ToDuration(Duration::from_millis(250))
     })?;
 

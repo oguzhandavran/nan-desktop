@@ -84,7 +84,8 @@ Gerçek, her gün kullanılabilir bir masaüstü ortamında olması gerekenler.
 - [x] **P2** VPN durumu ve bağlantısı (NetworkManager üzerinden; barda `vpn ad`, wifi panelinde `v`)
 - [x] **P2** Mikrofon kullanımda göstergesi (barda kırmızı `mic <uygulama>`)
 - [x] **P3** Disk takılınca bağlama ve bildirim (udisks); dosya yöneticisinde `⏏` yer, `u` çıkarır. `automount = false` kapatır
-- [ ] **P3** Yazıcı durumu
+- [x] **P3** Yazıcı durumu: CUPS (`lpstat`), çubukta `print N`, duran yazıcı için uyarı.
+  Bu makinede `lpstat` hata veriyor (CUPS istemci ayarı), gerçek yazıcıyla denenmedi
 
 ---
 
