@@ -196,6 +196,7 @@ pub struct Nan {
     pub settings: Option<crate::settings::Settings>,
     pub files: Option<crate::files::Files>,
     pub tasks: Option<crate::tasks::Tasks>,
+    pub displays: Option<crate::displays::Displays>,
     pub printing: std::sync::Arc<std::sync::Mutex<crate::printers::Printing>>,
     /// Printers already reported as stopped.
     pub printers_told: Vec<String>,
@@ -379,6 +380,7 @@ impl Nan {
             settings: None,
             files: None,
             tasks: None,
+            displays: None,
             printing: Default::default(),
             printers_told: Vec::new(),
             gamma: Default::default(),

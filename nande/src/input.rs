@@ -46,6 +46,8 @@ pub enum Action {
     Tasks,
     TasksKey(Keysym, Option<char>),
     ColorPicker,
+    Displays,
+    DisplaysKey(Keysym),
     SwitcherKey(Keysym),
     SwitcherCommit,
     /// Keep the screen awake (no blanking, locking or suspend while idle).
@@ -176,6 +178,7 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (false, Keysym::BackSpace) => Action::WorkspaceBack,
         (false, Keysym::s) => Action::Settings,
         (false, Keysym::e) => Action::Files,
+        (false, Keysym::p) => Action::Displays,
         (_, Keysym::minus) | (_, Keysym::KP_Subtract) => Action::FontZoom(-1),
         (_, Keysym::equal) | (_, Keysym::plus) | (_, Keysym::asterisk) | (_, Keysym::KP_Add) => Action::FontZoom(1),
         (false, Keysym::_0) => Action::FontZoom(0),
@@ -322,6 +325,14 @@ impl Nan {
                             let typed = handle.modified_sym();
                             return if pressed {
                                 FilterResult::Intercept(Action::LauncherKey(typed, typed.key_char(), mods.ctrl))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        if state.displays.is_some() && !matches!(bound, Some(Action::Displays)) {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::DisplaysKey(typed))
                             } else {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
@@ -724,6 +735,14 @@ impl Nan {
             Action::Workspace(i) => self.view(i),
             Action::ReleaseShortcuts => self.release_shortcuts(),
             Action::NightLight => self.toggle_night_light(),
+            Action::Displays => {
+                self.toggle_displays();
+                return;
+            }
+            Action::DisplaysKey(sym) => {
+                self.displays_key(sym);
+                return;
+            }
             Action::ColorPicker => {
                 self.color_picker();
                 return;

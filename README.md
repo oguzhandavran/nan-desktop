@@ -65,6 +65,7 @@ what is done and what is next is in [ROADMAP.md](ROADMAP.md).
 | `mod+e` | files: browse, open, view (i), edit (e), copy/cut/paste, trash, rename, new folder, filter, terminal here, eject (u) |
 | `ctrl+shift+esc` | tasks: running programs by cpu or memory, filter, end one |
 | `mod+shift+x` | color picker: click a pixel, its `#rrggbb` is copied |
+| `mod+p` | displays: resolution, rotation, placement, on/off (reverts in 15 s unless kept) |
 | `mod+shift+Escape` | take shortcuts back from a VM / remote desktop that grabbed them |
 | `mod+tab`, `mod+,` / `mod+.` | next layout (tile, bstack, grid, columns, scroll), fewer/more masters |
 | `mod+arrows`, `mod+shift+arrows`, `mod+shift+h/l` | focus / swap in a direction, window size |

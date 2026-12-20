@@ -544,6 +544,7 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "files" => Action::Files,
         "tasks" => Action::Tasks,
         "color_picker" => Action::ColorPicker,
+        "displays" => Action::Displays,
         "master_more" => Action::Masters(1),
         "master_less" => Action::Masters(-1),
         "grow" => Action::Grow(0.25),

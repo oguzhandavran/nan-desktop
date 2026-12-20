@@ -8,6 +8,7 @@ mod config;
 mod dropdown;
 mod files;
 mod disks;
+mod displays;
 mod emoji;
 mod gamma;
 mod printers;
@@ -390,6 +391,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.files_tick();
         state.tasks_tick();
         state.printers_tick();
+        state.displays_tick();
         TimeoutAction::ToDuration(Duration::from_millis(250))
     })?;
 
@@ -447,6 +449,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // a pixel of the bar frame (#1d3a27)
             state.pointer_loc = (55.0, 1.0).into();
             state.pick_click();
+        }
+        if v.contains("displays") {
+            state.displays = Some(displays::Displays::open(&state));
+            // "displays keep": apply what is there and keep it (writes [[output]])
+            if v.contains("keep") {
+                state.displays_key(smithay::input::keyboard::Keysym::Return);
+                state.displays_key(smithay::input::keyboard::Keysym::Return);
+            }
         }
         if v.contains("tasks") {
             state.tasks = Some(tasks::Tasks::open());

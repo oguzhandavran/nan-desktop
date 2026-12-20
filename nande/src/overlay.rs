@@ -55,6 +55,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if let Some(t) = &state.tasks {
             tasks_panel(&mut g, t);
         }
+        if let Some(d) = &state.displays {
+            displays_panel(&mut g, d);
+        }
         if let Some(s) = &state.settings {
             settings_panel(&mut g, s);
         }
@@ -156,6 +159,51 @@ fn viewer(g: &mut Grid, r: CellRect, v: &crate::files::Viewer) {
         g.text(r.x + 3, y, &format!("{name}   {} lines   {pct}%{found}", v.lines.len()), MID, None, right);
     }
     crate::ui::hint(g, r, "j/k scroll  space/b page  g/G ends  / search  n/N next  e edit  esc back");
+}
+
+// ── displays (mod+p) ──
+
+fn displays_panel(g: &mut Grid, d: &crate::displays::Displays) {
+    use crate::displays::{mode_label, FIELDS, PLACES, REVERT_SECS, ROTATIONS};
+    let want = d.rows.len() as i32 * (FIELDS.len() as i32 + 3) + 6;
+    let Some(r) = crate::ui::open(g, 62, want, 44, 10, "displays", LINE_C) else {
+        return;
+    };
+    let (left, right) = (r.x + 3, r.x + r.w - 3);
+    let mut y = r.y + 2;
+    for (ri, row) in d.rows.iter().enumerate() {
+        let head = if row.desc.is_empty() { row.name.clone() } else { format!("{}  {}", row.name, row.desc) };
+        g.text(left, y, &head, if row.on { ACCENT } else { MID }, None, right);
+        y += 1;
+        for (fi, field) in FIELDS.iter().enumerate() {
+            let sel = d.sel == (ri, fi) && d.pending.is_none();
+            let val = match fi {
+                0 => row.modes.get(row.mode).map(|m| mode_label(*m)).unwrap_or_else(|| "-".into()),
+                1 => ROTATIONS[row.rotation].to_string(),
+                2 => PLACES[row.place].to_string(),
+                _ => if row.on { "on".into() } else { "off".into() },
+            };
+            let x = g.text(left + 2, y, field, if sel { FG } else { MID }, None, right);
+            let _ = x;
+            let vx = left + 14;
+            if sel {
+                let label = format!("< {val} >");
+                g.text(vx, y, &label, BG, Some(ACCENT), right);
+            } else {
+                g.text(vx + 2, y, &val, FG, None, right);
+            }
+            y += 1;
+        }
+        y += 1;
+    }
+    let sy = r.y + r.h - 2;
+    if let Some((t, _)) = &d.pending {
+        let left_s = REVERT_SECS.saturating_sub(t.elapsed().as_secs());
+        g.text(left, sy, &format!("keep these settings?  enter keep  esc go back  ({left_s})"), ORANGE_C, None, right);
+    } else if let Some((m, err)) = &d.status {
+        g.text(left, sy, m, if *err { RED } else { MID }, None, right);
+    }
+    crate::ui::hint(g, r, "up/down field  left/right change  enter apply  esc close");
 }
 
 // ── tasks (ctrl+shift+escape) ──
