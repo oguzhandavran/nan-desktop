@@ -41,6 +41,8 @@ pub enum Action {
     FontZoom(i32),
     Settings,
     SettingsKey(Keysym, Option<char>),
+    Files,
+    FilesKey(Keysym, Option<char>, bool),
     SwitcherKey(Keysym),
     SwitcherCommit,
     /// Keep the screen awake (no blanking, locking or suspend while idle).
@@ -167,6 +169,7 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (false, Keysym::u) => Action::FocusUrgent,
         (false, Keysym::BackSpace) => Action::WorkspaceBack,
         (false, Keysym::s) => Action::Settings,
+        (false, Keysym::e) => Action::Files,
         (_, Keysym::minus) | (_, Keysym::KP_Subtract) => Action::FontZoom(-1),
         (_, Keysym::equal) | (_, Keysym::plus) | (_, Keysym::asterisk) | (_, Keysym::KP_Add) => Action::FontZoom(1),
         (false, Keysym::_0) => Action::FontZoom(0),
@@ -306,6 +309,14 @@ impl Nan {
                             let typed = handle.modified_sym();
                             return if pressed {
                                 FilterResult::Intercept(Action::LauncherKey(typed, typed.key_char(), mods.ctrl))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        if state.files.is_some() && !matches!(bound, Some(Action::Files)) {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::FilesKey(typed, typed.key_char(), mods.ctrl))
                             } else {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
@@ -686,6 +697,14 @@ impl Nan {
             Action::Workspace(i) => self.view(i),
             Action::ReleaseShortcuts => self.release_shortcuts(),
             Action::NightLight => self.toggle_night_light(),
+            Action::Files => {
+                self.toggle_files();
+                return;
+            }
+            Action::FilesKey(sym, ch, ctrl) => {
+                self.files_key(sym, ch, ctrl);
+                return;
+            }
             Action::Settings => {
                 self.toggle_settings();
                 return;

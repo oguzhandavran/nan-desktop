@@ -135,6 +135,14 @@ fn extras(query: &str) -> Vec<Entry> {
     }
     // NaNDE's own settings panel
     let lq = q.to_lowercase();
+    if lq.len() >= 3 && ["files", "dosyalar", "file manager"].iter().any(|w| w.starts_with(&lq)) {
+        return vec![Entry {
+            label: "NaNDE files".into(),
+            detail: "the built-in file manager".into(),
+            cmd: vec!["nande".into(), "msg".into(), "files".into()],
+            complete: None,
+        }];
+    }
     if lq.len() >= 3 && ["settings", "ayarlar", "preferences"].iter().any(|w| w.starts_with(&lq)) {
         return vec![Entry {
             label: "NaNDE settings".into(),

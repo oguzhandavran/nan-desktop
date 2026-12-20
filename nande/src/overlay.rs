@@ -49,6 +49,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if let Some(sw) = &state.switcher {
             switcher(&mut g, state, sw);
         }
+        if let Some(f) = &state.files {
+            files_panel(&mut g, f);
+        }
         if let Some(s) = &state.settings {
             settings_panel(&mut g, s);
         }
@@ -97,6 +100,127 @@ fn wipe(g: &mut Grid, t: f32, dir: i32) {
             g.put_bg(x, y, *ch, shade, BG);
         }
     }
+}
+
+// ── files (mod+e) ──
+
+fn files_panel(g: &mut Grid, f: &crate::files::Files) {
+    use crate::files::{human, places, when, Input, Pane};
+    let w = (g.cols - 6).min(140);
+    let h = (g.rows - 4).min(46);
+    let Some(r) = crate::ui::open(g, w, h, 50, 12, "files", LINE_C) else {
+        return;
+    };
+    let right_edge = r.x + r.w - 2;
+    // path line
+    let home = crate::files::home();
+    let path = match f.dir.strip_prefix(&home) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => f.dir.display().to_string(),
+    };
+    g.text(r.x + 3, r.y + 1, &path, ACCENT, None, right_edge);
+    if !f.filter.is_empty() {
+        let tag = format!(" filter: {} ", f.filter);
+        let x = right_edge - tag.chars().count() as i32;
+        g.text(x, r.y + 1, &tag, BG, Some(ACCENT), right_edge);
+    }
+    crate::ui::rule(g, r, r.y + 2);
+
+    // columns: places | list | preview
+    let top = r.y + 3;
+    let bottom = r.y + r.h - 3;
+    let rows = (bottom - top).max(1) as usize;
+    let pw = 16;
+    let show_preview = r.w >= 90;
+    let prev_w = if show_preview { (r.w / 3).min(48) } else { 0 };
+    let lx = r.x + 2 + pw + 1;
+    let lw = r.w - pw - prev_w - 5;
+    for y in top..bottom {
+        g.put(lx - 1, y, '│', DIM);
+        if show_preview {
+            g.put(lx + lw, y, '│', DIM);
+        }
+    }
+
+    // places
+    for (i, (name, _)) in places().iter().enumerate().take(rows) {
+        let y = top + i as i32;
+        let sel = f.pane == Pane::Places && i == f.place;
+        let here = places().get(i).is_some_and(|(_, p)| *p == f.dir);
+        let color = if sel { BG } else if here { ACCENT } else { MID };
+        if sel {
+            g.fill(CellRect::new(r.x + 2, y, pw, 1), ' ', BG, FG);
+        }
+        g.text(r.x + 3, y, name, color, if sel { Some(FG) } else { None }, r.x + 2 + pw);
+    }
+
+    // the folder
+    let first = f.sel.saturating_sub(rows.saturating_sub(1));
+    let name_w = (lw - 22).max(8);
+    for (row, &ei) in f.shown.iter().skip(first).take(rows).enumerate() {
+        let e = &f.entries[ei];
+        let y = top + row as i32;
+        let i = first + row;
+        let sel = i == f.sel;
+        let marked = f.marked.iter().any(|m| m.file_name().is_some_and(|n| n.to_string_lossy() == e.name) && m.parent() == Some(f.dir.as_path()));
+        let focus = f.pane == Pane::List;
+        let bg = if sel && focus { Some(FG) } else if sel { Some(DIM) } else { None };
+        if let Some(b) = bg {
+            g.fill(CellRect::new(lx, y, lw, 1), ' ', BG, b);
+        }
+        let fg = if sel && focus { BG } else if marked { ORANGE_C } else if e.dir { ACCENT } else { FG };
+        let mark = if marked { "*" } else { " " };
+        let name = if e.dir { format!("{mark}{}/", e.name) } else if e.link { format!("{mark}{}@", e.name) } else { format!("{mark}{}", e.name) };
+        g.text(lx, y, &name, fg, bg, lx + name_w);
+        let size = if e.dir { String::new() } else { human(e.size) };
+        let dim = if sel && focus { BG } else { MID };
+        g.text(lx + name_w + 1, y, &format!("{size:>7}"), dim, bg, lx + lw);
+        g.text(lx + lw - 13, y, &when(e.modified), dim, bg, lx + lw);
+    }
+    if f.shown.is_empty() {
+        let msg = if f.filter.is_empty() { "empty folder" } else { "nothing matches" };
+        g.text(lx + 1, top, msg, MID, None, lx + lw);
+    }
+
+    // preview
+    if show_preview {
+        let px = lx + lw + 2;
+        let lines = f.preview_lines(rows);
+        if let Some(e) = f.selected() {
+            g.text(px, top, &e.name, FG, None, right_edge);
+        }
+        for (i, l) in lines.iter().enumerate().take(rows.saturating_sub(2)) {
+            let color = if i < 2 { MID } else { DIM_TEXT };
+            g.text(px, top + 2 + i as i32, l, color, None, right_edge);
+        }
+    }
+
+    // status / input line
+    crate::ui::rule(g, r, bottom);
+    let y = bottom + 1;
+    if let Some((kind, text)) = &f.input {
+        let label = match kind {
+            Input::Filter => "filter: ".to_string(),
+            Input::Rename => "rename to: ".to_string(),
+            Input::NewFolder => "new folder: ".to_string(),
+            Input::Confirm => format!("move {} to the trash? y/n ", if f.marked.is_empty() { 1 } else { f.marked.len() }),
+        };
+        let x = g.text(r.x + 3, y, &label, FG, None, right_edge);
+        let x = g.text(x, y, text, ACCENT, None, right_edge);
+        g.put_bg(x, y, ' ', BG, ACCENT);
+    } else if let Some((m, err)) = f.status.lock().unwrap().clone() {
+        g.text(r.x + 3, y, &m, if err { RED } else { MID }, None, right_edge);
+    } else {
+        let n = f.shown.len();
+        let info = match (&f.clip, f.marked.len()) {
+            (_, m) if m > 0 => format!("{n} items, {m} marked"),
+            (Some((c, cut)), _) => format!("{n} items   {} {} (v pastes)", c.len(), if *cut { "cut" } else { "copied" }),
+            _ => format!("{n} items"),
+        };
+        g.text(r.x + 3, y, &info, MID, None, right_edge);
+    }
+    crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  d trash  r rename  n folder  / filter  . hidden  t terminal  tab places");
 }
 
 // ── settings (mod+s) ──
@@ -786,6 +910,8 @@ fn float_frames(g: &mut Grid, state: &Nan, si: usize) {
 
 // ── weather (layout after ascii-magic-art "weather-city-widget", MIT) ──
 
+const ORANGE_C: Rgb = crate::desktop::ORANGE;
+const DIM_TEXT: Rgb = crate::desktop::SUBTLE;
 const W_TEXT: Rgb = crate::desktop::TEXT;
 const W_DIM: Rgb = crate::desktop::SUBTLE;
 const W_BLUE: Rgb = crate::desktop::BLUE;

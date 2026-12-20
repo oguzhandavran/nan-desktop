@@ -1,0 +1,643 @@
+//! The built-in file manager (mod+e): places on the left, the folder in the
+//! middle, a preview on the right. Keyboard first, in the same grid as every
+//! other panel. Copy, move and delete run on a worker thread; delete moves to
+//! the freedesktop trash so it can be undone from any other file manager.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
+
+use smithay::input::keyboard::Keysym;
+
+use crate::state::Nan;
+
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub name: String,
+    pub dir: bool,
+    pub link: bool,
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Pane {
+    Places,
+    List,
+}
+
+#[derive(Clone, PartialEq)]
+pub enum Input {
+    Filter,
+    Rename,
+    NewFolder,
+    /// "delete N items? y/n"
+    Confirm,
+}
+
+pub struct Files {
+    pub dir: PathBuf,
+    pub entries: Vec<Entry>,
+    /// Indices into `entries` after the filter.
+    pub shown: Vec<usize>,
+    pub sel: usize,
+    pub pane: Pane,
+    pub place: usize,
+    pub hidden: bool,
+    pub filter: String,
+    pub input: Option<(Input, String)>,
+    /// Marked for copy/move: (paths, cut)
+    pub clip: Option<(Vec<PathBuf>, bool)>,
+    pub marked: Vec<PathBuf>,
+    /// Text preview of the selection, cached by path.
+    pub preview: std::cell::RefCell<Option<(PathBuf, Vec<String>)>>,
+    /// Status line and whether it is an error.
+    pub status: Arc<Mutex<Option<(String, bool)>>>,
+    /// A worker finished: reload the folder.
+    pub stale: Arc<Mutex<bool>>,
+    /// Folders visited, for going back to the same row.
+    history: Vec<(PathBuf, String)>,
+}
+
+pub fn home() -> PathBuf {
+    PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()))
+}
+
+/// Home, the XDG user folders that exist, and the root.
+pub fn places() -> Vec<(String, PathBuf)> {
+    let home = home();
+    let mut out = vec![("home".to_string(), home.clone())];
+    let dirs = std::fs::read_to_string(home.join(".config/user-dirs.dirs")).unwrap_or_default();
+    for (key, label) in [
+        ("DESKTOP", "desktop"),
+        ("DOWNLOAD", "downloads"),
+        ("DOCUMENTS", "documents"),
+        ("PICTURES", "pictures"),
+        ("VIDEOS", "videos"),
+        ("MUSIC", "music"),
+    ] {
+        let path = dirs
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("XDG_{key}_DIR=")))
+            .map(|v| PathBuf::from(v.trim_matches('"').replace("$HOME", &home.to_string_lossy())));
+        if let Some(p) = path.filter(|p| p.is_dir() && *p != home) {
+            out.push((label.to_string(), p));
+        }
+    }
+    let trash = home.join(".local/share/Trash/files");
+    if trash.is_dir() {
+        out.push(("trash".into(), trash));
+    }
+    out.push(("root /".into(), PathBuf::from("/")));
+    out
+}
+
+fn read_dir(dir: &Path) -> Result<Vec<Entry>, String> {
+    let rd = std::fs::read_dir(dir).map_err(|e| e.to_string())?;
+    let mut v: Vec<Entry> = rd
+        .flatten()
+        .map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let link = e.file_type().is_ok_and(|t| t.is_symlink());
+            let meta = std::fs::metadata(e.path()).ok();
+            Entry {
+                name,
+                dir: meta.as_ref().is_some_and(|m| m.is_dir()),
+                link,
+                size: meta.as_ref().map(|m| m.len()).unwrap_or(0),
+                modified: meta.and_then(|m| m.modified().ok()),
+            }
+        })
+        .collect();
+    // folders first, then by name, case ignored
+    v.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    Ok(v)
+}
+
+pub fn human(n: u64) -> String {
+    let units = ["B", "K", "M", "G", "T"];
+    let mut v = n as f64;
+    let mut u = 0;
+    while v >= 1024.0 && u < units.len() - 1 {
+        v /= 1024.0;
+        u += 1;
+    }
+    if u == 0 {
+        format!("{n}B")
+    } else {
+        format!("{v:.1}{}", units[u])
+    }
+}
+
+/// "12 dec 14:03", or with the year when it is not this year.
+pub fn when(t: Option<SystemTime>) -> String {
+    let Some(t) = t else { return String::new() };
+    let dt: chrono::DateTime<chrono::Local> = t.into();
+    let now = chrono::Local::now();
+    if chrono::Datelike::year(&dt) == chrono::Datelike::year(&now) {
+        dt.format("%d %b %H:%M").to_string().to_lowercase()
+    } else {
+        dt.format("%d %b  %Y").to_string().to_lowercase()
+    }
+}
+
+impl Files {
+    pub fn open(dir: Option<PathBuf>) -> Self {
+        let mut f = Files {
+            dir: dir.unwrap_or_else(home),
+            entries: Vec::new(),
+            shown: Vec::new(),
+            sel: 0,
+            pane: Pane::List,
+            place: 0,
+            hidden: false,
+            filter: String::new(),
+            input: None,
+            clip: None,
+            marked: Vec::new(),
+            preview: Default::default(),
+            status: Arc::default(),
+            stale: Arc::default(),
+            history: Vec::new(),
+        };
+        f.reload();
+        f
+    }
+
+    fn say(&self, msg: impl Into<String>, err: bool) {
+        *self.status.lock().unwrap() = Some((msg.into(), err));
+    }
+
+    pub fn reload(&mut self) {
+        let keep = self.selected().map(|e| e.name.clone());
+        match read_dir(&self.dir) {
+            Ok(v) => self.entries = v,
+            Err(e) => {
+                self.entries.clear();
+                self.say(format!("{}: {e}", self.dir.display()), true);
+            }
+        }
+        self.refilter();
+        if let Some(name) = keep {
+            self.select_name(&name);
+        }
+        *self.preview.borrow_mut() = None;
+    }
+
+    pub fn refilter(&mut self) {
+        let f = self.filter.to_lowercase();
+        self.shown = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| self.hidden || !e.name.starts_with('.'))
+            .filter(|(_, e)| f.is_empty() || e.name.to_lowercase().contains(&f))
+            .map(|(i, _)| i)
+            .collect();
+        self.sel = self.sel.min(self.shown.len().saturating_sub(1));
+    }
+
+    fn select_name(&mut self, name: &str) {
+        if let Some(i) = self.shown.iter().position(|&i| self.entries[i].name == name) {
+            self.sel = i;
+        }
+    }
+
+    pub fn selected(&self) -> Option<&Entry> {
+        self.shown.get(self.sel).map(|&i| &self.entries[i])
+    }
+
+    pub fn selected_path(&self) -> Option<PathBuf> {
+        self.selected().map(|e| self.dir.join(&e.name))
+    }
+
+    /// What an operation acts on: the marked files, else the selection.
+    fn targets(&self) -> Vec<PathBuf> {
+        if self.marked.is_empty() {
+            self.selected_path().into_iter().collect()
+        } else {
+            self.marked.clone()
+        }
+    }
+
+    pub fn go(&mut self, dir: PathBuf) {
+        let from = self.selected().map(|e| e.name.clone()).unwrap_or_default();
+        self.history.push((self.dir.clone(), from));
+        self.dir = dir;
+        self.sel = 0;
+        self.filter.clear();
+        self.marked.clear();
+        self.reload();
+    }
+
+    pub fn up(&mut self) {
+        let Some(parent) = self.dir.parent().map(Path::to_path_buf) else { return };
+        let name = self.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        self.dir = parent;
+        self.sel = 0;
+        self.filter.clear();
+        self.marked.clear();
+        self.reload();
+        self.select_name(&name);
+    }
+
+    pub fn back(&mut self) {
+        if let Some((dir, name)) = self.history.pop() {
+            self.dir = dir;
+            self.sel = 0;
+            self.filter.clear();
+            self.reload();
+            self.select_name(&name);
+        }
+    }
+
+    /// Text lines for the preview pane (computed lazily, cached).
+    pub fn preview_lines(&self, max: usize) -> Vec<String> {
+        let Some(path) = self.selected_path() else { return Vec::new() };
+        if let Some((p, lines)) = self.preview.borrow().as_ref() {
+            if *p == path {
+                return lines.clone();
+            }
+        }
+        let lines = preview(&path, max);
+        *self.preview.borrow_mut() = Some((path, lines.clone()));
+        lines
+    }
+
+    fn move_sel(&mut self, d: isize) {
+        let n = self.shown.len() as isize;
+        if n > 0 {
+            self.sel = (self.sel as isize + d).clamp(0, n - 1) as usize;
+        }
+    }
+}
+
+fn preview(path: &Path, max: usize) -> Vec<String> {
+    let Ok(meta) = std::fs::metadata(path) else { return vec!["(unreadable)".into()] };
+    if meta.is_dir() {
+        let mut v: Vec<String> = match std::fs::read_dir(path) {
+            Ok(rd) => rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect(),
+            Err(e) => return vec![e.to_string()],
+        };
+        v.sort_by_key(|n| n.to_lowercase());
+        let n = v.len();
+        let mut out = vec![format!("{n} items")];
+        out.push(String::new());
+        out.extend(v.into_iter().take(max.saturating_sub(2)));
+        return out;
+    }
+    let mut out = vec![human(meta.len()), String::new()];
+    // text: the first lines; anything with NUL bytes is binary
+    let mut buf = vec![0u8; 8192];
+    let n = std::fs::File::open(path).and_then(|mut f| std::io::Read::read(&mut f, &mut buf)).unwrap_or(0);
+    buf.truncate(n);
+    if buf.contains(&0) {
+        let kind = mime_guess(path, &buf);
+        out.push(kind.to_string());
+        return out;
+    }
+    let text = String::from_utf8_lossy(&buf);
+    out.extend(text.lines().take(max.saturating_sub(2)).map(|l| l.replace('\t', "    ")));
+    out
+}
+
+fn mime_guess(path: &Path, head: &[u8]) -> &'static str {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if head.starts_with(b"\x89PNG") || head.starts_with(b"\xff\xd8") || head.starts_with(b"GIF8") || ext == "webp" {
+        "image"
+    } else if head.starts_with(b"%PDF") {
+        "pdf document"
+    } else if head.starts_with(b"PK") {
+        "zip archive"
+    } else if head.starts_with(b"\x7fELF") {
+        "program"
+    } else if ["mp4", "mkv", "webm", "mov", "avi"].contains(&ext.as_str()) {
+        "video"
+    } else if ["mp3", "flac", "ogg", "opus", "wav", "m4a"].contains(&ext.as_str()) {
+        "audio"
+    } else {
+        "binary file"
+    }
+}
+
+/// Copy a file or a folder tree.
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(from)?;
+    if meta.file_type().is_symlink() {
+        let target = std::fs::read_link(from)?;
+        std::os::unix::fs::symlink(target, to)
+    } else if meta.is_dir() {
+        std::fs::create_dir_all(to)?;
+        for e in std::fs::read_dir(from)? {
+            let e = e?;
+            copy_tree(&e.path(), &to.join(e.file_name()))?;
+        }
+        Ok(())
+    } else {
+        std::fs::copy(from, to).map(|_| ())
+    }
+}
+
+/// "name", "name (2)", "name (3)" ... the first that does not exist yet.
+fn free_name(dir: &Path, name: &str) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (name.to_string(), String::new()),
+    };
+    (2..).map(|i| dir.join(format!("{stem} ({i}){ext}"))).find(|p| !p.exists()).unwrap()
+}
+
+/// Move to the freedesktop trash: files/ plus an info/ record.
+fn trash(path: &Path) -> std::io::Result<()> {
+    let base = home().join(".local/share/Trash");
+    let (files, info) = (base.join("files"), base.join("info"));
+    std::fs::create_dir_all(&files)?;
+    std::fs::create_dir_all(&info)?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+    let dest = free_name(&files, &name);
+    let dest_name = dest.file_name().unwrap().to_string_lossy().into_owned();
+    let abs = std::fs::canonicalize(path)?;
+    let date = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S");
+    std::fs::write(info.join(format!("{dest_name}.trashinfo")), format!("[Trash Info]\nPath={}\nDeletionDate={date}\n", abs.display()))?;
+    if std::fs::rename(path, &dest).is_err() {
+        // another filesystem: copy, then remove
+        copy_tree(path, &dest)?;
+        if path.is_dir() {
+            std::fs::remove_dir_all(path)?;
+        } else {
+            std::fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
+impl Nan {
+    pub fn toggle_files(&mut self) {
+        self.files = match self.files {
+            Some(_) => None,
+            None => Some(Files::open(None)),
+        };
+    }
+
+    fn files_worker(&mut self, label: &str, job: impl FnOnce() -> Result<String, String> + Send + 'static) {
+        let Some(f) = self.files.as_ref() else { return };
+        let (status, stale) = (f.status.clone(), f.stale.clone());
+        *status.lock().unwrap() = Some((format!("{label}.."), false));
+        std::thread::spawn(move || {
+            let r = job();
+            *status.lock().unwrap() = Some(match r {
+                Ok(m) => (m, false),
+                Err(e) => (e, true),
+            });
+            *stale.lock().unwrap() = true;
+        });
+    }
+
+    pub fn files_key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool) {
+        let Some(f) = self.files.as_mut() else { return };
+        // text entry: filter, rename, new folder, confirm
+        if let Some((kind, text)) = f.input.as_mut() {
+            let kind = kind.clone();
+            match sym {
+                Keysym::Escape => {
+                    if kind == Input::Filter {
+                        f.filter.clear();
+                        f.refilter();
+                    }
+                    f.input = None;
+                }
+                Keysym::Return | Keysym::KP_Enter => {
+                    let text = text.trim().to_string();
+                    f.input = None;
+                    match kind {
+                        Input::Filter => {}
+                        Input::Rename => {
+                            if let Some(p) = f.selected_path().filter(|_| !text.is_empty() && !text.contains('/')) {
+                                let to = f.dir.join(&text);
+                                match std::fs::rename(&p, &to) {
+                                    Ok(()) => {
+                                        f.reload();
+                                        f.select_name(&text);
+                                    }
+                                    Err(e) => f.say(format!("rename: {e}"), true),
+                                }
+                            }
+                        }
+                        Input::NewFolder => {
+                            if !text.is_empty() && !text.contains('/') {
+                                match std::fs::create_dir(f.dir.join(&text)) {
+                                    Ok(()) => {
+                                        f.reload();
+                                        f.select_name(&text);
+                                    }
+                                    Err(e) => f.say(format!("new folder: {e}"), true),
+                                }
+                            }
+                        }
+                        Input::Confirm => {}
+                    }
+                }
+                Keysym::BackSpace => {
+                    text.pop();
+                    if kind == Input::Filter {
+                        f.filter = text.clone();
+                        f.refilter();
+                    }
+                }
+                _ if kind == Input::Confirm => {
+                    let yes = matches!(ch, Some('y') | Some('Y') | Some('e') | Some('E'));
+                    f.input = None;
+                    if yes {
+                        let targets = f.targets();
+                        f.marked.clear();
+                        self.files_worker("moving to trash", move || {
+                            for p in &targets {
+                                trash(p).map_err(|e| format!("{}: {e}", p.display()))?;
+                            }
+                            Ok(format!("{} moved to the trash", targets.len()))
+                        });
+                    }
+                }
+                _ => {
+                    if let Some(c) = ch.filter(|c| !c.is_control()) {
+                        text.push(c);
+                        if kind == Input::Filter {
+                            f.filter = text.clone();
+                            f.sel = 0;
+                            f.refilter();
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+        if f.pane == Pane::Places {
+            let places = places();
+            match sym {
+                Keysym::Escape | Keysym::q => self.files = None,
+                Keysym::Up | Keysym::k => f.place = f.place.saturating_sub(1),
+                Keysym::Down | Keysym::j => f.place = (f.place + 1).min(places.len() - 1),
+                Keysym::Tab | Keysym::Right | Keysym::l => f.pane = Pane::List,
+                Keysym::Return | Keysym::KP_Enter => {
+                    if let Some((_, p)) = places.get(f.place) {
+                        f.go(p.clone());
+                        f.pane = Pane::List;
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+
+        let page = 10;
+        match sym {
+            Keysym::Escape if !f.marked.is_empty() => f.marked.clear(),
+            Keysym::Escape | Keysym::q => self.files = None,
+            Keysym::Up | Keysym::k => f.move_sel(-1),
+            Keysym::Down | Keysym::j => f.move_sel(1),
+            Keysym::Page_Up => f.move_sel(-page),
+            Keysym::Page_Down => f.move_sel(page),
+            Keysym::Home | Keysym::g => f.sel = 0,
+            Keysym::End | Keysym::G => f.sel = f.shown.len().saturating_sub(1),
+            Keysym::Tab => f.pane = Pane::Places,
+            Keysym::BackSpace | Keysym::Left | Keysym::h => f.up(),
+            Keysym::Return | Keysym::KP_Enter | Keysym::Right | Keysym::l => {
+                let Some(e) = f.selected().cloned() else { return };
+                let p = f.dir.join(&e.name);
+                if e.dir {
+                    f.go(p);
+                } else if sym == Keysym::Return || sym == Keysym::KP_Enter {
+                    self.spawn(&["xdg-open".into(), p.to_string_lossy().into_owned()]);
+                }
+            }
+            Keysym::space => {
+                // mark / unmark, then move down
+                if let Some(p) = f.selected_path() {
+                    match f.marked.iter().position(|m| *m == p) {
+                        Some(i) => {
+                            f.marked.remove(i);
+                        }
+                        None => f.marked.push(p),
+                    }
+                    f.move_sel(1);
+                }
+            }
+            _ if ctrl && matches!(sym, Keysym::a | Keysym::A) => {
+                f.marked = f.shown.iter().map(|&i| f.dir.join(&f.entries[i].name)).collect();
+            }
+            _ if ctrl && matches!(sym, Keysym::h | Keysym::H) => {
+                f.hidden = !f.hidden;
+                f.refilter();
+            }
+            _ => match ch {
+                Some('.') => {
+                    f.hidden = !f.hidden;
+                    f.refilter();
+                }
+                Some('/') => f.input = Some((Input::Filter, f.filter.clone())),
+                Some('~') => f.go(home()),
+                Some('-') => f.back(),
+                Some('c') | Some('y') => {
+                    let t = f.targets();
+                    f.say(format!("{} copied", t.len()), false);
+                    f.clip = Some((t, false));
+                    f.marked.clear();
+                }
+                Some('x') => {
+                    let t = f.targets();
+                    f.say(format!("{} cut", t.len()), false);
+                    f.clip = Some((t, true));
+                    f.marked.clear();
+                }
+                Some('v') | Some('p') => {
+                    let Some((paths, cut)) = f.clip.clone() else { return };
+                    if cut {
+                        f.clip = None;
+                    }
+                    let dir = f.dir.clone();
+                    self.files_worker(if cut { "moving" } else { "copying" }, move || {
+                        for p in &paths {
+                            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            let to = free_name(&dir, &name);
+                            let r = if cut {
+                                std::fs::rename(p, &to).or_else(|_| copy_tree(p, &to).and_then(|_| if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) }))
+                            } else {
+                                copy_tree(p, &to)
+                            };
+                            r.map_err(|e| format!("{}: {e}", p.display()))?;
+                        }
+                        Ok(format!("{} {}", paths.len(), if cut { "moved" } else { "copied" }))
+                    });
+                }
+                Some('d') | Some('D') => {
+                    let n = f.targets().len();
+                    if n > 0 {
+                        f.input = Some((Input::Confirm, String::new()));
+                    }
+                }
+                Some('r') | Some('R') => {
+                    if let Some(e) = f.selected() {
+                        let name = e.name.clone();
+                        f.input = Some((Input::Rename, name));
+                    }
+                }
+                Some('n') | Some('N') => f.input = Some((Input::NewFolder, String::new())),
+                // a terminal in this folder
+                Some('t') | Some('T') => {
+                    let dir = f.dir.clone();
+                    let mut cmd = self.config.terminal.clone();
+                    if let Some(t) = cmd.first() {
+                        let flag = match t.rsplit('/').next().unwrap_or("") {
+                            "kitty" => Some("--directory"),
+                            "alacritty" => Some("--working-directory"),
+                            "foot" => Some("--working-directory"),
+                            "wezterm" => None,
+                            _ => None,
+                        };
+                        if let Some(flag) = flag {
+                            cmd.push(flag.into());
+                            cmd.push(dir.to_string_lossy().into_owned());
+                        }
+                    }
+                    self.spawn(&cmd);
+                }
+                _ => {}
+            },
+        }
+    }
+
+    /// Called from the overlay tick: reload after a worker finished.
+    pub fn files_tick(&mut self) {
+        if let Some(f) = self.files.as_mut() {
+            if std::mem::take(&mut *f.stale.lock().unwrap()) {
+                f.reload();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn free_names() {
+        let d = std::env::temp_dir().join(format!("nande-files-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("a.txt"), "x").unwrap();
+        assert_eq!(free_name(&d, "a.txt"), d.join("a (2).txt"));
+        assert_eq!(free_name(&d, "b.txt"), d.join("b.txt"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn sizes() {
+        assert_eq!(human(512), "512B");
+        assert_eq!(human(1536), "1.5K");
+    }
+}

@@ -181,7 +181,15 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
 
 ---
 
-## 9. Gerçek donanımda denenmesi gerekenler
+## 9. Yerleşik uygulamalar
+
+- [x] Ayarlar (`mod+s`): touchpad, klavye, boşta kalma, görünüm, gece ışığı; config.toml'a yazar
+- [x] Dosya yöneticisi (`mod+e`): yerler, önizleme, kopyala/kes/yapıştır, çöp kutusu, yeniden adlandır, filtre
+- [ ] Terminal (yerleşik, NaNDE fontu ve paletiyle)
+
+---
+
+## 10. Gerçek donanımda denenmesi gerekenler
 
 Kodda var, gerçek oturumda henüz denenmedi:
 
