@@ -710,7 +710,9 @@ impl Nan {
         match action {
             Action::Terminal => {
                 let cmd = self.config.terminal.clone();
-                self.spawn(&cmd);
+                // from a terminal: the new one starts in the same folder
+                let dir = self.focused_shell_dir();
+                self.spawn_in(&cmd, dir.as_deref());
             }
             Action::Close => {
                 if let Some(tl) = self.ws().focused().and_then(|w| w.toplevel()) {

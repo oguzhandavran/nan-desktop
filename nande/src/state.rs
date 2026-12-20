@@ -771,10 +771,20 @@ impl Nan {
     }
 
     pub fn spawn(&self, cmd: &[String]) {
+        self.spawn_in(cmd, None);
+    }
+
+    /// Start a program, in `dir` if given.
+    pub fn spawn_in(&self, cmd: &[String], dir: Option<&std::path::Path>) {
         let Some((prog, args)) = cmd.split_first() else {
             return;
         };
-        match std::process::Command::new(prog).args(args).spawn() {
+        let mut c = std::process::Command::new(prog);
+        c.args(args);
+        if let Some(d) = dir.filter(|d| d.is_dir()) {
+            c.current_dir(d);
+        }
+        match c.spawn() {
             // reap it when it exits so it does not linger as a zombie
             Ok(mut child) => {
                 std::thread::spawn(move || {
@@ -783,6 +793,34 @@ impl Nan {
             }
             Err(e) => tracing::warn!("spawn {prog}: {e}"),
         }
+    }
+
+    /// The folder of the shell in the focused terminal, if the focused window
+    /// is a terminal running a shell (mod+enter opens the next one there).
+    pub fn focused_shell_dir(&self) -> Option<std::path::PathBuf> {
+        use smithay::reexports::wayland_server::Resource;
+        let w = self.ws().focused()?;
+        let client = w.toplevel()?.wl_surface().client()?;
+        let pid = client.get_credentials(&self.display_handle).ok()?.pid as u32;
+        let children = |p: u32| -> Vec<u32> {
+            std::fs::read_to_string(format!("/proc/{p}/task/{p}/children"))
+                .unwrap_or_default()
+                .split_whitespace()
+                .filter_map(|n| n.parse().ok())
+                .collect()
+        };
+        const SHELLS: &[&str] = &["bash", "zsh", "fish", "sh", "dash", "nu", "xonsh", "elvish", "ksh", "tcsh"];
+        // down the newest children until a shell: terminal -> shell (kitty may have a helper between)
+        let mut cur = pid;
+        for _ in 0..3 {
+            let next = *children(cur).last()?;
+            let comm = std::fs::read_to_string(format!("/proc/{next}/comm")).unwrap_or_default();
+            if SHELLS.contains(&comm.trim()) {
+                return std::fs::read_link(format!("/proc/{next}/cwd")).ok();
+            }
+            cur = next;
+        }
+        None
     }
 
     // ── notifications ──
