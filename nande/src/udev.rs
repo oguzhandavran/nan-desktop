@@ -41,7 +41,9 @@ use crate::grid::Raster;
 use crate::render::{self, GridLayer, Pointers};
 use crate::state::Nan;
 
-type Compositor = DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
+/// Frames carry the presentation feedback of what they show (presentation-time).
+type Feedback = Option<smithay::desktop::utils::OutputPresentationFeedback>;
+type Compositor = DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, Feedback, DrmDeviceFd>;
 
 const FRAME: Duration = Duration::from_micros(16_667);
 
@@ -147,8 +149,20 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
         DrmEvent::VBlank(crtc) => {
             let mut b = b.borrow_mut();
             if let Some(s) = b.surfaces.get_mut(&crtc) {
-                if let Err(e) = s.compositor.frame_submitted() {
-                    tracing::warn!("frame_submitted: {e:?}");
+                match s.compositor.frame_submitted() {
+                    Ok(Some(Some(mut fb))) => {
+                        let now = smithay::utils::Clock::<smithay::utils::Monotonic>::new().now();
+                        let refresh = s
+                            .output
+                            .current_mode()
+                            .filter(|m| m.refresh > 0)
+                            .map(|m| smithay::wayland::presentation::Refresh::fixed(Duration::from_nanos(1_000_000_000_000 / m.refresh as u64)))
+                            .unwrap_or(smithay::wayland::presentation::Refresh::Unknown);
+                        use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
+                        fb.presented(now, refresh, 0, Kind::Vsync);
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("frame_submitted: {e:?}"),
                 }
                 s.pending = false;
             }
@@ -361,6 +375,21 @@ fn add_output(
     Ok(())
 }
 
+/// Presentation feedback of every surface drawn on this screen.
+fn presentation_feedback(state: &Nan, si: usize, output: &Output) -> smithay::desktop::utils::OutputPresentationFeedback {
+    use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
+    let mut fb = smithay::desktop::utils::OutputPresentationFeedback::new(output);
+    let o = output.clone();
+    for t in &state.screens[si].tiles {
+        t.window.take_presentation_feedback(&mut fb, |_, _| Some(o.clone()), |_, _| Kind::empty());
+    }
+    let map = smithay::desktop::layer_map_for_output(output);
+    for l in map.layers() {
+        l.take_presentation_feedback(&mut fb, |_, _| Some(o.clone()), |_, _| Kind::empty());
+    }
+    fb
+}
+
 /// The configured mode if the monitor has it (closest refresh), else the preferred one.
 fn pick_mode(modes: &[smithay::reexports::drm::control::Mode], conf: Option<&crate::config::OutputConf>) -> smithay::reexports::drm::control::Mode {
     let preferred = modes.iter().find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED)).copied().unwrap_or(modes[0]);
@@ -476,7 +505,8 @@ fn render_all(b: &mut Backend, state: &mut Nan) {
                 }
             };
             if queued {
-                match s.compositor.queue_frame(()) {
+                let fb = presentation_feedback(state, si, &s.output);
+                match s.compositor.queue_frame(Some(fb)) {
                     Ok(()) => s.pending = true,
                     Err(e) => tracing::warn!("queue_frame: {e:?}"),
                 }

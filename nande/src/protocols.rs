@@ -62,6 +62,7 @@ pub struct Protocols {
     pub bell: XdgSystemBellState,
     pub virtual_keyboard: VirtualKeyboardManagerState,
     pub layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState,
+    pub presentation: smithay::wayland::presentation::PresentationState,
 }
 
 impl Protocols {
@@ -90,6 +91,8 @@ impl Protocols {
             // only clients NaNDE started (the session) may type for others
             virtual_keyboard: VirtualKeyboardManagerState::new::<Nan, _>(dh, |_| true),
             layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState::new::<Nan>(dh),
+            // CLOCK_MONOTONIC, the clock vblank times are given in
+            presentation: smithay::wayland::presentation::PresentationState::new::<Nan>(dh, 1),
         }
     }
 }
@@ -319,3 +322,5 @@ impl XdgSystemBellHandler for Nan {
 smithay::delegate_xdg_system_bell!(Nan);
 
 smithay::delegate_virtual_keyboard_manager!(Nan);
+
+smithay::delegate_presentation!(Nan);

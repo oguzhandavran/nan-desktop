@@ -101,7 +101,7 @@ data-device, primary-selection.
 - [x] **P1** `text-input` / `input-method`: emoji ve çok dilli giriş (fcitx5)
 - [x] **P2** `wlr-layer-shell` (waybar ve fuzzel ile denendi): harici bar, başlatıcı, duvar kağıdı programları (waybar,
   fuzzel, swaybg) isteyenler için
-- [ ] **P2** `presentation-time` (`cursor-shape` ve `fractional-scale` yapıldı; ölçek şimdilik 1)
+- [x] **P2** `presentation-time` (vblank zamanıyla), `cursor-shape`, `fractional-scale` (ölçek şimdilik 1)
 - [x] **P2** `keyboard-shortcuts-inhibit` (`mod+shift+Escape` geri alır): sanal makine ve uzak masaüstü kısayolları yutmasın
 - [x] **P2** `ext-foreign-toplevel-list`: pencere listesi isteyen araçlar
 - [x] **P2** `wlr-output-management`: `wlr-randr`, `kanshi` ile ekran ayarı

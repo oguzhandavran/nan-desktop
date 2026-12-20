@@ -90,6 +90,16 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
                 }
             }
             let _ = backend.submit(Some(&[Rectangle::from_size(size)]));
+            // presentation-time: the host gives no vblank times, "now" is close enough
+            {
+                use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
+                let mut fb = smithay::desktop::utils::OutputPresentationFeedback::new(&output);
+                for t in &state.screens[si].tiles {
+                    t.window.take_presentation_feedback(&mut fb, |_, _| Some(output.clone()), |_, _| Kind::empty());
+                }
+                let now = smithay::utils::Clock::<smithay::utils::Monotonic>::new().now();
+                fb.presented(now, smithay::wayland::presentation::Refresh::fixed(std::time::Duration::from_micros(16_667)), 0, Kind::empty());
+            }
 
             render::send_frames(state, si, &output);
             state.space.refresh();
