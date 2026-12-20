@@ -213,6 +213,8 @@ struct App {
     window: Window,
     qh: QueueHandle<App>,
     cursor_shapes: Option<CursorShapeManager>,
+    /// xdg-system-bell: a bell while unfocused tells the compositor
+    bell: Option<smithay_client_toolkit::reexports::protocols::xdg::system_bell::v1::client::xdg_system_bell_v1::XdgSystemBellV1>,
     shape_device: Option<WpCursorShapeDeviceV1>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
     pointer: Option<wl_pointer::WlPointer>,
@@ -1010,6 +1012,12 @@ impl App {
                 self.send(fmt(ws).into_bytes());
             }
             TermEvent::ChildExit(_) | TermEvent::Exit => self.exit = true,
+            // only worth telling when the user is looking elsewhere
+            TermEvent::Bell if !self.focused => {
+                if let Some(b) = &self.bell {
+                    b.ring(Some(self.window.wl_surface()));
+                }
+            }
             _ => {}
         }
     }
@@ -1198,6 +1206,18 @@ delegate_xdg_shell!(App);
 delegate_xdg_window!(App);
 delegate_registry!(App);
 
+impl smithay_client_toolkit::reexports::client::Dispatch<smithay_client_toolkit::reexports::protocols::xdg::system_bell::v1::client::xdg_system_bell_v1::XdgSystemBellV1, ()> for App {
+    fn event(
+        _: &mut Self,
+        _: &smithay_client_toolkit::reexports::protocols::xdg::system_bell::v1::client::xdg_system_bell_v1::XdgSystemBellV1,
+        _: <smithay_client_toolkit::reexports::protocols::xdg::system_bell::v1::client::xdg_system_bell_v1::XdgSystemBellV1 as smithay_client_toolkit::reexports::client::Proxy>::Event,
+        _: &(),
+        _: &smithay_client_toolkit::reexports::client::Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
 thread_local! {
     static LOOP: std::cell::RefCell<Option<LoopHandle<'static, App>>> = const { std::cell::RefCell::new(None) };
 }
@@ -1278,6 +1298,7 @@ fn main() {
     let xdg = XdgShell::bind(&globals, &qh).expect("xdg_wm_base");
     let shm = Shm::bind(&globals, &qh).expect("wl_shm");
     let cursor_shapes = CursorShapeManager::bind(&globals, &qh).ok();
+    let bell = globals.bind(&qh, 1..=1, ()).ok();
 
     let surface = compositor.create_surface(&qh);
     let window = xdg.create_window(surface, WindowDecorations::RequestServer, &qh);
@@ -1321,6 +1342,7 @@ fn main() {
         window,
         qh: qh.clone(),
         cursor_shapes,
+        bell,
         shape_device: None,
         keyboard: None,
         pointer: None,

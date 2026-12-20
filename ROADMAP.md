@@ -199,7 +199,7 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
   Varsayılan terminal kitty kalır; `terminal = "nanterm"` ile seçilir
 - [x] Metin görüntüleyici (dosya yöneticisinde `i`: satır numaraları, arama, `n/N`); düzenleme `e` ile `$EDITOR`
 - [x] Görev yöneticisi (`ctrl+shift+esc`): süreçler, cpu/bellek, sıralama, filtre, sonlandır (TERM/KILL, onaylı)
-- [x] nanterm: `ctrl+click` bağlantı açar, `ctrl+shift+f` geçmişte arar
+- [x] nanterm: `ctrl+click` bağlantı açar (OSC 8 dahil), `ctrl+shift+f` geçmişte arar, arka plandayken zil çalışma alanını acil işaretler
 - [x] Çalışma alanı genel görünümü (`mod+g`): dokuz alan 3x3, pencereyi `shift+ok` ile taşı
 - [x] XDG autostart (`xdg_autostart = "user" | "all"`; `nande autostart all` neyin başlayacağını listeler)
 
