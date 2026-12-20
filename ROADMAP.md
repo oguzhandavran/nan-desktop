@@ -21,7 +21,8 @@ Gerçek, her gün kullanılabilir bir masaüstü ortamında olması gerekenler.
 - [x] **P2** Pencereler arası boşluk (gap) ve çerçeve kalınlığı ayarı (`gap`, `border = single|double`)
 - [x] **P2** Yığındaki pencerelerin boyunu tek tek değiştirme (`mod+shift+h/l`)
 - [ ] **P3** Kaydırmalı (scrolling) yerleşim, niri tarzı
-- [ ] **P3** Sekmeli / yığılmış gruplar (i3 tabbed/stacked)
+- [x] **P3** Sekmeli görünüm: `mod+t` tek pencere gösterir, diğerleri çerçevenin üstünde tıklanabilir sekme
+  (i3 tabbed; yığılmış/stacked ayrıca yok)
 
 ### Pencere kuralları
 - [x] **P1** Uygulamaya göre kural: "firefox → çalışma alanı 2", "pavucontrol → yüzer",

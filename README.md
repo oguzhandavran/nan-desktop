@@ -55,7 +55,7 @@ what is done and what is next is in [ROADMAP.md](ROADMAP.md).
 | `mod+j/k`, `mod+shift+j/k`, `mod+h/l`, `mod+space` | focus, swap, resize master, promote |
 | `mod+1..9`, `mod+shift+1..9`, `mod+o` | workspace, move window, next screen |
 | `mod+f`, mod+drag | float / move (left) and resize (right) |
-| `mod+shift+f`, `mod+t` | fullscreen, monocle |
+| `mod+shift+f`, `mod+t` | fullscreen, tabbed (one window at a time, the others as tabs) |
 | `` mod+` ``, `mod+u`, `mod+shift+c` | scratchpad terminal, jump to urgent window, keep awake |
 | `mod+shift+b`, `mod+backspace` | night light, previous workspace |
 | `alt+tab`, `alt+shift+tab` | window switcher (recent first; release alt to switch) |

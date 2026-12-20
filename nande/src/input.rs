@@ -1252,8 +1252,21 @@ impl Nan {
         let Some(si) = self.screen_at(pos) else { return false };
         let s = &self.screens[si];
         let local = pos - s.origin.to_f64();
+        // a tab on a monocle frame
+        let (col, row) = ((local.x / self.cell_w as f64) as i32, (local.y / self.cell_h as f64) as i32);
+        let tab = self.tab_hits.borrow().iter().find(|h| h.0 == si && h.1 == row && col >= h.2 && col < h.3).map(|h| h.4);
+        let covered = s.tiles.iter().any(|t| t.fullscreen);
+        if let Some(idx) = tab.filter(|_| button == 0x110 && !covered) {
+            self.active = si;
+            let ws = self.ws_mut();
+            if idx < ws.windows.len() && ws.monocle {
+                ws.focus = idx;
+                self.relayout();
+                return true;
+            }
+        }
         // a fullscreen window covers the bar
-        if local.y >= self.cell_h as f64 || s.tiles.iter().any(|t| t.fullscreen) {
+        if local.y >= self.cell_h as f64 || covered {
             return false;
         }
         let col = (local.x / self.cell_w as f64) as i32;

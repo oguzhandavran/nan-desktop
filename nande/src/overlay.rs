@@ -1242,7 +1242,7 @@ fn help(g: &mut Grid, state: &Nan) {
             ("enter", "terminal"), ("d", "launcher"), ("q", "close"), ("j / k", "focus"),
             ("arrows", "focus that way"), ("shift+arrows", "swap that way"),
             ("shift+j / k", "swap"), ("h / l", "master size"), ("shift+h / l", "window size"),
-            ("space", "promote"), ("f", "float"), ("shift+f", "fullscreen"), ("t", "monocle"),
+            ("space", "promote"), ("f", "float"), ("shift+f", "fullscreen"), ("t", "tabbed"),
             ("tab", "next layout"), (", / .", "fewer, more masters"),
             ("drag", "move / resize"), ("m / shift+m", "minimize, restore"),
         ]),

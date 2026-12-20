@@ -138,6 +138,8 @@ pub struct Nan {
     pub calendar: Option<crate::calendar::Calendar>,
     /// Clickable spans of the bar, filled while drawing: (screen, x0, x1, what).
     pub bar_hits: std::cell::RefCell<Vec<(usize, i32, i32, BarHit)>>,
+    /// Tabs on a monocle frame: (screen, row, x0, x1, index in the workspace's windows)
+    pub tab_hits: std::cell::RefCell<Vec<(usize, i32, i32, i32, usize)>>,
     /// Mouse move/resize of a floating window in progress.
     pub drag: Option<Drag>,
     /// Exit code 75 tells nande-session to start the new binary.
@@ -340,6 +342,7 @@ impl Nan {
             gesture: None,
             calendar: None,
             bar_hits: Default::default(),
+            tab_hits: Default::default(),
             drag: None,
             restart: false,
             weather: Default::default(),

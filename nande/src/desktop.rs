@@ -3,6 +3,7 @@
 use crate::grid::{CellRect, Grid, Line, Rgb};
 use crate::layout::WORKSPACES;
 use crate::state::{window_title, Nan, BarHit};
+use smithay::desktop::Window;
 
 // ── the one palette: dark green and white. Every colour on screen comes from here.
 // (BLUE is the accent slot; it holds green.) ──
@@ -64,6 +65,13 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         };
         g.fill(CellRect::new(f.x, f.y, f.w, 1), ' ', BG, BG);
         g.frame(f, line, color);
+        let ws = &state.workspaces[screen.workspace];
+        let tabbed: Vec<(usize, &Window)> =
+            ws.windows.iter().enumerate().filter(|(_, w)| ws.monocle && ws.float_rect(w).is_none()).collect();
+        if tabbed.len() > 1 {
+            tabs(&mut g, state, si, f, &tabbed, &t.window, color);
+            continue;
+        }
         let title = window_title(&t.window);
         let title = if title.is_empty() { "untitled".to_string() } else { title };
         let label = format!(" {title} ");
@@ -71,6 +79,37 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         let _ = end;
     }
     g
+}
+
+/// Monocle with several windows: their titles as tabs on the top border,
+/// the shown one highlighted. A click on a tab shows that window.
+fn tabs(g: &mut Grid, state: &Nan, si: usize, f: CellRect, windows: &[(usize, &Window)], shown: &Window, frame: Rgb) {
+    let mut hits = state.tab_hits.borrow_mut();
+    hits.retain(|h| h.0 != si);
+    let (x0, x1) = (f.x + 1, f.x + f.w - 1);
+    let n = windows.len() as i32;
+    let width = ((x1 - x0) / n).max(4);
+    for (k, (idx, w)) in windows.iter().enumerate() {
+        let tx = x0 + k as i32 * width;
+        if tx >= x1 {
+            break;
+        }
+        let end = if k as i32 == n - 1 { x1 } else { (tx + width).min(x1) };
+        let on = *w == shown;
+        let title = window_title(w);
+        let title = if title.is_empty() { "untitled".to_string() } else { title };
+        let label = format!(" {}:{title} ", k + 1);
+        if on {
+            g.fill(CellRect::new(tx, f.y, end - tx, 1), ' ', BG, frame);
+            g.text(tx, f.y, &label, BG, Some(frame), end);
+        } else {
+            g.text(tx, f.y, &label, SUBTLE, None, end - 1);
+            if end < x1 {
+                g.put(end - 1, f.y, '│', frame);
+            }
+        }
+        hits.push((si, f.y, tx, end, *idx));
+    }
 }
 
 /// Top bar: text only, thin separators, one accent.
