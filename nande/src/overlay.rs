@@ -117,6 +117,30 @@ fn wipe(g: &mut Grid, t: f32, dir: i32) {
     }
 }
 
+/// A picture in cells: each cell is two pixels, the top one as the "▀" and the
+/// bottom one as the background. Fitted inside `area`, aspect kept (cells are
+/// about twice as tall as wide, so a cell row holds two pixel rows).
+fn half_blocks(g: &mut Grid, area: CellRect, pic: &(u32, u32, Vec<[u8; 3]>)) {
+    let (pw, ph, px) = (pic.0 as f32, pic.1 as f32, &pic.2);
+    if area.w < 2 || area.h < 1 || pw < 1.0 || ph < 1.0 {
+        return;
+    }
+    let scale = (area.w as f32 / pw).min(area.h as f32 * 2.0 / ph);
+    let (cols, rows2) = ((pw * scale).max(1.0) as i32, (ph * scale).max(2.0) as i32);
+    let sample = |x: i32, y: i32| -> Rgb {
+        let sx = ((x as f32 + 0.5) / scale).min(pw - 1.0) as u32;
+        let sy = ((y as f32 + 0.5) / scale).min(ph - 1.0) as u32;
+        px[(sy * pic.0 + sx) as usize]
+    };
+    for cy in 0..rows2 / 2 {
+        for cx in 0..cols {
+            let top = sample(cx, cy * 2);
+            let bottom = sample(cx, cy * 2 + 1);
+            g.put_bg(area.x + cx, area.y + cy, '▀', top, bottom);
+        }
+    }
+}
+
 fn viewer(g: &mut Grid, r: CellRect, v: &crate::files::Viewer) {
     let right = r.x + r.w - 2;
     let top = r.y + 3;
@@ -388,10 +412,20 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     // preview
     if show_preview {
         let px = lx + lw + 2;
-        let lines = f.preview_lines(rows);
         if let Some(e) = f.selected() {
             g.text(px, top, &e.name, FG, None, right_edge);
         }
+        let is_pic = f.selected_path().is_some_and(|p| crate::files::is_picture(&p));
+        if is_pic {
+            match f.picture() {
+                Some(pic) => half_blocks(g, CellRect::new(px, top + 2, right_edge - px, rows as i32 - 2), &pic),
+                None => {
+                    let failed = f.picture.lock().unwrap().failed;
+                    g.text(px, top + 2, if failed { "cannot read this picture" } else { "loading.." }, MID, None, right_edge);
+                }
+            }
+        }
+        let lines = if is_pic { Vec::new() } else { f.preview_lines(rows) };
         for (i, l) in lines.iter().enumerate().take(rows.saturating_sub(2)) {
             let color = if i < 2 { MID } else { DIM_TEXT };
             g.text(px, top + 2 + i as i32, l, color, None, right_edge);

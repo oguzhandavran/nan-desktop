@@ -136,7 +136,22 @@ impl Viewer {
     }
 }
 
+/// A picture shrunk for the preview, decoded on a worker thread.
+#[derive(Default)]
+pub struct Picture {
+    pub path: Option<PathBuf>,
+    /// (width, height, RGB pixels); None while decoding or when it failed
+    pub pixels: Option<(u32, u32, Vec<[u8; 3]>)>,
+    pub failed: bool,
+}
+
+pub fn is_picture(p: &Path) -> bool {
+    let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    matches!(ext.as_str(), "png" | "jpg" | "jpeg")
+}
+
 pub struct Files {
+    pub picture: Arc<Mutex<Picture>>,
     pub viewer: Option<Viewer>,
     pub dir: PathBuf,
     pub entries: Vec<Entry>,
@@ -249,6 +264,7 @@ pub fn when(t: Option<SystemTime>) -> String {
 impl Files {
     pub fn open(dir: Option<PathBuf>) -> Self {
         let mut f = Files {
+            picture: Arc::default(),
             viewer: None,
             dir: dir.unwrap_or_else(home),
             entries: Vec::new(),
@@ -358,6 +374,36 @@ impl Files {
     }
 
     /// Text lines for the preview pane (computed lazily, cached).
+    /// The selected picture, shrunk to at most 240 px; starts decoding when needed.
+    pub fn picture(&self) -> Option<(u32, u32, Vec<[u8; 3]>)> {
+        let path = self.selected_path().filter(|p| is_picture(p))?;
+        let mut pic = self.picture.lock().unwrap();
+        if pic.path.as_ref() == Some(&path) {
+            return pic.pixels.clone();
+        }
+        pic.path = Some(path.clone());
+        pic.pixels = None;
+        pic.failed = false;
+        let shared = self.picture.clone();
+        let stale = self.stale.clone();
+        std::thread::spawn(move || {
+            let decoded = image::open(&path).ok().map(|img| {
+                let small = img.thumbnail(240, 240).to_rgb8();
+                let (w, h) = small.dimensions();
+                (w, h, small.pixels().map(|p| p.0).collect::<Vec<_>>())
+            });
+            let mut pic = shared.lock().unwrap();
+            // only if the selection did not move on meanwhile
+            if pic.path.as_ref() == Some(&path) {
+                pic.failed = decoded.is_none();
+                pic.pixels = decoded;
+            }
+            drop(pic);
+            *stale.lock().unwrap() = true;
+        });
+        None
+    }
+
     pub fn preview_lines(&self, max: usize) -> Vec<String> {
         let Some(path) = self.selected_path() else { return Vec::new() };
         if let Some((p, lines)) = self.preview.borrow().as_ref() {

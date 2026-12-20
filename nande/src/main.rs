@@ -464,7 +464,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if v.contains("files") {
             let dir = v.split("dir=").nth(1).map(|d| std::path::PathBuf::from(d.split_whitespace().next().unwrap_or("")));
             let mut f = files::Files::open(dir);
-            f.sel = 3;
+            f.sel = v.split("sel=").nth(1).and_then(|n| n.split_whitespace().next()?.parse().ok()).unwrap_or(3);
             if let Some(name) = v.split("view=").nth(1).and_then(|n| n.split_whitespace().next()) {
                 if let Ok(mut viewer) = files::Viewer::open(f.dir.join(name)) {
                     viewer.search = Some("pub fn".into());
