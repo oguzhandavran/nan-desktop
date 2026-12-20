@@ -486,7 +486,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state.files = Some(f);
         }
         if v.contains("settings") {
-            state.settings = Some(settings::Settings::open());
+            let mut s = settings::Settings::open();
+            if let Some(n) = v.split("sel=").nth(1).and_then(|n| n.split_whitespace().next()?.parse().ok()) {
+                s.sel = n;
+            }
+            state.settings = Some(s);
         }
         if v.contains("clip") {
             state.clip_panel = Some(0);

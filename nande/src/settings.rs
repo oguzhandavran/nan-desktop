@@ -16,6 +16,8 @@ pub enum Kind {
     Choice(&'static [&'static str], usize),
     /// free text, with its default
     Text(&'static str),
+    /// not a value: enter opens another panel (an action name)
+    Open(&'static str),
 }
 
 pub struct Item {
@@ -57,6 +59,10 @@ pub const ITEMS: &[Item] = &[
     it("battery", "warn at", "battery.warn", Kind::Int(15, 5, 50, 5), "%"),
     it("disks", "mount usb disks", "general.automount", Kind::Bool(true), ""),
     it("session", "xdg autostart", "general.xdg_autostart", Kind::Choice(&["off", "user", "all"], 0), ""),
+    it("more", "screens", "", Kind::Open("displays"), ""),
+    it("more", "wifi", "", Kind::Open("wifi"), ""),
+    it("more", "bluetooth", "", Kind::Open("bluetooth"), ""),
+    it("more", "sound", "", Kind::Open("sound"), ""),
 ];
 
 pub struct Settings {
@@ -98,6 +104,7 @@ impl Settings {
                 let s = v.and_then(|v| v.as_str()).unwrap_or(d);
                 if s.is_empty() { "default".into() } else { s.into() }
             }
+            Kind::Open(_) => "open  >".into(),
         }
     }
 
@@ -163,6 +170,7 @@ impl Settings {
                 self.input = Some(cur.and_then(|v| v.as_str().map(String::from)).unwrap_or_default());
                 return false;
             }
+            Kind::Open(_) => return false,
         }
         true
     }
@@ -232,6 +240,14 @@ impl Nan {
             K::Down | K::j | K::Tab => {
                 s.sel = (s.sel + 1) % n;
                 false
+            }
+            K::Return | K::KP_Enter | K::space | K::Right | K::l if matches!(ITEMS[s.sel].kind, Kind::Open(_)) => {
+                let Kind::Open(name) = ITEMS[s.sel].kind else { return };
+                if let Some(action) = crate::config::parse_action(name) {
+                    self.settings = None;
+                    self.run(action);
+                }
+                return;
             }
             K::Left | K::h | K::minus => s.step(-1),
             K::Right | K::l | K::plus | K::Return | K::KP_Enter | K::space => s.step(1),
