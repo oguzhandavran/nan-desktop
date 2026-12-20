@@ -76,6 +76,8 @@ pub struct Net {
     pub audio: Vec<AudioDev>,
     /// Apps recording from a microphone right now (not from a monitor).
     pub mic_users: Vec<String>,
+    /// NetworkManager VPN and WireGuard profiles: (name, active).
+    pub vpns: Vec<(String, bool)>,
 }
 
 impl Net {
@@ -98,6 +100,8 @@ pub enum Op {
     Connect { ssid: String, password: Option<String>, known: bool },
     Disconnect(String),
     Forget(String),
+    /// Bring a saved connection (a VPN) up.
+    Up(String),
     BtPower(bool),
     BtScan,
     BtConnect(String),
@@ -282,6 +286,16 @@ fn read_audio() -> Vec<AudioDev> {
     out
 }
 
+fn read_vpns() -> Vec<(String, bool)> {
+    run("nmcli", &["-t", "-f", "NAME,TYPE,ACTIVE", "connection", "show"])
+        .unwrap_or_default()
+        .lines()
+        .map(nm_fields)
+        .filter(|f| f.len() >= 3 && matches!(f[1].as_str(), "vpn" | "wireguard"))
+        .map(|f| (f[0].clone(), f[2] == "yes"))
+        .collect()
+}
+
 /// Apps with a recording stream on a real source (monitors are playback
 /// taps, e.g. the visualizer, and do not count).
 fn read_mic_users() -> Vec<String> {
@@ -336,8 +350,10 @@ pub fn poll(slot: Slot) {
         let (wifi_on, aps, bt_on, bt) = read_status(has_nm, has_bt);
         let audio = read_audio();
         let mic = read_mic_users();
+        let vpns = if has_nm { read_vpns() } else { Vec::new() };
         let mut n = slot.lock().unwrap();
         n.mic_users = mic;
+        n.vpns = vpns;
         n.has_audio = !audio.is_empty();
         n.audio = audio;
         n.wifi_on = wifi_on;
@@ -375,6 +391,7 @@ pub fn act(slot: Slot, op: Op) {
         Op::WifiRescan => "scanning".to_string(),
         Op::Connect { ssid, .. } => format!("connecting to {ssid}"),
         Op::Disconnect(s) => format!("disconnecting {s}"),
+        Op::Up(s) => format!("connecting {s}"),
         Op::Forget(s) => format!("forgetting {s}"),
         Op::BtPower(true) => "turning bluetooth on".to_string(),
         Op::BtPower(false) => "turning bluetooth off".to_string(),
@@ -453,6 +470,7 @@ pub fn act(slot: Slot, op: Op) {
             }
             Op::Disconnect(ssid) => run("nmcli", &["connection", "down", "id", &ssid]).map(|_| format!("{ssid} disconnected")),
             Op::Forget(ssid) => run("nmcli", &["connection", "delete", "id", &ssid]).map(|_| format!("{ssid} forgotten")),
+            Op::Up(name) => run("nmcli", &["connection", "up", "id", &name]).map(|_| format!("{name} connected")),
             Op::BtPower(on) => {
                 if on {
                     let _ = run("rfkill", &["unblock", "bluetooth"]);

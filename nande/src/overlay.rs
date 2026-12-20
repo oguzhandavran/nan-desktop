@@ -1025,10 +1025,14 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
         g.put_bg(x, y + 1, ' ', BG, ACCENT);
     } else if let Some(b) = &n.busy {
         g.text(left, y + 1, &format!("{b}.."), MID, None, right);
-    } else if let Some((m, ok, at)) = &n.msg {
-        if at.elapsed().as_secs() < 8 {
-            g.text(left, y + 1, m, if *ok { GREEN } else { RED }, None, right);
-        }
+    } else if let Some((m, ok, at)) = n.msg.as_ref().filter(|m| m.2.elapsed().as_secs() < 8) {
+        let _ = at;
+        g.text(left, y + 1, m, if *ok { GREEN } else { RED }, None, right);
+    } else if p.section == 0 && !n.vpns.is_empty() {
+        let (name, on) = n.vpns.iter().find(|v| v.1).or(n.vpns.first()).cloned().unwrap_or_default();
+        let x = g.text(left, y + 1, &format!("vpn {name} "), FG, None, right);
+        let x = g.text(x, y + 1, if on { "on" } else { "off" }, if on { GREEN } else { MID }, None, right);
+        g.text(x, y + 1, "   v toggle", MID, None, right);
     }
     let hint = if p.input.is_some() { " enter connect  esc cancel " } else { hint };
     crate::ui::hint(g, r, hint);

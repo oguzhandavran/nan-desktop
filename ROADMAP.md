@@ -78,7 +78,7 @@ Gerçek, her gün kullanılabilir bir masaüstü ortamında olması gerekenler.
   ekran zaman aşımı. Değişiklikler yapılandırma dosyasına yazılmalı
 - [x] **P2** Gece ışığı (mavi ışık filtresi), saate göre (`mod+shift+b`, `[night_light]`)
 - [x] **P2** Güç profilleri (performans/dengeli/tasarruf, `powerprofilesctl`; güç menüsünde)
-- [ ] **P2** VPN durumu ve bağlantısı (NetworkManager üzerinden)
+- [x] **P2** VPN durumu ve bağlantısı (NetworkManager üzerinden; barda `vpn ad`, wifi panelinde `v`)
 - [x] **P2** Mikrofon kullanımda göstergesi (barda kırmızı `mic <uygulama>`)
 - [ ] **P3** Disk takılınca bildirim ve bağlama (udisks)
 - [ ] **P3** Yazıcı durumu

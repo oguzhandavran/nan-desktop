@@ -980,6 +980,15 @@ impl Nan {
                 act(slot, if wifi { Op::WifiPower(!wifi_on) } else { Op::BtPower(!bt_on) });
             }
             Keysym::r | Keysym::s => act(slot, if wifi { Op::WifiRescan } else { Op::BtScan }),
+            // v: the active VPN goes down, else the first one comes up
+            Keysym::v if wifi => {
+                let vpns = self.net.lock().unwrap().vpns.clone();
+                match vpns.iter().find(|v| v.1).or(vpns.first()) {
+                    Some((name, true)) => act(slot, Op::Disconnect(name.clone())),
+                    Some((name, false)) => act(slot, Op::Up(name.clone())),
+                    None => {}
+                }
+            }
             Keysym::Return | Keysym::KP_Enter => {
                 if wifi {
                     if let Some(ap) = ap.filter(|a| !a.active) {

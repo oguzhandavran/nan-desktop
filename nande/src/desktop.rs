@@ -224,6 +224,10 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
             };
             parts.push((t, c, 4, Some(BarHit::Net(0))));
         }
+        if let Some((name, _)) = n.vpns.iter().find(|v| v.1) {
+            let name: String = name.chars().take(14).collect();
+            parts.push((format!("vpn {name}"), GREEN, 4, Some(BarHit::Net(0))));
+        }
         if n.has_bt {
             let conn: Vec<&str> = n.bt_connected().map(|d| d.name.as_str()).collect();
             let (t, c) = match (n.bt_on, conn.as_slice()) {
