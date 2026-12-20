@@ -373,7 +373,8 @@ impl App {
                 }
             }
             let mut deco = 0;
-            if cell.flags.intersects(Flags::ALL_UNDERLINES) {
+            // OSC 8 links are underlined, as in other terminals
+            if cell.flags.intersects(Flags::ALL_UNDERLINES) || cell.hyperlink().is_some() {
                 deco |= 1;
             }
             if cell.flags.contains(Flags::STRIKEOUT) {
@@ -786,6 +787,13 @@ impl App {
     fn url_at(&self, col: usize, row: usize) -> Option<String> {
         let term = self.term.lock();
         let line = Line(row as i32 - term.grid().display_offset() as i32);
+        // an OSC 8 link on the cell wins (ls --hyperlink, gcc, systemctl)
+        if let Some(link) = term.grid()[line][Column(col.min(self.cols.saturating_sub(1)))].hyperlink() {
+            let uri = link.uri().to_string();
+            if uri.contains("://") {
+                return Some(uri);
+            }
+        }
         let text: Vec<char> = (0..self.cols).map(|c| term.grid()[line][Column(c)].c).collect();
         drop(term);
         find_url(&text, col)
