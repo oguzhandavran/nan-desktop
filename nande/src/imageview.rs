@@ -130,7 +130,25 @@ fn frames_ms(ms: u32) -> u64 {
     if ms < 20 { 100 } else { ms as u64 }
 }
 
+/// Drawing marks on the picture (a): the picture as it was, and what is
+/// drawn on it so far.
+pub struct Marking {
+    pub tool: crate::annotate::Tool,
+    pub color: usize,
+    pub shapes: Vec<crate::annotate::Shape>,
+    /// a drag under way: where it began, in picture and screen pixels
+    pub drag: Option<((i32, i32), (f64, f64))>,
+    /// text being typed, and where it goes
+    pub typing: Option<((i32, i32), String)>,
+    base: Frame,
+    font: Option<fontdue::Font>,
+    pub saved: Option<PathBuf>,
+}
+
 pub struct ImageView {
+    /// marks being drawn (a); `mark_next` starts it once the picture loads
+    pub mark: Option<Marking>,
+    pub mark_next: bool,
     pub files: Vec<PathBuf>,
     pub index: usize,
     /// None fits the screen; else pixels per picture pixel
@@ -226,7 +244,7 @@ impl ImageView {
             0
         });
         let backdrop = MemoryRenderBuffer::from_slice(&[0x0c, 0x0c, 0x0c, 0xf0], Fourcc::Argb8888, (1, 1), 1, Transform::Normal, None);
-        let mut v = ImageView { files, index, zoom: None, pan: (0.0, 0.0), loaded: None, error: None, turn: Turn::default(), slideshow: None, slot: Default::default(), backdrop };
+        let mut v = ImageView { mark: None, mark_next: false, files, index, zoom: None, pan: (0.0, 0.0), loaded: None, error: None, turn: Turn::default(), slideshow: None, slot: Default::default(), backdrop };
         v.load();
         v
     }
@@ -236,6 +254,7 @@ impl ImageView {
     }
 
     fn load(&mut self) {
+        self.mark = None;
         self.loaded = None;
         self.error = None;
         self.zoom = None;
@@ -273,7 +292,174 @@ impl ImageView {
             Ok((raw, orig)) => self.loaded = Some(Loaded::build(raw, orig, Turn::default())),
             Err(e) => self.error = Some(e),
         }
+        if std::mem::take(&mut self.mark_next) {
+            let _ = self.start_mark();
+        }
         true
+    }
+
+    /// Begin drawing marks on the picture as shown.
+    pub fn start_mark(&mut self) -> Result<(), String> {
+        let l = self.loaded.as_ref().ok_or("not loaded")?;
+        if l.animated() {
+            return Err(crate::i18n::t("animated pictures are not saved").into());
+        }
+        let base = turned(&l.raw[0], self.turn);
+        self.slideshow = None;
+        self.mark = Some(Marking {
+            tool: crate::annotate::Tool::Arrow,
+            color: 0,
+            shapes: Vec::new(),
+            drag: None,
+            typing: None,
+            base,
+            font: crate::annotate::font(),
+            saved: None,
+        });
+        Ok(())
+    }
+
+    /// Stop drawing: the picture shows as it was.
+    pub fn end_mark(&mut self) {
+        if let (Some(m), Some(l)) = (self.mark.take(), self.loaded.as_mut()) {
+            l.buffer = buffer(&m.base);
+        }
+    }
+
+    /// The picture with its marks.
+    fn marked(m: &Marking, typing: bool) -> Frame {
+        let mut f = m.base.clone();
+        let mut shapes = m.shapes.clone();
+        if let Some((at, text)) = m.typing.as_ref().filter(|_| typing) {
+            shapes.push(crate::annotate::Shape::Text { at: *at, text: format!("{text}|"), color: crate::annotate::COLORS[m.color] });
+        }
+        let mut c = crate::annotate::Canvas { w: f.w as i32, h: f.h as i32, px: &mut f.px };
+        crate::annotate::draw(&mut c, &shapes, m.font.as_ref());
+        f
+    }
+
+    fn redraw_mark(&mut self) {
+        if let (Some(m), Some(l)) = (self.mark.as_ref(), self.loaded.as_mut()) {
+            l.buffer = buffer(&Self::marked(m, true));
+        }
+    }
+
+    /// A screen pixel to a picture pixel.
+    pub fn to_picture(&self, screen: (i32, i32), at: (f64, f64)) -> Option<(i32, i32)> {
+        let (x, y, w, h) = self.placement(screen)?;
+        let l = self.loaded.as_ref()?;
+        let px = ((at.0 - x) / w as f64 * l.size.0 as f64).floor() as i32;
+        let py = ((at.1 - y) / h as f64 * l.size.1 as f64).floor() as i32;
+        Some((px.clamp(0, l.size.0 - 1), py.clamp(0, l.size.1 - 1)))
+    }
+
+    /// A press or release while drawing marks.
+    pub fn mark_button(&mut self, pressed: bool, screen: (i32, i32), at: (f64, f64)) {
+        use crate::annotate::{Shape, Tool, COLORS};
+        let Some(p) = self.to_picture(screen, at) else { return };
+        let Some(m) = self.mark.as_mut() else { return };
+        let color = COLORS[m.color];
+        if pressed {
+            if m.tool == Tool::Text {
+                // a click elsewhere keeps what was typed so far
+                if let Some((at, text)) = m.typing.take().filter(|(_, t)| !t.is_empty()) {
+                    m.shapes.push(Shape::Text { at, text, color });
+                }
+                m.typing = Some((p, String::new()));
+                self.redraw_mark();
+            } else {
+                m.drag = Some((p, at));
+            }
+            return;
+        }
+        let Some((a, _)) = m.drag.take() else { return };
+        if (a.0 - p.0).abs() + (a.1 - p.1).abs() < 4 {
+            return;
+        }
+        m.shapes.push(match m.tool {
+            Tool::Arrow => Shape::Arrow { from: a, to: p, color },
+            Tool::Box => Shape::Box { a, b: p, color },
+            Tool::Blur => Shape::Blur { a, b: p },
+            Tool::Text => return,
+        });
+        self.redraw_mark();
+    }
+
+    /// A key while drawing marks. Returns a message to show, if any.
+    pub fn mark_key(&mut self, sym: Keysym, ch: Option<char>) -> Option<String> {
+        use crate::annotate::{Shape, Tool, COLORS};
+        let m = self.mark.as_mut()?;
+        if let Some((at, text)) = m.typing.as_mut() {
+            match sym {
+                Keysym::Escape => m.typing = None,
+                Keysym::Return | Keysym::KP_Enter => {
+                    let (at, text) = (*at, std::mem::take(text));
+                    m.typing = None;
+                    if !text.is_empty() {
+                        m.shapes.push(Shape::Text { at, text, color: COLORS[m.color] });
+                    }
+                }
+                Keysym::BackSpace => {
+                    text.pop();
+                }
+                _ => match ch {
+                    Some(c) if !c.is_control() => text.push(c),
+                    _ => return None,
+                },
+            }
+            self.redraw_mark();
+            return None;
+        }
+        match (sym, ch) {
+            (Keysym::Escape, _) => {
+                self.end_mark();
+                return None;
+            }
+            (Keysym::Return | Keysym::KP_Enter, _) | (_, Some('S')) => {
+                return Some(match self.save_marked() {
+                    Ok(p) => crate::i18n::tf("saved as {} and copied", &[&p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]),
+                    Err(e) => crate::i18n::tf("cannot save: {}", &[&e]),
+                });
+            }
+            (Keysym::BackSpace, _) | (_, Some('u')) => {
+                m.shapes.pop();
+            }
+            (_, Some('1')) | (_, Some('a')) => m.tool = Tool::Arrow,
+            (_, Some('2')) | (_, Some('b')) => m.tool = Tool::Box,
+            (_, Some('3')) | (_, Some('t')) => m.tool = Tool::Text,
+            (_, Some('4')) | (_, Some('x')) => m.tool = Tool::Blur,
+            (_, Some('c')) => m.color = (m.color + 1) % COLORS.len(),
+            _ => return None,
+        }
+        self.redraw_mark();
+        None
+    }
+
+    /// Write the marked picture beside the original and copy it.
+    fn save_marked(&mut self) -> Result<PathBuf, String> {
+        let m = self.mark.as_ref().ok_or("not marking")?;
+        let f = Self::marked(m, false);
+        let mut px = f.px;
+        for p in px.chunks_exact_mut(4) {
+            p.swap(0, 2);
+        }
+        let img = image::RgbaImage::from_raw(f.w, f.h, px).ok_or("bad size")?;
+        let out = match &m.saved {
+            Some(p) => p.clone(),
+            None => crate::annotate::edited_path(self.path()),
+        };
+        img.save(&out).map_err(|e| e.to_string())?;
+        if let Ok(file) = std::fs::File::open(&out) {
+            if let Ok(mut c) = std::process::Command::new("wl-copy").args(["--type", "image/png"]).stdin(file).spawn() {
+                std::thread::spawn(move || {
+                    let _ = c.wait();
+                });
+            }
+        }
+        if let Some(m) = self.mark.as_mut() {
+            m.saved = Some(out.clone());
+        }
+        Ok(out)
     }
 
     /// Something that needs the fast timer: a GIF playing.
@@ -405,6 +591,19 @@ impl Nan {
     pub fn image_key(&mut self, sym: Keysym, ch: Option<char>) {
         let screen = self.active_screen_size();
         let Some(v) = self.image_view.as_mut() else { return };
+        if v.mark.is_some() {
+            if let Some(msg) = v.mark_key(sym, ch) {
+                self.osd_text(&msg);
+            }
+            return;
+        }
+        // a: draw marks on it
+        if ch == Some('a') {
+            if let Err(e) = v.start_mark() {
+                self.osd_text(&e);
+            }
+            return;
+        }
         // d: to the trash, then the next picture
         if ch == Some('d') {
             let path = v.path().to_path_buf();
@@ -474,6 +673,25 @@ impl Nan {
             v.step(if amount > 0.0 { 1 } else { -1 });
         }
         true
+    }
+
+    /// Drawing marks: presses and releases go to the marks.
+    pub fn image_mark_button(&mut self, pressed: bool, button: u32) -> bool {
+        let screen = self.active_screen_size();
+        let Some(s) = self.screens.get(self.active) else { return false };
+        let at = (self.pointer_loc.x - s.origin.x as f64, self.pointer_loc.y - s.origin.y as f64);
+        let Some(v) = self.image_view.as_mut().filter(|v| v.mark.is_some()) else { return false };
+        if button == 0x110 {
+            v.mark_button(pressed, screen, at);
+        }
+        true
+    }
+
+    /// Open a picture straight into drawing marks (a screenshot's "edit").
+    pub fn annotate_image(&mut self, path: &Path) {
+        let mut v = ImageView::open(path);
+        v.mark_next = true;
+        self.image_view = Some(v);
     }
 
     /// A click: the left third goes back, the rest forward; right click closes.

@@ -153,7 +153,7 @@ pub fn save(state: &mut Nan, bgra: Vec<u8>, w: i32, h: i32) {
         "screenshot",
         &format!("{name}\ncopied to the clipboard"),
         false,
-        vec![(format!("open:{p}"), "open".into()), (format!("files:{p}"), "show in files".into())],
+        vec![(format!("annotate:{p}"), "edit".into()), (format!("open:{p}"), "open".into()), (format!("files:{p}"), "show in files".into())],
     );
     std::thread::spawn(move || {
         let mut rgba = bgra;

@@ -1,5 +1,6 @@
 //! NaNDE: a Wayland desktop where everything but the apps is ASCII.
 
+mod annotate;
 mod brain;
 mod calc;
 mod clock;
@@ -568,6 +569,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if let Some(path) = v.split_whitespace().find_map(|w| w.strip_prefix("image=")) {
             state.open_image(std::path::Path::new(path));
+            if v.contains("imark") {
+                // draw one of each mark once the picture is in
+                if let Some(iv) = state.image_view.as_mut() {
+                    iv.mark_next = true;
+                }
+                let t = smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_millis(1500));
+                let _ = event_loop.handle().insert_source(t, |_, _, state: &mut Nan| {
+                    use smithay::input::keyboard::Keysym as K;
+                    let screen = state.screens.first().map(|s| s.size).unwrap_or((1600, 900));
+                    let Some(v) = state.image_view.as_mut() else { return TimeoutAction::Drop };
+                    let (w, h) = (screen.0 as f64, screen.1 as f64);
+                    v.mark_button(true, screen, (w * 0.30, h * 0.25));
+                    v.mark_button(false, screen, (w * 0.55, h * 0.45));
+                    v.mark_key(K::NoSymbol, Some('2'));
+                    v.mark_button(true, screen, (w * 0.56, h * 0.47));
+                    v.mark_button(false, screen, (w * 0.80, h * 0.65));
+                    v.mark_key(K::NoSymbol, Some('4'));
+                    v.mark_button(true, screen, (w * 0.10, h * 0.60));
+                    v.mark_button(false, screen, (w * 0.40, h * 0.80));
+                    v.mark_key(K::NoSymbol, Some('3'));
+                    v.mark_key(K::NoSymbol, Some('c'));
+                    v.mark_button(true, screen, (w * 0.56, h * 0.70));
+                    for c in "burası önemli".chars() {
+                        v.mark_key(K::NoSymbol, Some(c));
+                    }
+                    v.mark_key(K::Return, None);
+                    v.mark_key(K::NoSymbol, Some('2'));
+                    v.mark_button(true, screen, (w * 0.2, h * 0.1));
+                    TimeoutAction::Drop
+                });
+            }
         }
         if let Some(path) = v.split_whitespace().find_map(|w| w.strip_prefix("edit=")) {
             state.open_editor(Some(path.into()));

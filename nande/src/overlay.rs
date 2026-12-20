@@ -374,9 +374,57 @@ fn image_caption(g: &mut Grid, state: &Nan, v: &crate::imageview::ImageView) {
     if v.slideshow.is_some() {
         info.push_str(crate::i18n::t("  slide show"));
     }
-    let keys = crate::i18n::t("←/→ next  +/- zoom  0 fit  r turn  f mirror  S save  w background  s slides  d trash  esc close ");
+    if let Some(m) = &v.mark {
+        mark_bar(g, state, m, x);
+        return;
+    }
+    let keys = crate::i18n::t("←/→ next  +/- zoom  0 fit  r turn  f mirror  a mark  S save  w background  s slides  d trash  esc close ");
     let kx = (g.cols - keys.chars().count() as i32).max(x + 2);
     g.text(kx, y, keys, MID, Some(BG), g.cols);
+}
+
+/// Drawing marks: the tools and colors on the caption line, and the drag
+/// under way as a frame (or a dotted line for an arrow).
+fn mark_bar(g: &mut Grid, state: &Nan, m: &crate::imageview::Marking, x: i32) {
+    use crate::annotate::{Tool, COLORS};
+    let y = g.rows - 1;
+    let mut x = x + 2;
+    for (i, tool) in Tool::ALL.iter().enumerate() {
+        let label = format!(" {} {} ", i + 1, crate::i18n::t(tool.name()));
+        x = if *tool == m.tool { g.text(x, y, &label, BG, Some(ACCENT), g.cols) } else { g.text(x, y, &label, FG, Some(BG), g.cols) };
+    }
+    x = g.text(x + 1, y, "c ", MID, Some(BG), g.cols);
+    for (i, (r, gg, b)) in COLORS.iter().enumerate() {
+        let c: Rgb = [*r, *gg, *b];
+        g.put_bg(x, y, if i == m.color { '▣' } else { '■' }, c, BG);
+        x += 2;
+    }
+    let keys = if m.typing.is_some() {
+        crate::i18n::t("type  enter done  esc drop ")
+    } else {
+        crate::i18n::t("drag to draw  u undo  enter save a copy  esc stop ")
+    };
+    let kx = (g.cols - keys.chars().count() as i32).max(x + 2);
+    g.text(kx, y, keys, MID, Some(BG), g.cols);
+    // the drag, in cells
+    let Some((_, start)) = m.drag else { return };
+    let Some(s) = state.screens.get(state.active) else { return };
+    let p = (state.pointer_loc.x - s.origin.x as f64, state.pointer_loc.y - s.origin.y as f64);
+    let (cw, ch) = (state.cell_w as f64, state.cell_h as f64);
+    let color: Rgb = [COLORS[m.color].0, COLORS[m.color].1, COLORS[m.color].2];
+    if m.tool == Tool::Arrow {
+        let steps = (((p.0 - start.0) / cw).abs().max(((p.1 - start.1) / ch).abs()) as i32).max(1);
+        for k in 0..=steps {
+            let t = k as f64 / steps as f64;
+            let (px, py) = (start.0 + (p.0 - start.0) * t, start.1 + (p.1 - start.1) * t);
+            g.put((px / cw) as i32, (py / ch) as i32, if k == steps { '●' } else { '·' }, color);
+        }
+    } else {
+        let (x0, y0) = ((start.0.min(p.0) / cw) as i32, (start.1.min(p.1) / ch) as i32);
+        let (x1, y1) = ((start.0.max(p.0) / cw).ceil() as i32, (start.1.max(p.1) / ch).ceil() as i32);
+        let c = if m.tool == Tool::Blur { MID } else { color };
+        g.frame(CellRect::new(x0, y0, (x1 - x0).max(1), (y1 - y0).max(1)), Line::Single, c);
+    }
 }
 
 fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bool)>, usize)) {

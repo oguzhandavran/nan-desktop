@@ -632,6 +632,12 @@ impl Nan {
             InputEvent::PointerButton { event, .. } if self.shot_select.is_some() => {
                 self.shot_button(event.state() == ButtonState::Pressed);
             }
+            // drawing marks on a picture: presses and releases both count
+            InputEvent::PointerButton { event, .. }
+                if self.image_view.as_ref().is_some_and(|v| v.mark.is_some()) =>
+            {
+                self.image_mark_button(event.state() == ButtonState::Pressed, event.button_code());
+            }
             // extra presses during a drag are swallowed
             InputEvent::PointerButton { event, .. } if self.drag.is_some() && event.state() == ButtonState::Pressed => {}
             // mod + left drag moves, mod + right drag resizes (and floats the window)
