@@ -91,7 +91,7 @@ def shoot(case: str, tmp: Path, display: str) -> Path:
     log = tmp / case / "nande.log"
     with open(log, "w") as out:
         subprocess.run(["timeout", "10", str(BIN)], env=env, stdout=out, stderr=out)
-    shots = sorted((home / "Pictures/Screenshots").glob("*.png"))
+    shots = sorted(home.rglob("Screenshot_*.png"))
     if not shots:
         tail = "\n".join(log.read_text(errors="replace").splitlines()[-15:])
         raise RuntimeError(f"{case}: no screenshot taken; the session said:\n{tail}")
