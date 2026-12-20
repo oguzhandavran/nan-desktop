@@ -320,6 +320,49 @@ fn mime_guess(path: &Path, head: &[u8]) -> &'static str {
     }
 }
 
+/// $VISUAL, $EDITOR, else the first of nvim, vim, nano, vi that is installed.
+fn editor() -> Vec<String> {
+    if let Some(e) = ["VISUAL", "EDITOR"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.trim().is_empty())) {
+        return e.split_whitespace().map(String::from).collect();
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    ["nvim", "vim", "nano", "vi"]
+        .iter()
+        .find(|e| std::env::split_paths(&path).any(|d| d.join(e).is_file()))
+        .map(|e| vec![e.to_string()])
+        .unwrap_or_else(|| vec!["vi".into()])
+}
+
+/// The terminal started in `dir`, optionally running a program.
+pub fn terminal_command(terminal: &[String], dir: &Path, run: Option<Vec<String>>) -> Vec<String> {
+    let mut cmd = terminal.to_vec();
+    let bin = cmd.first().map(|t| t.rsplit('/').next().unwrap_or("").to_string()).unwrap_or_default();
+    let dir = dir.to_string_lossy().into_owned();
+    // (folder flag, flag before the program or None when it is positional)
+    let (dir_flag, run_flag) = match bin.as_str() {
+        "kitty" => (Some("--directory"), None),
+        "foot" | "footclient" => (Some("--working-directory"), None),
+        "alacritty" => (Some("--working-directory"), Some("-e")),
+        "nanterm" => (Some("-d"), Some("-e")),
+        "wezterm" => {
+            cmd.extend(["start".into(), "--cwd".into(), dir.clone()]);
+            (None, None)
+        }
+        _ => (None, Some("-e")),
+    };
+    if let Some(f) = dir_flag {
+        cmd.push(f.into());
+        cmd.push(dir);
+    }
+    if let Some(run) = run {
+        if let Some(f) = run_flag {
+            cmd.push(f.into());
+        }
+        cmd.extend(run);
+    }
+    cmd
+}
+
 /// Copy a file or a folder tree.
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     let meta = std::fs::symlink_metadata(from)?;
@@ -589,22 +632,16 @@ impl Nan {
                 Some('n') | Some('N') => f.input = Some((Input::NewFolder, String::new())),
                 // a terminal in this folder
                 Some('t') | Some('T') => {
-                    let dir = f.dir.clone();
-                    let mut cmd = self.config.terminal.clone();
-                    if let Some(t) = cmd.first() {
-                        let flag = match t.rsplit('/').next().unwrap_or("") {
-                            "kitty" => Some("--directory"),
-                            "alacritty" => Some("--working-directory"),
-                            "foot" => Some("--working-directory"),
-                            "nanterm" => Some("-d"),
-                            "wezterm" => None,
-                            _ => None,
-                        };
-                        if let Some(flag) = flag {
-                            cmd.push(flag.into());
-                            cmd.push(dir.to_string_lossy().into_owned());
-                        }
-                    }
+                    let cmd = terminal_command(&self.config.terminal, &f.dir, None);
+                    self.spawn(&cmd);
+                }
+                // edit in $EDITOR, in a terminal
+                Some('e') | Some('E') => {
+                    let Some(e) = f.selected().filter(|e| !e.dir) else { return };
+                    let path = f.dir.join(&e.name).to_string_lossy().into_owned();
+                    let mut run = editor();
+                    run.push(path);
+                    let cmd = terminal_command(&self.config.terminal, &f.dir, Some(run));
                     self.spawn(&cmd);
                 }
                 _ => {}
@@ -634,6 +671,15 @@ mod tests {
         assert_eq!(free_name(&d, "a.txt"), d.join("a (2).txt"));
         assert_eq!(free_name(&d, "b.txt"), d.join("b.txt"));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn terminal_commands() {
+        let d = Path::new("/tmp");
+        let run = Some(vec!["vim".to_string(), "a".to_string()]);
+        assert_eq!(terminal_command(&["kitty".into()], d, run.clone()), ["kitty", "--directory", "/tmp", "vim", "a"]);
+        assert_eq!(terminal_command(&["nanterm".into()], d, run), ["nanterm", "-d", "/tmp", "-e", "vim", "a"]);
+        assert_eq!(terminal_command(&["foot".into()], d, None), ["foot", "--working-directory", "/tmp"]);
     }
 
     #[test]

@@ -220,7 +220,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         };
         g.text(r.x + 3, y, &info, MID, None, right_edge);
     }
-    crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  d trash  r rename  n folder  / filter  . hidden  t terminal  tab places");
+    crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  d trash  r rename  n folder  e edit  / filter  . hidden  t terminal  tab places");
 }
 
 // ── settings (mod+s) ──
