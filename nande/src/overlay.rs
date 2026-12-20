@@ -58,6 +58,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if let Some(d) = &state.displays {
             displays_panel(&mut g, d);
         }
+        if let Some(o) = &state.overview {
+            overview(&mut g, state, o);
+        }
         if let Some(s) = &state.settings {
             settings_panel(&mut g, s);
         }
@@ -621,6 +624,60 @@ fn switcher(g: &mut Grid, state: &Nan, sw: &crate::switcher::Switcher) {
         g.text(r.x + 22, y, &title, fg, bg, r.x + r.w - 2);
     }
     crate::ui::hint(g, r, " tab next  shift+tab back  release alt to switch ");
+}
+
+// ── workspace overview (mod+g) ──
+
+fn overview(g: &mut Grid, state: &Nan, o: &crate::overview::Overview) {
+    let Some(r) = crate::ui::open(g, 120, 40, 60, 20, "workspaces", ACCENT) else {
+        return;
+    };
+    let current = state.current_ws();
+    let shown: Vec<usize> = state.screens.iter().map(|s| s.workspace).collect();
+    let (bw, bh) = ((r.w - 4) / 3, (r.h - 4) / 3);
+    for ws in 0..crate::layout::WORKSPACES {
+        let bx = r.x + 2 + (ws % 3) as i32 * bw;
+        let by = r.y + 1 + (ws / 3) as i32 * bh;
+        let b = CellRect::new(bx, by, bw - 1, bh - 1);
+        let picked = ws == o.ws;
+        let color = if picked { ACCENT } else if ws == current { FG } else { DIM };
+        g.frame(b, if picked { Line::Double } else { Line::Single }, color);
+        let w = &state.workspaces[ws];
+        let mut title = format!(" {} ", ws + 1);
+        if shown.contains(&ws) {
+            title.push_str("· on screen ");
+        }
+        if !w.windows.is_empty() {
+            title.push_str(&format!("· {} ", w.layout.name()));
+        }
+        g.text(bx + 2, by, &title, if picked { ACCENT } else { MID }, Some(BG), bx + bw - 2);
+        if w.windows.is_empty() {
+            g.text(bx + 3, by + 2, "empty", DIM, None, bx + bw - 2);
+            continue;
+        }
+        let room = (bh - 3).max(1) as usize;
+        let first = if picked { o.win.saturating_sub(room - 1) } else { 0 };
+        for (row, (i, win)) in w.windows.iter().enumerate().skip(first).take(room).enumerate() {
+            let y = by + 1 + row as i32;
+            let app = crate::state::window_app_id(win);
+            let app: String = app.rsplit('.').next().unwrap_or("").chars().take(10).collect();
+            let title = crate::state::window_title(win);
+            let sel = picked && i == o.win;
+            let bg = sel.then_some(ACCENT);
+            if sel {
+                g.fill(CellRect::new(bx + 1, y, bw - 3, 1), ' ', BG, ACCENT);
+            }
+            let focused = i == w.focus;
+            let mark = if state.minimized.contains(win) { "_" } else if focused { ">" } else { " " };
+            g.text(bx + 1, y, mark, if sel { BG } else { MID }, bg, bx + 2);
+            g.text(bx + 2, y, &app, if sel { BG } else { ACCENT }, bg, bx + 13);
+            g.text(bx + 13, y, &title, if sel { BG } else { FG }, bg, bx + bw - 2);
+        }
+        if w.windows.len() > first + room {
+            g.text(bx + bw - 6, by + bh - 2, " … ", MID, Some(BG), bx + bw - 1);
+        }
+    }
+    crate::ui::hint(g, r, " arrows pick  tab window  enter go  shift+arrows carry window  1-9  esc ");
 }
 
 // ── screenshot region selection ──
@@ -1404,7 +1461,7 @@ fn help(g: &mut Grid, state: &Nan) {
             ("backspace", "previous workspace"), ("`", "scratchpad terminal"), ("!alt+tab", "switch windows"),
         ]),
         ("apps", &[
-            ("e", "files"), ("s", "settings"), ("p", "displays"), ("!ctrl+shift+esc", "tasks"),
+            ("e", "files"), ("s", "settings"), ("p", "displays"), ("g", "workspace overview"), ("!ctrl+shift+esc", "tasks"),
             ("shift+x", "color picker"), ("d  :name", "emoji"), ("shift+b", "night light"),
             ("- / = / 0", "font size"), ("!ctrl+print", "record screen"),
         ]),

@@ -48,6 +48,9 @@ pub enum Action {
     ColorPicker,
     Displays,
     DisplaysKey(Keysym),
+    /// All workspaces at once (mod+g).
+    Overview,
+    OverviewKey(Keysym, Option<char>, bool),
     SwitcherKey(Keysym),
     SwitcherCommit,
     /// Keep the screen awake (no blanking, locking or suspend while idle).
@@ -179,6 +182,7 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (false, Keysym::s) => Action::Settings,
         (false, Keysym::e) => Action::Files,
         (false, Keysym::p) => Action::Displays,
+        (false, Keysym::g) => Action::Overview,
         (_, Keysym::minus) | (_, Keysym::KP_Subtract) => Action::FontZoom(-1),
         (_, Keysym::equal) | (_, Keysym::plus) | (_, Keysym::asterisk) | (_, Keysym::KP_Add) => Action::FontZoom(1),
         (false, Keysym::_0) => Action::FontZoom(0),
@@ -325,6 +329,15 @@ impl Nan {
                             let typed = handle.modified_sym();
                             return if pressed {
                                 FilterResult::Intercept(Action::LauncherKey(typed, typed.key_char(), mods.ctrl))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        if state.overview.is_some() && !matches!(bound, Some(Action::Overview)) {
+                            let typed = handle.modified_sym();
+                            let shift = mods.shift;
+                            return if pressed {
+                                FilterResult::Intercept(Action::OverviewKey(typed, typed.key_char(), shift))
                             } else {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
@@ -739,6 +752,14 @@ impl Nan {
                 self.toggle_displays();
                 return;
             }
+            Action::Overview => {
+                self.toggle_overview();
+                return;
+            }
+            Action::OverviewKey(sym, ch, shift) => {
+                self.overview_key(sym, ch, shift);
+                return;
+            }
             Action::DisplaysKey(sym) => {
                 self.displays_key(sym);
                 return;
@@ -888,6 +909,7 @@ impl Nan {
                     // panels that show files or processes close behind the lock
                     self.files = None;
                     self.tasks = None;
+                    self.overview = None;
                     self.settings = None;
                     self.color_pick = false;
                     if self.displays.is_some() {

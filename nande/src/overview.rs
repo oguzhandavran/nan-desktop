@@ -1,0 +1,101 @@
+//! mod+g: all nine workspaces at once, as a 3x3 grid of boxes listing their
+//! windows. Arrows pick a workspace, tab a window in it, enter goes there;
+//! shift+arrows carry the picked window to the next workspace over.
+
+use smithay::input::keyboard::Keysym;
+use smithay::utils::IsAlive;
+
+use crate::layout::WORKSPACES;
+use crate::state::Nan;
+
+pub struct Overview {
+    /// the picked workspace, 0..9
+    pub ws: usize,
+    /// the picked window in it
+    pub win: usize,
+}
+
+/// The workspace one step away in the 3x3 grid, or None at the edge.
+pub fn neighbour(ws: usize, dx: i32, dy: i32) -> Option<usize> {
+    let (x, y) = ((ws % 3) as i32 + dx, (ws / 3) as i32 + dy);
+    ((0..3).contains(&x) && (0..3).contains(&y)).then_some((y * 3 + x) as usize).filter(|&n| n < WORKSPACES)
+}
+
+impl Nan {
+    pub fn toggle_overview(&mut self) {
+        if self.overview.take().is_some() {
+            return;
+        }
+        let ws = self.current_ws();
+        let win = self.workspaces[ws].focus;
+        self.overview = Some(Overview { ws, win });
+    }
+
+    pub fn overview_key(&mut self, sym: Keysym, ch: Option<char>, shift: bool) {
+        let Some(o) = self.overview.as_mut() else { return };
+        let step = match sym {
+            Keysym::Left | Keysym::h | Keysym::H => Some((-1, 0)),
+            Keysym::Right | Keysym::l | Keysym::L => Some((1, 0)),
+            Keysym::Up | Keysym::k | Keysym::K => Some((0, -1)),
+            Keysym::Down | Keysym::j | Keysym::J => Some((0, 1)),
+            _ => None,
+        };
+        if let Some((dx, dy)) = step {
+            let Some(to) = neighbour(o.ws, dx, dy) else { return };
+            if shift {
+                // carry the picked window over
+                let Some(w) = self.workspaces[o.ws].windows.get(o.win).cloned() else { return };
+                self.focus_window(&w);
+                self.run(crate::input::Action::MoveTo(to));
+                let win = self.workspaces[to].windows.iter().position(|x| *x == w).unwrap_or(0);
+                self.overview = Some(Overview { ws: to, win });
+            } else {
+                o.ws = to;
+                o.win = self.workspaces[to].focus;
+            }
+            return;
+        }
+        match sym {
+            Keysym::Escape | Keysym::q => self.overview = None,
+            Keysym::Tab => {
+                let n = self.workspaces[o.ws].windows.len().max(1);
+                o.win = (o.win + 1) % n;
+            }
+            Keysym::ISO_Left_Tab => {
+                let n = self.workspaces[o.ws].windows.len().max(1);
+                o.win = (o.win + n - 1) % n;
+            }
+            Keysym::Return | Keysym::KP_Enter | Keysym::space => {
+                let (ws, win) = (o.ws, o.win);
+                self.overview = None;
+                match self.workspaces[ws].windows.get(win).filter(|w| w.alive()).cloned() {
+                    Some(w) => {
+                        if let Some(i) = self.minimized.iter().position(|m| *m == w) {
+                            self.minimized.remove(i);
+                        }
+                        self.focus_window(&w);
+                    }
+                    None => self.run(crate::input::Action::Workspace(ws)),
+                }
+            }
+            _ => {
+                // a digit picks that workspace
+                if let Some(d) = ch.and_then(|c| c.to_digit(10)).filter(|d| (1..=WORKSPACES as u32).contains(d)) {
+                    o.ws = d as usize - 1;
+                    o.win = self.workspaces[o.ws].focus;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn grid() {
+        assert_eq!(super::neighbour(0, 1, 0), Some(1));
+        assert_eq!(super::neighbour(0, -1, 0), None);
+        assert_eq!(super::neighbour(4, 0, 1), Some(7));
+        assert_eq!(super::neighbour(8, 0, 1), None);
+    }
+}

@@ -197,6 +197,7 @@ pub struct Nan {
     pub files: Option<crate::files::Files>,
     pub tasks: Option<crate::tasks::Tasks>,
     pub displays: Option<crate::displays::Displays>,
+    pub overview: Option<crate::overview::Overview>,
     pub printing: std::sync::Arc<std::sync::Mutex<crate::printers::Printing>>,
     /// Printers already reported as stopped.
     pub printers_told: Vec<String>,
@@ -381,6 +382,7 @@ impl Nan {
             files: None,
             tasks: None,
             displays: None,
+            overview: None,
             printing: Default::default(),
             printers_told: Vec::new(),
             gamma: Default::default(),
@@ -736,6 +738,7 @@ impl Nan {
             || self.files.is_some()
             || self.tasks.is_some()
             || self.displays.is_some()
+            || self.overview.is_some()
     }
 
     pub fn find_window(&self, surface: &WlSurface) -> Option<(usize, Window)> {

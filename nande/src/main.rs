@@ -31,6 +31,7 @@ mod protocols;
 mod apply;
 mod apptheme;
 mod autostart;
+mod overview;
 mod shot;
 mod desktop;
 mod figlet;
@@ -493,6 +494,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             state.files = Some(f);
+        }
+        if v.contains("overview") {
+            state.overview = Some(overview::Overview { ws: 0, win: 0 });
         }
         if v.contains("settings") {
             let mut s = settings::Settings::open();
