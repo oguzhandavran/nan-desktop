@@ -1225,7 +1225,12 @@ impl Nan {
                 }
             }
             Keysym::Up | Keysym::ISO_Left_Tab => l.move_sel(-1),
-            Keysym::Down | Keysym::Tab => l.move_sel(1),
+            Keysym::Tab => {
+                if !l.complete() {
+                    l.move_sel(1);
+                }
+            }
+            Keysym::Down => l.move_sel(1),
             Keysym::BackSpace => {
                 l.query.pop();
                 l.selected = 0;

@@ -113,3 +113,11 @@ nande msg workspace 3         # any [[bind]] action: move_to 2, cycle_layout, lo
 
 Monitors: `[[output]]` in the config (mode, position, transform, enabled), or
 `wlr-randr` / `kanshi` at runtime.
+
+## Launcher
+
+`mod+d` finds apps (most used first). It also understands:
+
+- `2*(3+4)`, `sqrt(2)`: a calculator; enter copies the result
+- `~/` or `/`: browse files; tab goes into a folder, enter opens with `xdg-open`
+- `>htop`: run a shell command

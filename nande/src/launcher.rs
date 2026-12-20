@@ -12,10 +12,22 @@ pub struct App {
     pub terminal: bool,
 }
 
+/// A row above the apps: a calculation, a file, a command.
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub label: String,
+    pub detail: String,
+    pub cmd: Vec<String>,
+    /// Tab puts this into the query (a directory to go into).
+    pub complete: Option<String>,
+}
+
 pub struct Launcher {
     pub query: String,
     pub selected: usize,
     pub results: Vec<usize>,
+    /// Shown before the apps; `selected` counts these first.
+    pub extra: Vec<Entry>,
     apps: Vec<App>,
     history: HashMap<String, u32>,
 }
@@ -26,6 +38,7 @@ impl Launcher {
             query: String::new(),
             selected: 0,
             results: Vec::new(),
+            extra: Vec::new(),
             apps: load_apps(),
             history: load_history(),
         };
@@ -38,6 +51,14 @@ impl Launcher {
     }
 
     pub fn refilter(&mut self) {
+        self.extra = extras(&self.query);
+        // a path or a command: no app list
+        let t = self.query.trim_start();
+        if t.starts_with('/') || t.starts_with('~') || t.starts_with('>') {
+            self.results.clear();
+            self.selected = self.selected.min(self.extra.len().saturating_sub(1));
+            return;
+        }
         let q = self.query.to_lowercase();
         let mut scored: Vec<(i64, usize)> = self
             .apps
@@ -50,11 +71,11 @@ impl Launcher {
             .collect();
         scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| self.apps[a.1].name.cmp(&self.apps[b.1].name)));
         self.results = scored.into_iter().map(|(_, i)| i).collect();
-        self.selected = self.selected.min(self.results.len().saturating_sub(1));
+        self.selected = self.selected.min((self.extra.len() + self.results.len()).saturating_sub(1));
     }
 
     pub fn move_sel(&mut self, step: isize) {
-        let n = self.results.len() as isize;
+        let n = (self.extra.len() + self.results.len()) as isize;
         if n > 0 {
             self.selected = (self.selected as isize + step).rem_euclid(n) as usize;
         }
@@ -62,7 +83,10 @@ impl Launcher {
 
     /// Command line for the current choice. With no match, the query runs as a shell command.
     pub fn choose(&mut self, terminal: &[String]) -> Option<Vec<String>> {
-        if let Some(&i) = self.results.get(self.selected) {
+        if let Some(e) = self.extra.get(self.selected) {
+            return Some(e.cmd.clone());
+        }
+        if let Some(&i) = self.results.get(self.selected - self.extra.len()) {
             let app = self.apps[i].clone();
             *self.history.entry(app.id.clone()).or_default() += 1;
             save_history(&self.history);
@@ -77,6 +101,99 @@ impl Launcher {
         let q = self.query.trim();
         (!q.is_empty()).then(|| vec!["/bin/sh".into(), "-c".into(), q.to_string()])
     }
+
+    /// Tab on a directory row: go into it.
+    pub fn complete(&mut self) -> bool {
+        match self.extra.get(self.selected).and_then(|e| e.complete.clone()) {
+            Some(q) => {
+                self.query = q;
+                self.selected = 0;
+                self.refilter();
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+fn home() -> String {
+    std::env::var("HOME").unwrap_or_else(|_| "/".into())
+}
+
+/// Rows for the query: "= 42" for a sum, files for a path, a shell line for ">".
+fn extras(query: &str) -> Vec<Entry> {
+    let q = query.trim();
+    if let Some(cmd) = q.strip_prefix('>') {
+        let cmd = cmd.trim();
+        if cmd.is_empty() {
+            return vec![Entry { label: "> command".into(), detail: "type a shell command".into(), cmd: Vec::new(), complete: None }];
+        }
+        return vec![Entry { label: format!("> {cmd}"), detail: "run".into(), cmd: vec!["/bin/sh".into(), "-c".into(), cmd.into()], complete: None }];
+    }
+    if q.starts_with('/') || q.starts_with('~') {
+        return files(q);
+    }
+    if let Some(v) = crate::calc::eval(q) {
+        let text = crate::calc::show(v);
+        return vec![Entry {
+            label: format!("= {text}"),
+            detail: "enter copies".into(),
+            cmd: vec!["wl-copy".into(), text],
+            complete: None,
+        }];
+    }
+    Vec::new()
+}
+
+/// Entries of the typed directory whose names start with the last part.
+fn files(q: &str) -> Vec<Entry> {
+    let expanded = match q.strip_prefix('~') {
+        Some(rest) => format!("{}{rest}", home()),
+        None => q.to_string(),
+    };
+    let (dir, prefix) = match expanded.rfind('/') {
+        Some(i) => (&expanded[..=i], &expanded[i + 1..]),
+        None => return Vec::new(),
+    };
+    let shown_dir = match q.rfind('/') {
+        Some(i) => &q[..=i],
+        None => q,
+    };
+    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let lower = prefix.to_lowercase();
+    let mut list: Vec<(bool, String)> = rd
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            // hidden files only when asked for
+            if name.starts_with('.') && !prefix.starts_with('.') {
+                return None;
+            }
+            name.to_lowercase().starts_with(&lower).then(|| (e.path().is_dir(), name))
+        })
+        .collect();
+    list.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
+    let mut out = Vec::new();
+    // the directory itself first, so enter on "~/Downloads/" opens it
+    if prefix.is_empty() {
+        out.push(Entry {
+            label: shown_dir.to_string(),
+            detail: "open folder".into(),
+            cmd: vec!["xdg-open".into(), dir.to_string()],
+            complete: None,
+        });
+    }
+    out.extend(list.into_iter().take(200).map(|(is_dir, name)| {
+        let full = format!("{dir}{name}");
+        let shown = format!("{shown_dir}{name}{}", if is_dir { "/" } else { "" });
+        Entry {
+            label: shown.clone(),
+            detail: if is_dir { "folder   tab into".into() } else { "file".into() },
+            cmd: vec!["xdg-open".into(), full],
+            complete: is_dir.then_some(shown),
+        }
+    }));
+    out
 }
 
 fn score(q: &str, a: &App) -> Option<i64> {

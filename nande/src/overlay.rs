@@ -128,25 +128,38 @@ fn launcher(g: &mut Grid, state: &Nan) {
     }
 
     let rows = (r.h - 5).max(0) as usize;
+    // extra rows (sum, files, command) first, then apps
+    let lines: Vec<(String, String, bool)> = l
+        .extra
+        .iter()
+        .map(|e| (e.label.clone(), e.detail.clone(), true))
+        .chain(l.results.iter().map(|&ai| {
+            let a = l.app(ai);
+            (a.name.clone(), a.comment.clone(), false)
+        }))
+        .collect();
     // keep the selection visible
     let first = l.selected.saturating_sub(rows.saturating_sub(1));
-    for (row, &ai) in l.results.iter().skip(first).take(rows).enumerate() {
+    for (row, (name, detail, extra)) in lines.iter().skip(first).take(rows).enumerate() {
         let y = r.y + 3 + row as i32;
-        let app = l.app(ai);
         let sel = first + row == l.selected;
-        let (fg, bg) = if sel { (BG, FG) } else { (FG, BG) };
+        let (fg, bg) = if sel { (BG, FG) } else if *extra { (ACCENT, BG) } else { (FG, BG) };
         if sel {
             g.fill(CellRect::new(r.x + 1, y, r.w - 2, 1), ' ', BG, FG);
         }
-        let nx = g.text(r.x + 2, y, &app.name, fg, Some(bg), right);
+        let nx = g.text(r.x + 2, y, name, fg, Some(bg), right);
         let cx = (r.x + 2 + 26).max(nx + 2);
-        g.text(cx, y, &app.comment, if sel { BG } else { MID }, Some(bg), right);
+        g.text(cx, y, detail, if sel { BG } else { MID }, Some(bg), right);
     }
-    if l.results.is_empty() {
+    if lines.is_empty() {
         let msg = if l.query.trim().is_empty() { "no applications found" } else { "no match: enter runs it as a command" };
         g.text(r.x + 2, r.y + 3, msg, MID, None, right);
     }
-    let foot = format!(" {} apps  enter run  esc close  up/down select ", l.results.len());
+    let foot = if l.query.is_empty() {
+        format!(" {} apps   = sums   ~/ files   > command   esc close ", l.results.len())
+    } else {
+        format!(" {} apps  enter run  tab into folder  esc close ", l.results.len())
+    };
     crate::ui::hint(g, r, &foot);
 }
 

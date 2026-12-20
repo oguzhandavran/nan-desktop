@@ -125,7 +125,7 @@ data-device, primary-selection.
 - [x] **P1** Pano geçmişi: son kopyalananlar listesi, seçip yapıştırma
 - [x] **P2** Sistem tepsisi (StatusNotifierItem): Discord, Steam, Nextcloud simgeleri (barda adıyla; sol tık açar, sağ tık menü, orta tık ikincil eylem)
 - [x] **P2** Pencere değiştirici (`alt+tab`, son kullanılan sırasıyla): tüm pencereler, önizleme yerine başlık listesi
-- [ ] **P2** Başlatıcıda hesap makinesi, dosya arama, komut çalıştırma, son kullanılanlar
+- [x] **P2** Başlatıcıda (`2*3`, `~/`, `>komut`) hesap makinesi, dosya arama, komut çalıştırma, son kullanılanlar
 - [ ] **P2** Ekran kaydı (`wf-recorder` ile)
 - [ ] **P2** Polkit ajanı: şifre isteyen sistem işlemleri için pencere
   (şu an GUI uygulamalarında yetki istemi çıkmaz)
