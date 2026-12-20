@@ -52,6 +52,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if let Some(f) = &state.files {
             files_panel(&mut g, f);
         }
+        if let Some(t) = &state.tasks {
+            tasks_panel(&mut g, t);
+        }
         if let Some(s) = &state.settings {
             settings_panel(&mut g, s);
         }
@@ -100,6 +103,99 @@ fn wipe(g: &mut Grid, t: f32, dir: i32) {
             g.put_bg(x, y, *ch, shade, BG);
         }
     }
+}
+
+// ── tasks (ctrl+shift+escape) ──
+
+fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
+    use crate::tasks::Sort;
+    let w = (g.cols - 6).min(120);
+    let h = (g.rows - 4).min(44);
+    let Some(r) = crate::ui::open(g, w, h, 50, 12, "tasks", LINE_C) else {
+        return;
+    };
+    let right = r.x + r.w - 2;
+    let (left, inner) = (r.x + 3, r.w - 6);
+    // machine summary: cpu and memory bars
+    let bar = |g: &mut Grid, x: i32, y: i32, label: &str, frac: f32, text: &str, width: i32| {
+        let x = g.text(x, y, label, MID, None, right);
+        let n = (width - 2).max(1);
+        let on = ((frac.clamp(0.0, 1.0)) * n as f32).round() as i32;
+        g.put(x, y, '[', DIM);
+        for i in 0..n {
+            let color = if frac > 0.85 { RED } else if frac > 0.6 { ORANGE_C } else { ACCENT };
+            g.put(x + 1 + i, y, if i < on { '|' } else { ' ' }, color);
+        }
+        g.put(x + 1 + n, y, ']', DIM);
+        g.text(x + n + 3, y, text, FG, None, right);
+    };
+    let half = inner / 2 - 14;
+    bar(g, left, r.y + 1, "cpu ", t.cpu_total / 100.0, &format!("{:>3.0}%", t.cpu_total), half);
+    let mem_frac = if t.mem_total > 0 { t.mem_used as f32 / t.mem_total as f32 } else { 0.0 };
+    let gb = |b: u64| b as f64 / 1024.0 / 1024.0 / 1024.0;
+    bar(g, left + inner / 2, r.y + 1, "mem ", mem_frac, &format!("{:.1}/{:.1}G", gb(t.mem_used), gb(t.mem_total)), half);
+    crate::ui::rule(g, r, r.y + 2);
+
+    // columns
+    let y0 = r.y + 3;
+    let col_pid = left;
+    let col_user = left + 8;
+    let col_cpu = left + 19;
+    let col_mem = left + 26;
+    let col_name = left + 35;
+    let head = |s: Sort, label: &str| -> (String, Rgb) { (label.to_string(), if t.sort == s { ACCENT } else { MID }) };
+    for (x, (label, color)) in [
+        (col_pid, head(Sort::Pid, "pid")),
+        (col_user, ("user".to_string(), MID)),
+        (col_cpu, head(Sort::Cpu, " cpu%")),
+        (col_mem, head(Sort::Mem, "    mem")),
+        (col_name, head(Sort::Name, "command")),
+    ] {
+        g.text(x, y0, &label, color, None, right);
+    }
+    let shown = t.shown();
+    let rows = (r.h - 7).max(1) as usize;
+    let first = t.sel.saturating_sub(rows.saturating_sub(1));
+    for (i, p) in shown.iter().enumerate().skip(first).take(rows) {
+        let y = y0 + 1 + (i - first) as i32;
+        let sel = i == t.sel;
+        let bg = sel.then_some(FG);
+        if sel {
+            g.fill(CellRect::new(r.x + 2, y, r.w - 4, 1), ' ', BG, FG);
+        }
+        let fg = if sel { BG } else { FG };
+        let dim = if sel { BG } else { MID };
+        let hot = if sel { BG } else if p.cpu >= 50.0 { RED } else if p.cpu >= 10.0 { ORANGE_C } else { FG };
+        g.text(col_pid, y, &format!("{:>6}", p.pid), dim, bg, right);
+        g.text(col_user, y, &p.user, dim, bg, col_cpu - 1);
+        g.text(col_cpu, y, &format!("{:>5.1}", p.cpu), hot, bg, right);
+        g.text(col_mem, y, &format!("{:>7}", crate::files::human(p.mem)), fg, bg, right);
+        let x = g.text(col_name, y, &p.name, if sel { BG } else { ACCENT }, bg, right);
+        // the full command line, dimmed, when it says more than the name
+        if p.cmd != p.name {
+            g.text(x + 1, y, &p.cmd, dim, bg, right);
+        }
+    }
+
+    // status line
+    let y = r.y + r.h - 2;
+    crate::ui::rule(g, r, y - 1);
+    if let Some((pid, sig)) = t.confirm {
+        let name = t.procs.iter().find(|p| p.pid == pid).map(|p| p.name.clone()).unwrap_or_default();
+        let how = if sig == 9 { "force end (KILL)" } else { "end" };
+        g.text(left, y, &format!("{how} {name} ({pid})? y/n"), ORANGE_C, None, right);
+    } else if t.typing || !t.filter.is_empty() {
+        let x = g.text(left, y, "filter: ", FG, None, right);
+        let x = g.text(x, y, &t.filter, ACCENT, None, right);
+        if t.typing {
+            g.put_bg(x, y, ' ', BG, ACCENT);
+        }
+    } else {
+        let scope = if t.mine_only { "mine" } else { "all users" };
+        let msg = t.status.clone().unwrap_or_else(|| format!("{} processes, {scope}", shown.len()));
+        g.text(left, y, &msg, MID, None, right);
+    }
+    crate::ui::hint(g, r, "x end  X kill  c/m/p/n sort  / filter  u mine/all  esc close");
 }
 
 // ── files (mod+e) ──

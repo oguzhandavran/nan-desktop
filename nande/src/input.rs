@@ -43,6 +43,8 @@ pub enum Action {
     SettingsKey(Keysym, Option<char>),
     Files,
     FilesKey(Keysym, Option<char>, bool),
+    Tasks,
+    TasksKey(Keysym, Option<char>),
     SwitcherKey(Keysym),
     SwitcherCommit,
     /// Keep the screen awake (no blanking, locking or suspend while idle).
@@ -132,6 +134,9 @@ fn swipe_action(fingers: u32, dx: f64, dy: f64) -> Option<Action> {
 fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action> {
     // Print: region, shift+Print: window, mod+Print: whole screen
     // ctrl+Print: start / stop a screen recording
+    if sym == Keysym::Escape && mods.ctrl && mods.shift && !mods.logo && !mods.alt {
+        return Some(Action::Tasks);
+    }
     if sym == Keysym::Print && mods.ctrl {
         return Some(Action::Record);
     }
@@ -309,6 +314,14 @@ impl Nan {
                             let typed = handle.modified_sym();
                             return if pressed {
                                 FilterResult::Intercept(Action::LauncherKey(typed, typed.key_char(), mods.ctrl))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        if state.tasks.is_some() && !matches!(bound, Some(Action::Tasks)) {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::TasksKey(typed, typed.key_char()))
                             } else {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
@@ -697,6 +710,14 @@ impl Nan {
             Action::Workspace(i) => self.view(i),
             Action::ReleaseShortcuts => self.release_shortcuts(),
             Action::NightLight => self.toggle_night_light(),
+            Action::Tasks => {
+                self.toggle_tasks();
+                return;
+            }
+            Action::TasksKey(sym, ch) => {
+                self.tasks_key(sym, ch);
+                return;
+            }
             Action::Files => {
                 self.toggle_files();
                 return;

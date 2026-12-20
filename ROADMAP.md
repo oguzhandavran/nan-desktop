@@ -188,7 +188,7 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
 - [x] Terminal `nanterm` (NaNDE fontu ve paleti, alacritty_terminal çekirdeği, kutu çizimi, CJK, fare, OSC 52, scrollback).
   Varsayılan terminal kitty kalır; `terminal = "nanterm"` ile seçilir
 - [ ] Metin düzenleyici / görüntüleyici (dosya yöneticisinden `enter`)
-- [ ] Sistem izleyici paneli (süreç listesi, kill)
+- [x] Görev yöneticisi (`ctrl+shift+esc`): süreçler, cpu/bellek, sıralama, filtre, sonlandır (TERM/KILL, onaylı)
 
 ---
 

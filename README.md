@@ -62,7 +62,8 @@ what is done and what is next is in [ROADMAP.md](ROADMAP.md).
 | `ctrl+Print` | start / stop screen recording (wf-recorder, desktop audio) |
 | `mod+-`, `mod+=` (`mod+*` on tr), `mod+0` | smaller, bigger, default font |
 | `mod+s` | settings: touchpad, keyboard, idle, look, night light (written to config.toml) |
-| `mod+e` | files: browse, open, copy/cut/paste, trash, rename, new folder, filter, terminal here |
+| `mod+e` | files: browse, open, copy/cut/paste, trash, rename, new folder, filter, edit, terminal here |
+| `ctrl+shift+esc` | tasks: running programs by cpu or memory, filter, end one |
 | `mod+shift+Escape` | take shortcuts back from a VM / remote desktop that grabbed them |
 | `mod+tab`, `mod+,` / `mod+.` | next layout (tile, bstack, grid, columns), fewer/more masters |
 | `mod+arrows`, `mod+shift+arrows`, `mod+shift+h/l` | focus / swap in a direction, window size |

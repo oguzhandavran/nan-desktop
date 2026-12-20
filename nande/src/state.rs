@@ -193,6 +193,7 @@ pub struct Nan {
     pub transition: Option<(std::time::Instant, i32, usize)>,
     pub settings: Option<crate::settings::Settings>,
     pub files: Option<crate::files::Files>,
+    pub tasks: Option<crate::tasks::Tasks>,
     pub gamma: crate::gamma::Gamma,
     pub profiles: crate::profiles::Slot,
     /// Windows by last focus, newest first (alt+tab order).
@@ -369,6 +370,7 @@ impl Nan {
             transition: None,
             settings: None,
             files: None,
+            tasks: None,
             gamma: Default::default(),
             profiles: Default::default(),
             mru: Vec::new(),

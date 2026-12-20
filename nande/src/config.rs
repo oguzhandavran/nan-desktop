@@ -538,6 +538,7 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "font_reset" => Action::FontZoom(0),
         "settings" => Action::Settings,
         "files" => Action::Files,
+        "tasks" => Action::Tasks,
         "master_more" => Action::Masters(1),
         "master_less" => Action::Masters(-1),
         "grow" => Action::Grow(0.25),

@@ -8,6 +8,7 @@ mod config;
 mod dropdown;
 mod files;
 mod gamma;
+mod tasks;
 mod ipc;
 mod polkit;
 mod profiles;
@@ -362,6 +363,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.night_light_tick();
         state.recording_tick();
         state.files_tick();
+        state.tasks_tick();
         TimeoutAction::ToDuration(Duration::from_millis(250))
     })?;
 
@@ -414,6 +416,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 TimeoutAction::Drop
             })?;
+        }
+        if v.contains("tasks") {
+            state.tasks = Some(tasks::Tasks::open());
         }
         if v.contains("files") {
             let dir = v.split("dir=").nth(1).map(|d| std::path::PathBuf::from(d.split_whitespace().next().unwrap_or("")));

@@ -135,6 +135,14 @@ fn extras(query: &str) -> Vec<Entry> {
     }
     // NaNDE's own settings panel
     let lq = q.to_lowercase();
+    if lq.len() >= 3 && ["tasks", "task manager", "görevler", "system monitor", "processes"].iter().any(|w| w.starts_with(&lq)) {
+        return vec![Entry {
+            label: "NaNDE tasks".into(),
+            detail: "running programs: cpu, memory, end one (ctrl+shift+esc)".into(),
+            cmd: vec!["nande".into(), "msg".into(), "tasks".into()],
+            complete: None,
+        }];
+    }
     if lq.len() >= 3 && ["files", "dosyalar", "file manager"].iter().any(|w| w.starts_with(&lq)) {
         return vec![Entry {
             label: "NaNDE files".into(),
