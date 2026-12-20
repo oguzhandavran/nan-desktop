@@ -709,6 +709,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if v.contains("files") {
             let dir = v.split("dir=").nth(1).map(|d| std::path::PathBuf::from(d.split_whitespace().next().unwrap_or("")));
             let mut f = files::Files::open(dir);
+            if v.contains("ftabs") {
+                f.new_tab();
+                f.go(files::home().join("Pictures"));
+            }
             if v.contains("fsizes") {
                 f.toggle_usage();
                 std::thread::sleep(std::time::Duration::from_millis(500));

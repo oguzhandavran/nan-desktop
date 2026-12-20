@@ -664,6 +664,16 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         return;
     };
     let right_edge = r.x + r.w - 2;
+    // tabs on the top border, right of the title
+    if f.tabs.len() > 1 {
+        let mut x = r.x + 4 + crate::i18n::t("files").chars().count() as i32 + 2;
+        for (i, (dir, _)) in f.tabs.iter().enumerate() {
+            let dir = if i == f.tab { &f.dir } else { dir };
+            let name: String = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into()).chars().take(16).collect();
+            let label = format!(" {} {name} ", i + 1);
+            x = if i == f.tab { g.text(x, r.y, &label, BG, Some(ACCENT), right_edge) } else { g.text(x, r.y, &label, MID, Some(BG), right_edge) } + 1;
+        }
+    }
     // path line
     let home = crate::files::home();
     let path = match f.dir.strip_prefix(&home) {
@@ -890,7 +900,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     } else if f.pane == Pane::Places {
         crate::ui::hint(g, r, "enter open  c connect to server  u eject / disconnect  tab back to the folder  esc close");
     } else {
-        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  s sizes  . hidden  t terminal  tab places");
+        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  s sizes  . hidden  t terminal  ctrl+t/w tabs  tab places");
     }
 }
 

@@ -323,6 +323,10 @@ pub struct Files {
     /// the last click on a row, for double clicks
     last_click: Option<(std::time::Instant, usize)>,
     wheel: f64,
+    /// Open tabs: each one's folder and selected row; `tab` is the one shown,
+    /// whose entry is only brought up to date when leaving it.
+    pub tabs: Vec<(PathBuf, String)>,
+    pub tab: usize,
 }
 
 pub fn home() -> PathBuf {
@@ -557,7 +561,10 @@ impl Files {
             hits: Default::default(),
             last_click: None,
             wheel: 0.0,
+            tabs: Vec::new(),
+            tab: 0,
         };
+        f.tabs.push((f.dir.clone(), String::new()));
         f.reload();
         f
     }
@@ -804,6 +811,43 @@ impl Files {
         self.filter.clear();
         self.marked.clear();
         self.reload();
+    }
+
+    /// A new tab on the same folder, shown at once (ctrl+t).
+    pub fn new_tab(&mut self) {
+        let here = (self.dir.clone(), self.selected().map(|e| e.name.clone()).unwrap_or_default());
+        self.tabs[self.tab] = here.clone();
+        self.tab += 1;
+        self.tabs.insert(self.tab, here);
+    }
+
+    /// Close the tab shown; false when it is the last one (ctrl+w).
+    pub fn close_tab(&mut self) -> bool {
+        if self.tabs.len() < 2 {
+            return false;
+        }
+        self.tabs.remove(self.tab);
+        let to = self.tab.min(self.tabs.len() - 1);
+        self.tab = usize::MAX;
+        self.switch_tab(to);
+        true
+    }
+
+    /// Show tab `to` (ctrl+tab, ctrl+1..9); the clipboard carries across.
+    pub fn switch_tab(&mut self, to: usize) {
+        if to >= self.tabs.len() || to == self.tab {
+            return;
+        }
+        let here = (self.dir.clone(), self.selected().map(|e| e.name.clone()).unwrap_or_default());
+        if let Some(t) = self.tabs.get_mut(self.tab) {
+            *t = here;
+        }
+        self.tab = to;
+        let (dir, name) = self.tabs[to].clone();
+        self.usage = None;
+        self.usage_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.go(dir);
+        self.select_name(&name);
     }
 
     pub fn up(&mut self) {
@@ -1607,6 +1651,25 @@ impl Nan {
             return;
         }
 
+        // tabs, before the list's own keys (tab alone switches panes)
+        if ctrl {
+            let n = f.tabs.len();
+            match sym {
+                Keysym::t | Keysym::T => return f.new_tab(),
+                Keysym::w | Keysym::W => {
+                    if !f.close_tab() {
+                        self.files = None;
+                    }
+                    return;
+                }
+                Keysym::Tab | Keysym::Page_Down => return f.switch_tab((f.tab + 1) % n),
+                Keysym::ISO_Left_Tab | Keysym::Page_Up => return f.switch_tab((f.tab + n - 1) % n),
+                _ if (Keysym::_1.raw()..=Keysym::_9.raw()).contains(&sym.raw()) => {
+                    return f.switch_tab((sym.raw() - Keysym::_1.raw()) as usize);
+                }
+                _ => {}
+            }
+        }
         let page = 10;
         let copying = f.progress.lock().unwrap().is_some();
         match sym {
@@ -2017,6 +2080,27 @@ mod tests {
     fn sizes() {
         assert_eq!(human(512), "512B");
         assert_eq!(human(1536), "1.5K");
+    }
+
+    #[test]
+    fn tabs_keep_their_folders() {
+        let dir = std::env::temp_dir().join(format!("nande-tabs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("a/x")).unwrap();
+        std::fs::create_dir_all(dir.join("b")).unwrap();
+        let mut f = Files::open(Some(dir.join("a")));
+        f.new_tab();
+        assert_eq!((f.tabs.len(), f.tab), (2, 1));
+        f.go(dir.join("b"));
+        f.switch_tab(0);
+        assert_eq!(f.dir, dir.join("a"));
+        assert_eq!(f.selected().map(|e| e.name.as_str()), Some("x"));
+        f.switch_tab(1);
+        assert_eq!(f.dir, dir.join("b"));
+        assert!(f.close_tab());
+        assert_eq!((f.tabs.len(), f.tab, f.dir.clone()), (1, 0, dir.join("a")));
+        assert!(!f.close_tab());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

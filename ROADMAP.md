@@ -67,7 +67,8 @@ uygulamaların olgunlaşması.
 - [x] **P2** Büyük kopyalama ve taşımada ilerleme çubuğu ve iptal
 - [x] **P2** Uygulamalara ve uygulamalardan sürükle-bırak (dosyayı tarayıcıya bırakmak): satırdan sürükle → `text/uri-list`; uygulamadan panele bırakılan dosyalar klasöre kopyalanır
 - [x] **P2** Özellikler: izinleri ve sahibi değiştirme, klasör boyutu
-- [ ] **P3** Küçük resimli ızgara görünümü, sekmeler ya da çift bölme
+- [x] **P3** Küçük resimli ızgara görünümü, sekmeler ya da çift bölme: sekmeler (`ctrl+t` aç, `ctrl+w` kapat, `ctrl+tab` /
+  `ctrl+1..9` geç); pano sekmeler arasında taşınır
 - [x] **P3** Ağ konumları (sftp, smb) `gio mount` ile: dosyalarda yerlerde `c` sunucuya bağlanır (şifre maskeli,
   yanlış şifre yakalanır), `⇄` ile listelenir, `u` ayırır
 
