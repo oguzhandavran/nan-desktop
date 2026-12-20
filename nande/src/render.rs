@@ -25,7 +25,6 @@ use smithay::{
 };
 
 use crate::desktop;
-use crate::filter::Filtered;
 use crate::grid::{Grid, Raster};
 use crate::state::Nan;
 
@@ -38,11 +37,6 @@ render_elements! {
     ZSurface=RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     ZCropped=RescaleRenderElement<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
     ZMemory=RescaleRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>,
-    // windows through the app filter (filter.rs), and their popups
-    Filtered=Filtered<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
-    FilteredPopup=Filtered<WaylandSurfaceRenderElement<GlesRenderer>>,
-    ZFiltered=RescaleRenderElement<Filtered<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>>,
-    ZFilteredPopup=RescaleRenderElement<Filtered<WaylandSurfaceRenderElement<GlesRenderer>>>,
 }
 
 /// CPU-side ASCII layer, re-rasterized only where cells change.
@@ -203,8 +197,6 @@ pub fn elements(
             NanElement::Surface(e) => NanElement::ZSurface(RescaleRenderElement::from_element(e, at, scale)),
             NanElement::Cropped(e) => NanElement::ZCropped(RescaleRenderElement::from_element(e, at, scale)),
             NanElement::Memory(e) => NanElement::ZMemory(RescaleRenderElement::from_element(e, at, scale)),
-            NanElement::Filtered(e) => NanElement::ZFiltered(RescaleRenderElement::from_element(e, at, scale)),
-            NanElement::FilteredPopup(e) => NanElement::ZFilteredPopup(RescaleRenderElement::from_element(e, at, scale)),
             other => other,
         })
         .collect()
@@ -267,18 +259,10 @@ fn scene(
         return out;
     }
 
-    // the app filter: one setup for the frame, then per window
-    let filter = crate::filter::Mode::from_config(state.config.general.app_filter.as_deref()).and_then(|m| {
-        let cell = (state.cell_w as f64 * screen.scale, state.cell_h as f64 * screen.scale);
-        crate::filter::setup(renderer, m, cell, screen.size.1 as f64 * screen.scale, &state.filter_ids)
-    });
-    let mut popups: Vec<NanElement> = Vec::new();
+    let mut popups = Vec::new();
     let mut windows = Vec::new();
     for t in &screen.tiles {
         let Some(tl) = t.window.toplevel() else { continue };
-        let filtered = filter.as_ref().filter(|_| {
-            crate::filter::applies(&crate::state::window_app_id(&t.window), state.config.general.filter_skip.as_deref(), &state.filter_skip)
-        });
         let Some(loc) = state.space.element_location(&t.window) else { continue };
         let geo_loc = t.window.geometry().loc;
         // where the surface's (0,0) lands, relative to this screen
@@ -287,18 +271,14 @@ fn scene(
 
         for (popup, offset) in PopupManager::popups_for_surface(surface) {
             let off = (geo_loc + offset - popup.geometry().loc).to_physical_precise_round(scale);
-            let elems = render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<_>>(
+            popups.extend(render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<_>>(
                 renderer,
                 popup.wl_surface(),
                 render_loc + off,
                 scale,
                 1.0,
                 Kind::Unspecified,
-            );
-            popups.extend(elems.into_iter().map(|e| match filtered {
-                Some(f) => NanElement::FilteredPopup(Filtered::new(e, f, &state.filter_ids)),
-                None => NanElement::Surface(e),
-            }));
+            ));
         }
 
         let crop: Rectangle<i32, Physical> = Rectangle::new(
@@ -311,16 +291,13 @@ fn scene(
             elems
                 .into_iter()
                 .filter_map(|e| CropRenderElement::from_element(e, scale, crop))
-                .map(|e| match filtered {
-                    Some(f) => NanElement::Filtered(Filtered::new(e, f, &state.filter_ids)),
-                    None => NanElement::Cropped(e),
-                }),
+                .map(NanElement::Cropped),
         );
     }
     use smithay::wayland::shell::wlr_layer::Layer;
     let front = crate::layers::layer_elements(&screen.output, &[Layer::Overlay, Layer::Top], renderer, screen.scale);
     out.extend(front.into_iter().map(NanElement::Surface));
-    out.extend(popups);
+    out.extend(popups.into_iter().map(NanElement::Surface));
     out.extend(windows);
     let back = crate::layers::layer_elements(&screen.output, &[Layer::Bottom, Layer::Background], renderer, screen.scale);
     out.extend(back.into_iter().map(NanElement::Surface));

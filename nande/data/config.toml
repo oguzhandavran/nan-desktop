@@ -23,10 +23,8 @@
 # automount = true             # mount USB sticks and SD cards when plugged in
 # theme = "nan"                # nan | light | amber | ice | mono | contrast | ~/.config/nande/theme.toml
 # vrr = "off"                  # off | on | games (fullscreen windows: smoother games, less lag)
-# desk = "tree"                # the desktop folder at the left edge: tree | graph | off
+# desk = "tree"                # the desktop folder at the left edge: tree | off
 # desk_pin = false             # keep windows off it (the desk_pin action toggles)
-# app_filter = "off"           # off | dots (colour halftone dots) | ascii (a coloured character a cell) | phosphor (theme green)
-# filter_skip = "mpv, gimp"    # app ids the filter leaves alone (filter_window toggles the focused app)
 # xdg_autostart = "off"        # off | user (~/.config/autostart) | all (also /etc/xdg/autostart)
 # language = "auto"           # auto (LANG) | tr | en; ~/.config/nande/lang/<code>.toml adds lines
 # animations = true            # short wipe on workspace switch

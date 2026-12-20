@@ -1,6 +1,6 @@
 //! The desktop folder (XDG_DESKTOP_DIR) on the desktop itself, at the left
-//! edge of the first screen: an ASCII tree, or a graph of nodes and links.
-//! `general.desk` picks the view ("tree", "graph", "off"); `general.desk_pin`
+//! edge of the first screen, as an ASCII tree. `general.desk` shows it
+//! ("tree", the default) or not ("off"); `general.desk_pin`
 //! (or the `desk_pin` action) keeps windows off it, else they cover it.
 //!
 //! Click a folder to open or close it, double click to open a file (with the
@@ -18,20 +18,16 @@ use crate::state::Nan;
 
 /// Rows kept at most (a desktop folder with a huge tree open).
 const MAX_ROWS: usize = 2000;
-/// First-level nodes the graph draws; the rest become one "+N" node.
-const GRAPH_NODES: usize = 28;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum View {
     Tree,
-    Graph,
 }
 
 impl View {
     pub fn from_config(s: Option<&str>) -> Option<View> {
         match s.unwrap_or("tree") {
             "off" | "none" | "" => None,
-            "graph" => Some(View::Graph),
             _ => Some(View::Tree),
         }
     }
@@ -45,8 +41,6 @@ pub struct Row {
     pub dir: bool,
     /// tree lines in front of the name: "│  ├─ "
     pub prefix: String,
-    /// index of the parent row (None: in the desktop folder itself)
-    pub parent: Option<usize>,
 }
 
 pub struct Desk {
@@ -100,7 +94,7 @@ fn list(dir: &Path) -> Vec<(String, bool)> {
 
 /// The rows of `dir` and its open folders, with tree lines.
 pub fn build(dir: &Path, open: &HashSet<PathBuf>) -> Vec<Row> {
-    fn walk(dir: &Path, open: &HashSet<PathBuf>, depth: usize, lead: &str, parent: Option<usize>, out: &mut Vec<Row>) {
+    fn walk(dir: &Path, open: &HashSet<PathBuf>, depth: usize, lead: &str, out: &mut Vec<Row>) {
         let entries = list(dir);
         let n = entries.len();
         for (i, (name, is_dir)) in entries.into_iter().enumerate() {
@@ -109,16 +103,15 @@ pub fn build(dir: &Path, open: &HashSet<PathBuf>) -> Vec<Row> {
             }
             let last = i + 1 == n;
             let path = dir.join(&name);
-            let me = out.len();
-            out.push(Row { path: path.clone(), name, depth, dir: is_dir, prefix: format!("{lead}{}", if last { "└─" } else { "├─" }), parent });
+            out.push(Row { path: path.clone(), name, depth, dir: is_dir, prefix: format!("{lead}{}", if last { "└─" } else { "├─" }) });
             if is_dir && open.contains(&path) {
                 let lead = format!("{lead}{}", if last { "  " } else { "│ " });
-                walk(&path, open, depth + 1, &lead, Some(me), out);
+                walk(&path, open, depth + 1, &lead, out);
             }
         }
     }
     let mut out = Vec::new();
-    walk(dir, open, 0, "", None, &mut out);
+    walk(dir, open, 0, "", &mut out);
     out
 }
 
@@ -184,7 +177,6 @@ impl Desk {
     pub fn width(view: View, cols: i32) -> i32 {
         match view {
             View::Tree => 34.min(cols / 3),
-            View::Graph => (cols * 2 / 5).clamp(40.min(cols / 2), 96),
         }
     }
 
@@ -209,7 +201,6 @@ impl Desk {
         }
         match view {
             View::Tree => self.draw_tree(g, inner, &mut hits),
-            View::Graph => self.draw_graph(g, inner, &mut hits),
         }
     }
 
@@ -247,138 +238,6 @@ impl Desk {
         }
     }
 
-    fn draw_graph(&self, g: &mut Grid, r: CellRect, hits: &mut Vec<(CellRect, PathBuf)>) {
-        // the root in the middle, its entries on an ellipse, an open
-        // folder's entries fanned out behind it
-        let (cx, cy) = (r.x as f64 + r.w as f64 / 2.0, r.y as f64 + r.h as f64 / 2.0);
-        let (rx, ry) = ((r.w as f64 / 2.0 - 6.0).max(4.0), (r.h as f64 / 2.0 - 1.0).max(2.0));
-        let top: Vec<usize> = self.rows.iter().enumerate().filter(|(_, r)| r.depth == 0).map(|(i, _)| i).collect();
-        let extra = top.len().saturating_sub(GRAPH_NODES);
-        let top_shown = &top[..top.len().min(GRAPH_NODES)];
-        let n = top_shown.len() + usize::from(extra > 0);
-        // (row, x, y, angle)
-        let mut nodes: Vec<(Option<usize>, f64, f64, f64)> = Vec::new();
-        // the inner ring; rows are about twice as tall as columns are wide
-        let (l1x, l1y) = (0.55, 0.62);
-        for (k, &i) in top_shown.iter().enumerate() {
-            let a = -std::f64::consts::FRAC_PI_2 + k as f64 / n.max(1) as f64 * std::f64::consts::TAU;
-            nodes.push((Some(i), cx + a.cos() * rx * l1x, cy + a.sin() * ry * l1y, a));
-        }
-        if extra > 0 {
-            let a = -std::f64::consts::FRAC_PI_2 + top_shown.len() as f64 / n as f64 * std::f64::consts::TAU;
-            nodes.push((None, cx + a.cos() * rx * l1x, cy + a.sin() * ry * l1y, a));
-        }
-        let clampx = |x: f64| (x.round() as i32).clamp(r.x, r.x + r.w - 1);
-        let clampy = |y: f64| (y.round() as i32).clamp(r.y, r.y + r.h - 1);
-        // links first, nodes over them
-        for &(_, x, y, _) in &nodes {
-            link(g, r, (clampx(cx), clampy(cy)), (clampx(x), clampy(y)), LINE);
-        }
-        // an open first-level folder: its entries in a column beside its
-        // label, joined by a bracket (├─), on the outer side
-        // (row, x, y, label to the right)
-        let mut kids_at: Vec<(usize, i32, i32, bool, usize)> = Vec::new();
-        for &(row, px, py, _) in &nodes {
-            let Some(pi) = row else { continue };
-            let kids: Vec<usize> = self.rows.iter().enumerate().filter(|(_, c)| c.parent == Some(pi)).map(|(i, _)| i).take(9).collect();
-            if kids.is_empty() {
-                continue;
-            }
-            let right = px >= cx;
-            let (px, py) = (clampx(px), clampy(py));
-            let label_w = self.rows[pi].name.chars().take(22).count() as i32 + 3;
-            let m = kids.len() as i32;
-            let y0 = (py - (m - 1) / 2).clamp(r.y, (r.y + r.h - m).max(r.y));
-            // the bracket's column right past the label; names are cut to the room left
-            let bx = if right { px + label_w + 1 } else { px - label_w - 1 };
-            let room = if right { r.x + r.w - bx - 4 } else { bx - r.x - 3 };
-            if room >= 8 {
-                let room = (room as usize).min(18);
-                let (ya, yb) = (y0.min(py), (y0 + m - 1).max(py));
-                // from the label to the bracket
-                g.put(if right { px + label_w } else { px - label_w }, py, '─', FAINT);
-                for y in ya..=yb {
-                    let kid = y >= y0 && y < y0 + m;
-                    let (inside, outside) = (y == py, kid);
-                    let (left, rightc) = if right { (inside, outside) } else { (outside, inside) };
-                    g.put(bx, y, box_char(y > ya, y < yb, left, rightc), FAINT);
-                }
-                for (j, &k) in kids.iter().enumerate() {
-                    let y = y0 + j as i32;
-                    let (dash, at) = if right { (bx + 1, bx + 2) } else { (bx - 1, bx - 2) };
-                    g.put(dash, y, '─', FAINT);
-                    kids_at.push((k, at, y, right, room));
-                }
-                continue;
-            }
-            // no room beside it (near the edge): a branch hanging below the
-            // node (above it near the bottom), names on the same side as its label
-            let below = py + m < r.y + r.h;
-            let room = if right { r.x + r.w - px - 4 } else { px - r.x - 3 };
-            if room < 3 {
-                continue;
-            }
-            let room = (room as usize).min(18);
-            for (j, &k) in kids.iter().enumerate() {
-                let y = if below { py + 1 + j as i32 } else { py - 1 - j as i32 };
-                if y < r.y || y >= r.y + r.h {
-                    break;
-                }
-                let last = j + 1 == kids.len();
-                let ch = match (below, last) {
-                    (true, false) | (false, false) => if right { '├' } else { '┤' },
-                    (true, true) => if right { '└' } else { '┘' },
-                    (false, true) => if right { '┌' } else { '┐' },
-                };
-                g.put(px, y, ch, FAINT);
-                let (dash, at) = if right { (px + 1, px + 2) } else { (px - 1, px - 2) };
-                g.put(dash, y, '─', FAINT);
-                kids_at.push((k, at, y, right, room));
-            }
-        }
-        let end = r.x + r.w;
-        let mut label = |g: &mut Grid, x: i32, y: i32, right: bool, glyph: &str, text: &str, color: Rgb, sel: bool, path: Option<&PathBuf>| {
-            let w = text.chars().count() as i32 + 2;
-            let lx = if right { x } else { (x - w + 1).max(r.x) };
-            let (gx, tx) = if right { (lx, lx + 2) } else { (lx + w - 1, lx) };
-            g.put(gx, y, glyph.chars().next().unwrap_or('●'), color);
-            if sel {
-                g.text(tx, y, text, BG, Some(FG), end);
-            } else {
-                g.text(tx, y, text, color, None, if right { end } else { gx - 1 });
-            }
-            if let Some(p) = path {
-                hits.push((CellRect::new(lx, y, w, 1), p.clone()));
-            }
-        };
-        for &(ci, x, y, right, room) in &kids_at {
-            let row = &self.rows[ci];
-            let name: String = row.name.chars().take(room.saturating_sub(usize::from(row.dir))).collect();
-            let name = if row.dir { format!("{name}/") } else { name };
-            label(g, x, y, right, if row.dir { "◇" } else { "∘" }, &name, kind_color(&row.name, row.dir), self.sel.as_ref() == Some(&row.path), Some(&row.path));
-        }
-        for &(row, x, y, _) in &nodes {
-            let right = x >= cx;
-            match row {
-                Some(i) => {
-                    let row = &self.rows[i];
-                    let name: String = row.name.chars().take(22).collect();
-                    let open = self.open.contains(&row.path);
-                    let name = if row.dir { format!("{name}/") } else { name };
-                    let glyph = if row.dir { if open { "◆" } else { "◈" } } else { "●" };
-                    label(g, clampx(x), clampy(y), right, glyph, &name, kind_color(&row.name, row.dir), self.sel.as_ref() == Some(&row.path), Some(&row.path));
-                }
-                None => label(g, clampx(x), clampy(y), right, "+", &format!("{extra}"), FAINT, false, None),
-            }
-        }
-        // the root
-        let name = self.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let w = name.chars().count() as i32 + 4;
-        let x0 = (cx.round() as i32 - w / 2).max(r.x);
-        let y0 = cy.round() as i32;
-        g.text(x0, y0, &format!("[ {name} ]"), ACCENT, Some(BG), end);
-    }
-
     /// The row a cell is on, if any.
     pub fn hit(&self, col: i32, row: i32) -> Option<PathBuf> {
         self.hits.borrow().iter().rev().find(|(r, _)| col >= r.x && col < r.x + r.w && row >= r.y && row < r.y + r.h).map(|(_, p)| p.clone())
@@ -386,51 +245,6 @@ impl Desk {
 
     pub fn over(&self, col: i32, row: i32) -> bool {
         self.area.get().is_some_and(|r| col >= r.x && col < r.x + r.w && row >= r.y && row < r.y + r.h)
-    }
-}
-
-/// The box character joining the given sides.
-fn box_char(up: bool, down: bool, left: bool, right: bool) -> char {
-    match (up, down, left, right) {
-        (true, true, true, true) => '┼',
-        (true, true, false, true) => '├',
-        (true, true, true, false) => '┤',
-        (false, true, true, true) => '┬',
-        (true, false, true, true) => '┴',
-        (false, true, false, true) => '┌',
-        (true, false, false, true) => '└',
-        (false, true, true, false) => '┐',
-        (true, false, true, false) => '┘',
-        (false, false, _, _) => '─',
-        _ => '│',
-    }
-}
-
-/// A straight link of line characters chosen by slope (cells are about twice
-/// as tall as wide), leaving the end cells for the nodes.
-fn link(g: &mut Grid, r: CellRect, (x0, y0): (i32, i32), (x1, y1): (i32, i32), color: Rgb) {
-    let (dx, dy) = (x1 - x0, y1 - y0);
-    let steps = dx.abs().max(dy.abs());
-    if steps < 2 {
-        return;
-    }
-    // box lines where they join cleanly (flat, upright, about 45°), dots between
-    let slope = if dx == 0 { f64::INFINITY } else { (dy as f64 * 2.0 / dx as f64).abs() };
-    let ch = if slope < 0.3 {
-        '─'
-    } else if slope > 5.0 {
-        '│'
-    } else if (1.6..=2.6).contains(&slope) {
-        if (dx > 0) == (dy > 0) { '╲' } else { '╱' }
-    } else {
-        '·'
-    };
-    for s in 1..steps {
-        let x = x0 + (dx as f64 * s as f64 / steps as f64).round() as i32;
-        let y = y0 + (dy as f64 * s as f64 / steps as f64).round() as i32;
-        if x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h {
-            g.put(x, y, ch, color);
-        }
     }
 }
 
@@ -579,52 +393,14 @@ mod tests {
         let rows = build(&base, &open);
         let shown: Vec<_> = rows.iter().map(|r| format!("{}{}", r.prefix, r.name)).collect();
         assert_eq!(shown, ["├─b", "│ ├─inner", "│ └─x.png", "└─a.txt"]);
-        assert_eq!(rows[2].parent, Some(0));
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    /// Every label and link stays inside the frame; prints the picture
-    /// (cargo test graph_fits -- --nocapture).
-    #[test]
-    fn graph_fits() {
-        let base = std::env::temp_dir().join(format!("nande-graph-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        for d in ["2026-2027", "Ebooks Archive", "RefConf", "Robot Arm", "robot-kol-projesi", "YA_Sinav_Arsivi", "Yapay Zeka", "Yöneylem Araştırması Final"] {
-            std::fs::create_dir_all(base.join(d)).unwrap();
-        }
-        for f in ["silah sistem teknolojileri notu.pdf", "YA_Sinav_Arsivi.zip", "Yöneylem.md"] {
-            std::fs::write(base.join(f), "").unwrap();
-        }
-        for f in ["a.png", "notes.txt", "plan.pdf", "sub"] {
-            std::fs::write(base.join("Robot Arm").join(f), "").unwrap();
-        }
-        let mut d = Desk { root: base.clone(), ..Desk::new() };
-        d.open.insert(base.join("Robot Arm"));
-        d.rebuild();
-        for (w, h) in [(76, 52), (40, 30)] {
-            let mut g = Grid::new(w + 4, h + 4, BG);
-            let r = CellRect::new(2, 2, w, h);
-            d.draw(&mut g, r, View::Graph);
-            let mut out = String::new();
-            for y in 0..g.rows {
-                for x in 0..g.cols {
-                    let c = g.cells[(y * g.cols + x) as usize].ch;
-                    if (x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h) && c != ' ' {
-                        panic!("drawn outside at {x},{y}: {c:?}");
-                    }
-                    out.push(c);
-                }
-                out.push('\n');
-            }
-            println!("{out}");
-        }
         let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
     fn views_from_config() {
         assert_eq!(View::from_config(None), Some(View::Tree));
-        assert_eq!(View::from_config(Some("graph")), Some(View::Graph));
+        // the graph view is gone: an old setting shows the tree
+        assert_eq!(View::from_config(Some("graph")), Some(View::Tree));
         assert_eq!(View::from_config(Some("off")), None);
     }
 }

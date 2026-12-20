@@ -167,23 +167,11 @@ nande msg press Return        # a key for the open files panel
 
 ### The desktop folder
 
-The desktop folder (`XDG_DESKTOP_DIR`) shows at the left edge of the first screen, as an
-ASCII tree (`general.desk = "tree"`) or a graph of nodes and links (`"graph"`; open folders
-fan out beside their node). Click a folder to open or close it, double click opens a file with
+The desktop folder (`XDG_DESKTOP_DIR`) shows at the left edge of the first screen as an
+ASCII tree (`general.desk = "tree"`, `"off"` hides it). Click a folder to open or close it, double click opens a file with
 its default app or a folder in the files panel, right click shows it in the files panel, drag
 carries it into an app, the wheel scrolls. Windows cover it unless `desk_pin = true` (or the
 `desk_pin` action) keeps them off. It follows the folder as files come and go.
-
-### The app filter
-
-`general.app_filter` draws ordinary windows as if they ran in the terminal: `"dots"` splits
-every grid cell into 2x4 dots, each in the colour under it and bigger where it is brighter
-(colour halftone); `"ascii"` turns every cell into a character (` .:-=+*#%@`) by the
-brightness under it, in its colour, aligned with the desktop's grid; `"phosphor"` maps the
-colours onto the theme (one hue) with dithering and scanlines, text stays readable.
-`filter_skip` lists app ids left alone (video players, image editors); the `app_filter` action
-cycles the modes and `filter_window` leaves the focused app out for the session. Both are in
-settings → desktop.
 
 ### Default apps and file dialogs
 
