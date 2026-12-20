@@ -134,6 +134,8 @@ pub struct Nan {
     /// files being dragged out of the file manager
     pub file_drag: Option<crate::dnd::FileDrag>,
     /// an app's drag while the file manager is open: its file list, once read
+    /// explicit sync, when the GPU can (udev backend only)
+    pub syncobj_state: Option<smithay::wayland::drm_syncobj::DrmSyncobjState>,
     pub app_drag: Option<std::sync::Arc<std::sync::Mutex<Option<String>>>>,
     pub lock_tx: Option<smithay::reexports::calloop::channel::Sender<Result<(), String>>>,
     /// Hidden windows, most recent last. Not on any workspace.
@@ -380,6 +382,7 @@ impl Nan {
             files_press: None,
             file_drag: None,
             app_drag: None,
+            syncobj_state: None,
             lock_tx: None,
             minimized: Vec::new(),
             gesture: None,

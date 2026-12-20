@@ -46,6 +46,7 @@ mod segclock;
 mod defaults;
 mod session;
 mod shortcuts;
+mod syncobj;
 mod syntax;
 mod tearing;
 mod settings;

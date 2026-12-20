@@ -94,6 +94,11 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
         .map_err(|e| format!("open {}: {e}", gpu.display()))?;
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
     let (drm, drm_notifier) = DrmDevice::new(fd.clone(), true)?;
+    // explicit sync where the kernel can wait on syncobjs (NANDE_NO_SYNCOBJ=1 turns it off)
+    if std::env::var_os("NANDE_NO_SYNCOBJ").is_none() && smithay::wayland::drm_syncobj::supports_syncobj_eventfd(&fd) {
+        state.syncobj_state = Some(smithay::wayland::drm_syncobj::DrmSyncobjState::new::<Nan>(&state.display_handle, fd.clone()));
+        tracing::info!("explicit sync (linux-drm-syncobj-v1) on");
+    }
     let gbm = GbmDevice::new(fd)?;
     let drm_dev = drm.device_id();
 

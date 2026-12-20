@@ -32,7 +32,7 @@ uygulamaların olgunlaşması.
 - [ ] **P2** Kesirli ölçekleme (1.25×, 1.5×), yüksek DPI ekranlar için. NaNDE her yerde
   mantıksal piksel = fiziksel piksel varsayıyor (hücre ızgarası, yakalama, imleç); önce ölçeğin
   bu üç yerde ayrılması gerekiyor
-- [ ] **P2** `linux-drm-syncobj` (açık senkronizasyon): NVIDIA ve yeni Mesa sürümlerinde titremesiz çizim
+- [x] **P2** `linux-drm-syncobj` (açık senkronizasyon): NVIDIA ve yeni Mesa sürümlerinde titremesiz çizim. Çekirdek destekliyorsa açılır (`NANDE_NO_SYNCOBJ=1` kapatır); dmabuf'lar hazır olana dek commit bekletilir
 - [x] **P2** `tearing-control` ve VRR: oyunlarda düşük gecikme. `general.vrr = off|on|games`; tearing ipucu alınır ve VRR'yi açar. Gerçek yırtılma (async page flip) smithay'e gelince eklenecek
 - [ ] **P3** Genel görünümde (`mod+g`) ve `alt+tab`'da pencere küçük resimleri, fareyle sürükleyip
   başka alana taşıma
@@ -111,6 +111,7 @@ Kodda var, gerçek oturumda henüz denenmedi. Sorun çıkanları bildir, düzelt
 - [ ] USB disk takma, bağlama, çıkarma
 - [ ] Yazıcı (ayarlar → yazıcılar: ekleme, deneme sayfası)
 - [ ] Parmak izi ile kilit açma ve giriş (fprintd)
+- [ ] NVIDIA / yeni Mesa'da explicit sync: titreme yok mu
 - [ ] VRR (`vrr = "games"`): tam ekran oyunda monitörün değişken yenilemeye geçmesi
 - [ ] Çoklu ekranda NaNDM giriş ekranı
 - [ ] Girişte gnome-keyring açılması, polkit şifre penceresi, gece ışığı (gamma)
