@@ -156,6 +156,9 @@ pub struct Nan {
     pub overview_thumbs: std::cell::RefCell<Vec<(crate::grid::CellRect, Window)>>,
     /// a press on a window in the overview: (workspace, window), for dragging it elsewhere
     pub overview_press: Option<(usize, usize)>,
+    pub osk: Option<crate::osk::Osk>,
+    /// touch points that went to the on-screen keyboard
+    pub touch_swallowed: Vec<smithay::backend::input::TouchSlot>,
     /// Mouse move/resize of a floating window in progress.
     pub drag: Option<Drag>,
     /// Exit code 75 tells nande-session to start the new binary.
@@ -346,6 +349,7 @@ impl Nan {
             seat.add_keyboard(Default::default(), 300, 30).expect("keyboard");
         }
         seat.add_pointer();
+        seat.add_touch();
 
         let socket_name = init_listener(display, event_loop);
 
@@ -399,6 +403,8 @@ impl Nan {
             overview_hits: Default::default(),
             overview_thumbs: Default::default(),
             overview_press: None,
+            osk: None,
+            touch_swallowed: Vec::new(),
             drag: None,
             restart: false,
             zoom: 1.0,
@@ -677,6 +683,10 @@ impl Nan {
         self.carry_sticky();
         for si in 0..self.screens.len() {
             self.screens[si].reserved = self.layer_reserved(si);
+            // windows make room for the on-screen keyboard
+            if self.osk.as_ref().is_some_and(|o| o.screen == si) {
+                self.screens[si].reserved[2] = self.screens[si].reserved[2].max(crate::osk::HEIGHT);
+            }
         }
         self.note_focus();
         let (cw, ch) = (self.cell_w, self.cell_h);

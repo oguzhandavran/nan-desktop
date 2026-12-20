@@ -29,6 +29,7 @@ pub enum Panel {
     ImageView,
     Tray,
     Drop,
+    Osk,
 }
 
 impl Panel {
@@ -53,6 +54,7 @@ impl Panel {
             Panel::ImageView => "image viewer",
             Panel::Tray => "tray menu",
             Panel::Drop => "dropdown",
+            Panel::Osk => "on-screen keyboard",
         }
     }
 }
@@ -163,6 +165,7 @@ impl Nan {
             Panel::ImageView => self.image_view = None,
             Panel::Tray => self.tray_menu = None,
             Panel::Drop => self.drop = None,
+            Panel::Osk => self.osk = None,
         }
     }
 }

@@ -4,7 +4,7 @@ use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent, GestureEndEvent,
         GestureSwipeUpdateEvent, InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent,
-        PointerButtonEvent, PointerMotionEvent,
+        PointerButtonEvent, PointerMotionEvent, TouchEvent,
     },
     backend::session::Session,
     input::{
@@ -60,6 +60,8 @@ pub enum Action {
     DisplaysKey(Keysym),
     /// All workspaces at once (mod+g).
     Overview,
+    /// on-screen keyboard on / off
+    Osk,
     /// Pin the focused window to every workspace (mod+shift+s).
     Sticky,
     /// A dashboard quick toggle: 0 wifi, 1 bluetooth, 2 do not disturb, 3 night light, 4 keep awake.
@@ -209,6 +211,7 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
             Keysym::equal | Keysym::plus | Keysym::KP_Add => Some(Action::Zoom(1)),
             Keysym::minus | Keysym::KP_Subtract => Some(Action::Zoom(-1)),
             Keysym::_0 => Some(Action::Zoom(0)),
+            Keysym::k => Some(Action::Osk),
             _ => None,
         };
     }
@@ -296,259 +299,59 @@ impl Nan {
         }
         match event {
             InputEvent::Keyboard { event, .. } => {
-                let serial = SERIAL_COUNTER.next_serial();
                 let time = Event::time_msec(&event);
-                let modkey = self.config.modkey;
-                let pressed = event.state() == KeyState::Pressed;
-                let keyboard = self.seat.get_keyboard().unwrap();
-                let action = keyboard.input::<Action, _>(
-                    self,
-                    event.key_code(),
-                    event.state(),
-                    serial,
-                    time,
-                    |state, mods, handle| {
-                        // ctrl+alt+Fn: xkb turns it into XF86Switch_VT_n
-                        if let Some(vt) = vt_switch(handle.modified_sym()) {
-                            return if pressed {
-                                FilterResult::Intercept(Action::Vt(vt))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        // media keys work everywhere, also on the lock screen
-                        if let Some(m) = crate::media::key(handle.modified_sym()) {
-                            return if pressed {
-                                FilterResult::Intercept(Action::Media(m))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        if state.color_pick && state.lock.is_none() {
-                            if pressed && handle.modified_sym() == Keysym::Escape {
-                                return FilterResult::Intercept(Action::ColorPicker);
-                            }
-                            return FilterResult::Intercept(Action::Focus(0));
-                        }
-                        if state.shot_select.is_some() && state.lock.is_none() {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::ShotKey(typed))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        if state.lock.is_some() {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::LockKey(typed, typed.key_char(), mods.ctrl))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        // a polkit password dialog takes every key
-                        if !state.polkit.is_empty() {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::PolkitKey(typed, typed.key_char()))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        // alt+tab: walk while alt is held, switch when it is let go
-                        let tab = matches!(handle.modified_sym(), Keysym::Tab | Keysym::ISO_Left_Tab);
-                        if state.switcher.is_some() {
-                            if !mods.alt {
-                                return FilterResult::Intercept(Action::SwitcherCommit);
-                            }
-                            return match (pressed, tab) {
-                                (true, true) => FilterResult::Intercept(Action::Switcher(mods.shift)),
-                                (true, false) => FilterResult::Intercept(Action::SwitcherKey(handle.modified_sym())),
-                                _ => FilterResult::Intercept(Action::Focus(0)),
-                            };
-                        }
-                        // alt+tab only when alt is not the mod key (then mod+tab cycles layouts)
-                        if tab && pressed && mods.alt && !mods.ctrl && !mods.logo && modkey == ModKey::Super {
-                            return FilterResult::Intercept(Action::Switcher(mods.shift));
-                        }
-                        if handle.modified_sym() == Keysym::XF86_ScreenSaver {
-                            return FilterResult::Intercept(if pressed { Action::Lock } else { Action::Focus(0) });
-                        }
-                        let sym = handle
-                            .raw_latin_sym_or_raw_current_sym()
-                            .unwrap_or_else(|| handle.modified_sym());
-                        // the config's [[bind]] entries come first; action = "none" frees a default key
-                        let bound = match state.config.binds.iter().find(|b| b.hits(mods, sym)) {
-                            Some(b) => b.action.clone(),
-                            None => binding(modkey, mods, sym),
-                        };
-                        // the launcher is modal: it eats every key except its own toggle
-                        if state.launcher.is_some() && !matches!(bound, Some(Action::Launcher)) {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::LauncherKey(typed, typed.key_char(), mods.ctrl))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        if state.overview.is_some() && !matches!(bound, Some(Action::Overview)) {
-                            let typed = handle.modified_sym();
-                            let shift = mods.shift;
-                            return if pressed {
-                                FilterResult::Intercept(Action::OverviewKey(typed, typed.key_char(), shift))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        if state.displays.is_some() && !matches!(bound, Some(Action::Displays)) {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::DisplaysKey(typed))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        if state.tasks.is_some() && !matches!(bound, Some(Action::Tasks)) {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::TasksKey(typed, typed.key_char()))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        if state.image_view.is_some() && !matches!(bound, Some(Action::Lock)) {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::ImageKey(typed, typed.key_char()))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        // the editor takes every key, bindings too: it is where the typing goes
-                        if state.editor.is_some() && !matches!(bound, Some(Action::Lock)) {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::EditorKey(typed, typed.key_char(), mods.ctrl, mods.shift))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        if state.files.is_some() && !matches!(bound, Some(Action::Files)) {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::FilesKey(typed, typed.key_char(), mods.ctrl))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        let capturing = state.settings.as_ref().is_some_and(|s| s.capturing());
-                        if state.settings.is_some() && (capturing || !matches!(bound, Some(Action::Settings))) {
-                            let typed = handle.modified_sym();
-                            let combo = capturing.then(|| crate::shortcuts::name(modkey, mods, sym)).flatten();
-                            return if pressed {
-                                FilterResult::Intercept(Action::SettingsKey(typed, typed.key_char(), combo))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        if state.power.is_some() && !matches!(bound, Some(Action::Power)) {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::PowerKey(typed))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        if state.net_panel.is_some() && !matches!(bound, Some(Action::Net(_))) {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::NetKey(typed, typed.key_char()))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        if state.center.is_some() && !matches!(bound, Some(Action::Notifications)) {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::CenterKey(typed))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        if state.clip_panel.is_some() && !matches!(bound, Some(Action::Clipboard)) {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::ClipKey(typed))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        if state.drop.is_some() {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::DropKey(typed))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        if state.tray_menu.is_some() {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::TrayKey(typed))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        if state.calendar.is_some() && !matches!(bound, Some(Action::Calendar)) {
-                            let typed = handle.modified_sym();
-                            return if pressed {
-                                FilterResult::Intercept(Action::CalendarKey(typed, typed.key_char()))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        // 1-5 flip the dashboard's quick toggles
-                        let digit = handle.modified_sym().key_char().and_then(|c| c.to_digit(10)).filter(|d| (1..=5).contains(d));
-                        if let (true, None, Some(d)) = (state.dashboard, &bound, digit) {
-                            return if pressed {
-                                FilterResult::Intercept(Action::QuickToggle(d as usize - 1))
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        if (state.dashboard || state.weather_panel || state.help) && bound.is_none() && handle.modified_sym() == Keysym::Escape {
-                            return if pressed {
-                                FilterResult::Intercept(Action::CloseOverlay)
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        // a VM or remote desktop asked for every key: our bindings step
-                        // aside, except mod+shift+Escape, which takes the keys back
-                        if bound.is_some() && state.shortcuts_inhibited() {
-                            let escape = mods.shift && handle.modified_sym() == Keysym::Escape;
-                            if !escape {
-                                return FilterResult::Forward;
-                            }
-                            return if pressed {
-                                FilterResult::Intercept(Action::ReleaseShortcuts)
-                            } else {
-                                FilterResult::Intercept(Action::Focus(0))
-                            };
-                        }
-                        match bound {
-                            Some(a) if pressed => FilterResult::Intercept(a),
-                            // swallow the release of a bound key too
-                            Some(_) => FilterResult::Intercept(Action::Focus(0)),
-                            None => FilterResult::Forward,
-                        }
-                    },
-                );
-                if self.config.xkb_layout.contains(',') {
-                    self.sync_layout();
+                self.key(event.key_code(), event.state(), time);
+            }
+            InputEvent::TouchDown { event, .. } => {
+                let pos = self.touch_pos(&event);
+                let slot = event.slot();
+                if self.osk_press(pos) {
+                    self.touch_swallowed.push(slot);
+                    return;
                 }
-                if let Some(a) = action {
-                    self.run(a);
+                self.pointer_loc = pos;
+                let focus = self.surface_under(pos);
+                // a touch also focuses the window it lands on
+                if let Some(w) = self.space.element_under(pos).map(|(w, _)| w.clone()) {
+                    if let Some(i) = self.workspaces[self.current_ws()].windows.iter().position(|x| *x == w) {
+                        let ws = self.current_ws();
+                        self.workspaces[ws].focus = i;
+                        self.relayout();
+                    }
+                }
+                if let Some(t) = self.seat.get_touch() {
+                    let ev = smithay::input::touch::DownEvent { slot, location: pos, serial: SERIAL_COUNTER.next_serial(), time: event.time_msec() };
+                    t.down(self, focus, &ev);
+                }
+            }
+            InputEvent::TouchMotion { event, .. } => {
+                if self.touch_swallowed.contains(&event.slot()) {
+                    return;
+                }
+                let pos = self.touch_pos(&event);
+                let focus = self.surface_under(pos);
+                if let Some(t) = self.seat.get_touch() {
+                    t.motion(self, focus, &smithay::input::touch::MotionEvent { slot: event.slot(), location: pos, time: event.time_msec() });
+                }
+            }
+            InputEvent::TouchUp { event, .. } => {
+                if let Some(i) = self.touch_swallowed.iter().position(|s| *s == event.slot()) {
+                    self.touch_swallowed.remove(i);
+                    return;
+                }
+                if let Some(t) = self.seat.get_touch() {
+                    t.up(self, &smithay::input::touch::UpEvent { slot: event.slot(), serial: SERIAL_COUNTER.next_serial(), time: event.time_msec() });
+                }
+            }
+            InputEvent::TouchFrame { .. } => {
+                if let Some(t) = self.seat.get_touch() {
+                    t.frame(self);
+                }
+            }
+            InputEvent::TouchCancel { .. } => {
+                self.touch_swallowed.clear();
+                if let Some(t) = self.seat.get_touch() {
+                    t.cancel(self);
                 }
             }
             InputEvent::PointerMotionAbsolute { event, .. } => {
@@ -650,6 +453,8 @@ impl Nan {
                     self.begin_drag(w, event.button_code() == BTN_RIGHT);
                 }
             }
+            InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.osk_press(self.pointer_loc) => {}
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.image_click(event.button_code()) => {}
             InputEvent::PointerButton { event, .. }
@@ -767,6 +572,270 @@ impl Nan {
             }
             _ => {}
         }
+    }
+
+    /// One key, from a keyboard or the on-screen keyboard: the compositor's
+    /// bindings and panels first, then the focused window.
+    pub fn key(&mut self, code: smithay::input::keyboard::Keycode, key_state: KeyState, time: u32) {
+        let serial = SERIAL_COUNTER.next_serial();
+        let modkey = self.config.modkey;
+        let pressed = key_state == KeyState::Pressed;
+        let keyboard = self.seat.get_keyboard().unwrap();
+        let action = keyboard.input::<Action, _>(
+            self,
+            code,
+            key_state,
+            serial,
+            time,
+            |state, mods, handle| {
+                // ctrl+alt+Fn: xkb turns it into XF86Switch_VT_n
+                if let Some(vt) = vt_switch(handle.modified_sym()) {
+                    return if pressed {
+                        FilterResult::Intercept(Action::Vt(vt))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                // media keys work everywhere, also on the lock screen
+                if let Some(m) = crate::media::key(handle.modified_sym()) {
+                    return if pressed {
+                        FilterResult::Intercept(Action::Media(m))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.color_pick && state.lock.is_none() {
+                    if pressed && handle.modified_sym() == Keysym::Escape {
+                        return FilterResult::Intercept(Action::ColorPicker);
+                    }
+                    return FilterResult::Intercept(Action::Focus(0));
+                }
+                if state.shot_select.is_some() && state.lock.is_none() {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::ShotKey(typed))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.lock.is_some() {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::LockKey(typed, typed.key_char(), mods.ctrl))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                // a polkit password dialog takes every key
+                if !state.polkit.is_empty() {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::PolkitKey(typed, typed.key_char()))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                // alt+tab: walk while alt is held, switch when it is let go
+                let tab = matches!(handle.modified_sym(), Keysym::Tab | Keysym::ISO_Left_Tab);
+                if state.switcher.is_some() {
+                    if !mods.alt {
+                        return FilterResult::Intercept(Action::SwitcherCommit);
+                    }
+                    return match (pressed, tab) {
+                        (true, true) => FilterResult::Intercept(Action::Switcher(mods.shift)),
+                        (true, false) => FilterResult::Intercept(Action::SwitcherKey(handle.modified_sym())),
+                        _ => FilterResult::Intercept(Action::Focus(0)),
+                    };
+                }
+                // alt+tab only when alt is not the mod key (then mod+tab cycles layouts)
+                if tab && pressed && mods.alt && !mods.ctrl && !mods.logo && modkey == ModKey::Super {
+                    return FilterResult::Intercept(Action::Switcher(mods.shift));
+                }
+                if handle.modified_sym() == Keysym::XF86_ScreenSaver {
+                    return FilterResult::Intercept(if pressed { Action::Lock } else { Action::Focus(0) });
+                }
+                let sym = handle
+                    .raw_latin_sym_or_raw_current_sym()
+                    .unwrap_or_else(|| handle.modified_sym());
+                // the config's [[bind]] entries come first; action = "none" frees a default key
+                let bound = match state.config.binds.iter().find(|b| b.hits(mods, sym)) {
+                    Some(b) => b.action.clone(),
+                    None => binding(modkey, mods, sym),
+                };
+                // the launcher is modal: it eats every key except its own toggle
+                if state.launcher.is_some() && !matches!(bound, Some(Action::Launcher)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::LauncherKey(typed, typed.key_char(), mods.ctrl))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.overview.is_some() && !matches!(bound, Some(Action::Overview)) {
+                    let typed = handle.modified_sym();
+                    let shift = mods.shift;
+                    return if pressed {
+                        FilterResult::Intercept(Action::OverviewKey(typed, typed.key_char(), shift))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.displays.is_some() && !matches!(bound, Some(Action::Displays)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::DisplaysKey(typed))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.tasks.is_some() && !matches!(bound, Some(Action::Tasks)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::TasksKey(typed, typed.key_char()))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.image_view.is_some() && !matches!(bound, Some(Action::Lock)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::ImageKey(typed, typed.key_char()))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                // the editor takes every key, bindings too: it is where the typing goes
+                if state.editor.is_some() && !matches!(bound, Some(Action::Lock)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::EditorKey(typed, typed.key_char(), mods.ctrl, mods.shift))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.files.is_some() && !matches!(bound, Some(Action::Files)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::FilesKey(typed, typed.key_char(), mods.ctrl))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                let capturing = state.settings.as_ref().is_some_and(|s| s.capturing());
+                if state.settings.is_some() && (capturing || !matches!(bound, Some(Action::Settings))) {
+                    let typed = handle.modified_sym();
+                    let combo = capturing.then(|| crate::shortcuts::name(modkey, mods, sym)).flatten();
+                    return if pressed {
+                        FilterResult::Intercept(Action::SettingsKey(typed, typed.key_char(), combo))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.power.is_some() && !matches!(bound, Some(Action::Power)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::PowerKey(typed))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.net_panel.is_some() && !matches!(bound, Some(Action::Net(_))) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::NetKey(typed, typed.key_char()))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.center.is_some() && !matches!(bound, Some(Action::Notifications)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::CenterKey(typed))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.clip_panel.is_some() && !matches!(bound, Some(Action::Clipboard)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::ClipKey(typed))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.drop.is_some() {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::DropKey(typed))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.tray_menu.is_some() {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::TrayKey(typed))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.calendar.is_some() && !matches!(bound, Some(Action::Calendar)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::CalendarKey(typed, typed.key_char()))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                // 1-5 flip the dashboard's quick toggles
+                let digit = handle.modified_sym().key_char().and_then(|c| c.to_digit(10)).filter(|d| (1..=5).contains(d));
+                if let (true, None, Some(d)) = (state.dashboard, &bound, digit) {
+                    return if pressed {
+                        FilterResult::Intercept(Action::QuickToggle(d as usize - 1))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if (state.dashboard || state.weather_panel || state.help) && bound.is_none() && handle.modified_sym() == Keysym::Escape {
+                    return if pressed {
+                        FilterResult::Intercept(Action::CloseOverlay)
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                // a VM or remote desktop asked for every key: our bindings step
+                // aside, except mod+shift+Escape, which takes the keys back
+                if bound.is_some() && state.shortcuts_inhibited() {
+                    let escape = mods.shift && handle.modified_sym() == Keysym::Escape;
+                    if !escape {
+                        return FilterResult::Forward;
+                    }
+                    return if pressed {
+                        FilterResult::Intercept(Action::ReleaseShortcuts)
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                match bound {
+                    Some(a) if pressed => FilterResult::Intercept(a),
+                    // swallow the release of a bound key too
+                    Some(_) => FilterResult::Intercept(Action::Focus(0)),
+                    None => FilterResult::Forward,
+                }
+            },
+        );
+        if self.config.xkb_layout.contains(',') {
+            self.sync_layout();
+        }
+        if let Some(a) = action {
+            self.run(a);
+        }
+    }
+    /// Where a touch lands: on the screen the touch screen maps to (the first one).
+    fn touch_pos<E: smithay::backend::input::AbsolutePositionEvent<I>, I: InputBackend>(&self, event: &E) -> Point<f64, Logical> {
+        let Some(output) = self.space.outputs().next() else { return self.pointer_loc };
+        let geo = self.space.output_geometry(output).unwrap();
+        event.position_transformed(geo.size) + geo.loc.to_f64()
     }
 
     fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
@@ -891,6 +960,7 @@ impl Nan {
                 self.toggle_displays();
                 return;
             }
+            Action::Osk => self.toggle_osk(),
             Action::Overview => {
                 self.toggle_overview();
                 return;

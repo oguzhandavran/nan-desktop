@@ -68,6 +68,7 @@ mod net;
 mod netmount;
 mod pam;
 mod notify;
+mod osk;
 mod overlay;
 mod tray;
 mod ui;

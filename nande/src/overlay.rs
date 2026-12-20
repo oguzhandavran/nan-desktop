@@ -92,6 +92,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         g.frame(r, Line::Single, ACCENT);
         g.text(x, 3, hint, FG, None, x + w);
     }
+    if let Some(o) = state.osk.as_ref().filter(|o| o.screen == si) {
+        guard::draw(Panel::Osk, || osk(&mut g, o));
+    }
     if state.shot_select.as_ref().is_some_and(|s| s.screen == si) {
         shot_select(&mut g, state, si);
     }
@@ -2009,6 +2012,46 @@ fn lock_screen(state: &Nan, cols: i32, rows: i32) -> Grid {
     g
 }
 
+// ── on-screen keyboard ──
+
+fn osk(g: &mut Grid, o: &crate::osk::Osk) {
+    use crate::osk::{Kind, HEIGHT, ROWS};
+    const KEY: Rgb = [34, 40, 36];
+    let r = CellRect::new(0, g.rows - HEIGHT, g.cols, HEIGHT);
+    g.fill(r, ' ', FG, BG);
+    g.frame(r, Line::Single, LINE_C);
+    let mut hits = o.hits.borrow_mut();
+    hits.clear();
+    let inner = (r.w - 4) as f64;
+    for (ri, row) in ROWS.iter().enumerate() {
+        let y = r.y + 1 + ri as i32 * 2;
+        let mut acc = 0;
+        for (i, key) in row.iter().enumerate() {
+            let x0 = r.x + 2 + (acc as f64 * inner / 60.0).round() as i32;
+            acc += key.w;
+            let x1 = r.x + 2 + (acc as f64 * inner / 60.0).round() as i32 - 1;
+            let w = (x1 - x0).max(1);
+            let on = match key.kind {
+                Kind::Shift => o.shift || o.caps,
+                Kind::Ctrl => o.ctrl,
+                Kind::Alt => o.alt,
+                _ => false,
+            };
+            let bg = if on { ACCENT } else { KEY };
+            let fg = if on { BG } else { FG };
+            g.fill(CellRect::new(x0, y, w, 1), ' ', fg, bg);
+            // the lower half row gives the key some depth and a gap below
+            for x in x0..x0 + w {
+                g.put_bg(x, y + 1, '▀', bg, BG);
+            }
+            let label = if key.kind == Kind::Shift && o.caps { "caps".to_string() } else { crate::i18n::t(&o.label(key)).to_string() };
+            let lw = label.chars().count() as i32;
+            g.text(x0 + ((w - lw) / 2).max(0), y, &label, fg, Some(bg), x0 + w);
+            hits.push((CellRect::new(x0, y, w, 2), ri, i));
+        }
+    }
+}
+
 // ── floating window frames ──
 
 /// Drawn above all windows; each float clears its interior so frames of
@@ -2281,7 +2324,7 @@ fn help(g: &mut Grid, state: &Nan) {
         ]),
         ("session", &[
             ("esc", "lock"), ("shift+p", "power menu"), ("shift+c", "keep awake"), ("print", "screenshot"),
-            ("shift+space", "keyboard layout"), ("ctrl+= / -", "zoom"), ("shift+r", "restart nande"), ("shift+e", "quit"),
+            ("shift+space", "keyboard layout"), ("ctrl+= / -", "zoom"), ("ctrl+k", "on-screen keyboard"), ("shift+r", "restart nande"), ("shift+e", "quit"),
         ]),
     ];
     let label = |k: &str| match k.strip_prefix('!') {

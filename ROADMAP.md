@@ -52,7 +52,9 @@ uygulamaların olgunlaşması.
 - [x] **P2** Tarih, saat ve saat dilimi; dil ve bölge ayarları (`timedatectl`, `localectl`)
 - [x] **P2** Uygulama başına ses düzeyi (ses panelinde çalan uygulamalar)
 - [x] **P3** Ekran büyüteci ve yüksek karşıtlık teması (erişilebilirlik)
-- [ ] **P3** Ekran klavyesi (dokunmatik ekranlar için)
+- [x] **P3** Ekran klavyesi (dokunmatik ekranlar için): `mod+ctrl+k` / `nande msg osk`; pencereler yer açar,
+  tuşlar gerçek klavye yolundan geçer (panellerde de çalışır), shift/ctrl/alt kilitlenir; dokunmatik ekran
+  olayları artık istemcilere `wl_touch` olarak iletiliyor
 - [x] **P3** Disk kullanımı görünümü (hangi klasör ne kadar yer kaplıyor): dosyalarda `s`
 
 ## 4. Yerleşik uygulamalar
@@ -119,6 +121,7 @@ Kodda var, gerçek oturumda henüz denenmedi. Sorun çıkanları bildir, düzelt
 - [ ] VR gözlüğü kiralama (drm-lease, Monado/SteamVR)
 - [ ] VRR (`vrr = "games"`): tam ekran oyunda monitörün değişken yenilemeye geçmesi
 - [ ] Çoklu ekranda NaNDM giriş ekranı
+- [ ] Dokunmatik ekran: dokunarak pencere seçme, ekran klavyesiyle yazma
 - [ ] Dosyalar → `c` ile gerçek bir sftp/smb sunucusuna bağlanma (gvfs-backends ve gvfs-fuse kurulu olmalı)
 - [ ] Girişte gnome-keyring açılması, polkit şifre penceresi, gece ışığı (gamma)
 - [ ] Panodaki hızlı ayarlarla wifi ve bluetooth aç/kapat

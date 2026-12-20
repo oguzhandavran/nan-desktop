@@ -625,3 +625,5 @@
 "server (sftp://, smb://, ftp://, user@host): " = "sunucu (sftp://, smb://, ftp://, kullanıcı@makine): "
 "password for {} (empty for key or guest): " = "{} için şifre (anahtar ya da misafir için boş): "
 "enter open  c connect to server  u eject / disconnect  tab back to the folder  esc close" = "enter aç  c sunucuya bağlan  u çıkar / bağlantıyı kes  tab klasöre dön  esc kapat"
+"hide" = "gizle"
+"on-screen keyboard" = "ekran klavyesi"
