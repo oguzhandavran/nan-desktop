@@ -161,8 +161,19 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
                 crate::layout::Layout::BStack => "TTT",
                 crate::layout::Layout::Grid => "###",
                 crate::layout::Layout::Columns => "|||",
+                crate::layout::Layout::Scroll => "",
             };
-            x = g.text(x0, 0, sym, FAINT, None, cols);
+            let sym = if ws.layout == crate::layout::Layout::Scroll {
+                // columns off screen on each side: "2<>1"
+                let n = ws.windows.iter().filter(|w| ws.float_rect(w).is_none()).count();
+                let v = ws.scroll_visible().min(n.max(1));
+                let right = n.saturating_sub(ws.scroll + v);
+                let side = |k: usize| if k > 0 { k.to_string() } else { String::new() };
+                format!("{}<>{}", side(ws.scroll), side(right))
+            } else {
+                sym.to_string()
+            };
+            x = g.text(x0, 0, &sym, FAINT, None, cols);
         }
         hits.push((si, x0, x, BarHit::LayoutCycle));
     }

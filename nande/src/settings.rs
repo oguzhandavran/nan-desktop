@@ -48,7 +48,7 @@ pub const ITEMS: &[Item] = &[
     it("look", "window gaps", "general.gap", Kind::Int(1, 0, 4, 1), ""),
     it("look", "theme", "general.theme", Kind::Choice(crate::theme::BUILT_IN, 0), ""),
     it("look", "frame lines", "general.border", Kind::Choice(&["single", "double"], 0), ""),
-    it("look", "default layout", "general.layout", Kind::Choice(&["tile", "bstack", "grid", "columns"], 0), ""),
+    it("look", "default layout", "general.layout", Kind::Choice(&["tile", "bstack", "grid", "columns", "scroll"], 0), ""),
     it("look", "animations", "general.animations", Kind::Bool(true), ""),
     it("look", "apps follow theme", "general.theme_apps", Kind::Bool(false), ""),
     it("night light", "temperature", "night_light.temperature", Kind::Int(4000, 1000, 6500, 250), "K"),

@@ -614,6 +614,9 @@ impl Nan {
             // fullscreen ends when focus moves to another window
             let drop_full = matches!((&ws.fullscreen, ws.focused()), (Some(f), Some(cur)) if f != cur);
             let unfull = if drop_full { ws.fullscreen.take() } else { None };
+            if ws.layout == layout::Layout::Scroll {
+                ws.follow_scroll();
+            }
             if let Some(w) = unfull {
                 set_fullscreen_state(&w, false);
             }
@@ -641,6 +644,8 @@ impl Nan {
                     // the focused tiled window, else the first one
                     let pick = tiled.iter().position(|w| Some(*w) == focused_w.as_ref()).unwrap_or(0);
                     tiled = tiled.into_iter().skip(pick).take(1).collect();
+                } else if ws.layout == layout::Layout::Scroll {
+                    tiled = tiled.into_iter().skip(ws.scroll).take(ws.scroll_visible()).collect();
                 }
                 let rects = if area.w > 12 && area.h > 6 {
                     let weights: Vec<f32> = tiled.iter().map(|w| ws.weight(w)).collect();

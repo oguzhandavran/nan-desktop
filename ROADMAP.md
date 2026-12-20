@@ -20,7 +20,8 @@ Gerçek, her gün kullanılabilir bir masaüstü ortamında olması gerekenler.
 - [x] **P2** Master'daki pencere sayısını değiştirme (`mod+,` / `mod+.`)
 - [x] **P2** Pencereler arası boşluk (gap) ve çerçeve kalınlığı ayarı (`gap`, `border = single|double`)
 - [x] **P2** Yığındaki pencerelerin boyunu tek tek değiştirme (`mod+shift+h/l`)
-- [ ] **P3** Kaydırmalı (scrolling) yerleşim, niri tarzı
+- [x] **P3** Kaydırmalı yerleşim (`scroll`, niri tarzı): sütunlar şeritte, ekran odağı izler; `mod+h/l`
+  sütun genişliği (ekranda 1-6 sütun), çubukta `2<>1` gizli sütunlar
 - [x] **P3** Sekmeli görünüm: `mod+t` tek pencere gösterir, diğerleri çerçevenin üstünde tıklanabilir sekme
   (i3 tabbed; yığılmış/stacked ayrıca yok)
 

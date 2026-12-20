@@ -66,7 +66,7 @@ what is done and what is next is in [ROADMAP.md](ROADMAP.md).
 | `ctrl+shift+esc` | tasks: running programs by cpu or memory, filter, end one |
 | `mod+shift+x` | color picker: click a pixel, its `#rrggbb` is copied |
 | `mod+shift+Escape` | take shortcuts back from a VM / remote desktop that grabbed them |
-| `mod+tab`, `mod+,` / `mod+.` | next layout (tile, bstack, grid, columns), fewer/more masters |
+| `mod+tab`, `mod+,` / `mod+.` | next layout (tile, bstack, grid, columns, scroll), fewer/more masters |
 | `mod+arrows`, `mod+shift+arrows`, `mod+shift+h/l` | focus / swap in a direction, window size |
 | `mod+m`, `mod+shift+m` | minimize, restore |
 | `mod+a`, `mod+c`, `mod+w` | dashboard, calendar, weather |

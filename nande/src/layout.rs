@@ -19,10 +19,12 @@ pub enum Layout {
     Grid,
     /// Every window a column of its own.
     Columns,
+    /// Columns on an endless strip; the screen shows a few and follows focus (niri).
+    Scroll,
 }
 
 impl Layout {
-    pub const ALL: [Layout; 4] = [Layout::Tile, Layout::BStack, Layout::Grid, Layout::Columns];
+    pub const ALL: [Layout; 5] = [Layout::Tile, Layout::BStack, Layout::Grid, Layout::Columns, Layout::Scroll];
 
     pub fn next(self) -> Self {
         let i = Self::ALL.iter().position(|l| *l == self).unwrap_or(0);
@@ -35,6 +37,7 @@ impl Layout {
             Layout::BStack => "bstack",
             Layout::Grid => "grid",
             Layout::Columns => "columns",
+            Layout::Scroll => "scroll",
         }
     }
 
@@ -70,6 +73,8 @@ pub struct Workspace {
     pub nmaster: usize,
     /// Size weights set by hand (default 1.0).
     pub weights: Vec<(Window, f32)>,
+    /// Scroll layout: the first column on screen.
+    pub scroll: usize,
 }
 
 impl Default for Workspace {
@@ -85,11 +90,32 @@ impl Default for Workspace {
             layout: Layout::Tile,
             nmaster: 1,
             weights: Vec::new(),
+            scroll: 0,
         }
     }
 }
 
 impl Workspace {
+    /// Scroll layout: columns on screen at once; the master ratio sets their width.
+    pub fn scroll_visible(&self) -> usize {
+        ((1.0 / self.ratio.max(0.1)).round() as usize).clamp(1, 6)
+    }
+
+    /// Keep the focused column on screen. Returns (columns left of the screen, right of it).
+    pub fn follow_scroll(&mut self) -> (usize, usize) {
+        let tiled: Vec<&Window> = self.windows.iter().filter(|w| self.float_rect(w).is_none()).collect();
+        let n = tiled.len();
+        let v = self.scroll_visible().min(n.max(1));
+        let fi = self.focused().and_then(|f| tiled.iter().position(|w| *w == f)).unwrap_or(0);
+        if fi < self.scroll {
+            self.scroll = fi;
+        } else if fi >= self.scroll + v {
+            self.scroll = fi + 1 - v;
+        }
+        self.scroll = self.scroll.min(n.saturating_sub(v));
+        (self.scroll, n.saturating_sub(self.scroll + v))
+    }
+
     pub fn focused(&self) -> Option<&Window> {
         self.windows.get(self.focus)
     }
@@ -263,7 +289,7 @@ pub fn tile(n: usize, area: CellRect, p: &Params) -> Vec<CellRect> {
             }
             out
         }
-        Layout::Columns => {
+        Layout::Columns | Layout::Scroll => {
             let ws: Vec<f32> = (0..n).map(w).collect();
             split(area.x, area.w, &ws, gap, 6).into_iter().map(|(x, wd)| CellRect::new(x, area.y, wd, area.h)).collect()
         }
