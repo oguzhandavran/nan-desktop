@@ -322,6 +322,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if state.outman.dirty {
             state.outman_refresh();
         }
+        state.sync_toplevel_list();
         TimeoutAction::ToDuration(Duration::from_millis(250))
     })?;
 

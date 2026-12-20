@@ -1,7 +1,11 @@
 //! Smaller Wayland protocols apps expect from a real desktop:
 //! idle-inhibit (video players), ext-idle-notify (idle daemons), wlr/ext data
 //! control (clipboard managers), pointer constraints + relative pointer
-//! (games, Blender, VMs), text-input + input-method (fcitx5 and friends).
+//! (games, Blender, VMs), text-input + input-method (fcitx5 and friends),
+//! keyboard-shortcuts-inhibit (VMs, remote desktops), ext-foreign-toplevel-list
+//! (window lists), fractional-scale (clients learn the scale is 1),
+//! xdg-foreign (portal dialogs over their parent), single-pixel-buffer,
+//! xdg-system-bell, virtual-keyboard (wtype, on-screen keyboards).
 
 use smithay::{
     delegate_data_control, delegate_ext_data_control, delegate_idle_inhibit, delegate_idle_notify,
@@ -22,6 +26,14 @@ use smithay::{
             wlr_data_control::{DataControlHandler, DataControlState},
         },
         text_input::TextInputManagerState,
+        keyboard_shortcuts_inhibit::{KeyboardShortcutsInhibitHandler, KeyboardShortcutsInhibitState, KeyboardShortcutsInhibitor, KeyboardShortcutsInhibitorSeat},
+        foreign_toplevel_list::{ForeignToplevelHandle, ForeignToplevelListHandler, ForeignToplevelListState},
+        fractional_scale::{with_fractional_scale, FractionalScaleHandler, FractionalScaleManagerState},
+        xdg_foreign::{XdgForeignHandler, XdgForeignState},
+        single_pixel_buffer::SinglePixelBufferState,
+        xdg_system_bell::{XdgSystemBellHandler, XdgSystemBellState},
+        virtual_keyboard::VirtualKeyboardManagerState,
+        compositor::with_states,
     },
 };
 
@@ -40,6 +52,15 @@ pub struct Protocols {
     pub input_method: InputMethodManagerState,
     /// Clients name a cursor shape and NaNDE draws its own art for it.
     pub cursor_shape: smithay::wayland::cursor_shape::CursorShapeManagerState,
+    pub shortcuts_inhibit: KeyboardShortcutsInhibitState,
+    pub toplevel_list: ForeignToplevelListState,
+    /// One handle per window for ext-foreign-toplevel-list.
+    pub toplevel_handles: Vec<(smithay::desktop::Window, ForeignToplevelHandle)>,
+    pub fractional_scale: FractionalScaleManagerState,
+    pub xdg_foreign: XdgForeignState,
+    pub single_pixel: SinglePixelBufferState,
+    pub bell: XdgSystemBellState,
+    pub virtual_keyboard: VirtualKeyboardManagerState,
 }
 
 impl Protocols {
@@ -58,6 +79,15 @@ impl Protocols {
             text_input: TextInputManagerState::new::<Nan>(dh),
             input_method: InputMethodManagerState::new::<Nan, _>(dh, |_| true),
             cursor_shape: smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Nan>(dh),
+            shortcuts_inhibit: KeyboardShortcutsInhibitState::new::<Nan>(dh),
+            toplevel_list: ForeignToplevelListState::new::<Nan>(dh),
+            toplevel_handles: Vec::new(),
+            fractional_scale: FractionalScaleManagerState::new::<Nan>(dh),
+            xdg_foreign: XdgForeignState::new::<Nan>(dh),
+            single_pixel: SinglePixelBufferState::new::<Nan>(dh),
+            bell: XdgSystemBellState::new::<Nan>(dh),
+            // only clients NaNDE started (the session) may type for others
+            virtual_keyboard: VirtualKeyboardManagerState::new::<Nan, _>(dh, |_| true),
         }
     }
 }
@@ -172,3 +202,118 @@ impl Nan {
         self.protocols.idle_notifier.set_is_inhibited(on);
     }
 }
+
+// ── keyboard-shortcuts-inhibit ──
+
+impl KeyboardShortcutsInhibitHandler for Nan {
+    fn keyboard_shortcuts_inhibit_state(&mut self) -> &mut KeyboardShortcutsInhibitState {
+        &mut self.protocols.shortcuts_inhibit
+    }
+    // allowed right away; mod+shift+Escape takes the keys back
+    fn new_inhibitor(&mut self, inhibitor: KeyboardShortcutsInhibitor) {
+        tracing::info!("keyboard shortcuts inhibited by a client (mod+shift+Escape releases)");
+        inhibitor.activate();
+        self.osd_text("shortcuts go to the app   mod+shift+esc takes them back");
+    }
+}
+smithay::delegate_keyboard_shortcuts_inhibit!(Nan);
+
+impl Nan {
+    fn keyboard_focus_surface(&self) -> Option<WlSurface> {
+        self.seat.get_keyboard()?.current_focus().and_then(|f| {
+            use smithay::wayland::seat::WaylandFocus;
+            f.wl_surface().map(|s| s.into_owned())
+        })
+    }
+
+    /// The focused surface holds an active shortcuts inhibitor.
+    pub fn shortcuts_inhibited(&self) -> bool {
+        let Some(surface) = self.keyboard_focus_surface() else { return false };
+        self.seat.keyboard_shortcuts_inhibitor_for_surface(&surface).is_some_and(|i| i.is_active())
+    }
+
+    pub fn release_shortcuts(&mut self) {
+        let Some(surface) = self.keyboard_focus_surface() else { return };
+        if let Some(i) = self.seat.keyboard_shortcuts_inhibitor_for_surface(&surface) {
+            i.inactivate();
+            self.osd_text("shortcuts back to NaNDE");
+        }
+    }
+
+    /// Keep ext-foreign-toplevel-list in step with the windows.
+    pub fn sync_toplevel_list(&mut self) {
+        let mut all: Vec<smithay::desktop::Window> = self.workspaces.iter().flat_map(|w| w.windows.iter().cloned()).collect();
+        all.extend(self.minimized.iter().cloned());
+        all.extend(self.scratch.iter().cloned());
+        let mut handles = std::mem::take(&mut self.protocols.toplevel_handles);
+        handles.retain(|(w, h)| {
+            let keep = all.contains(w);
+            if !keep {
+                self.protocols.toplevel_list.remove_toplevel(h);
+            }
+            keep
+        });
+        for w in all {
+            let title = crate::state::window_title(&w);
+            let app_id = crate::state::window_app_id(&w);
+            match handles.iter().find(|(x, _)| *x == w) {
+                Some((_, h)) => {
+                    if h.title() != title || h.app_id() != app_id {
+                        h.send_title(&title);
+                        h.send_app_id(&app_id);
+                        h.send_done();
+                    }
+                }
+                None => {
+                    let h = self.protocols.toplevel_list.new_toplevel::<Nan>(&title, &app_id);
+                    handles.push((w, h));
+                }
+            }
+        }
+        self.protocols.toplevel_handles = handles;
+    }
+}
+
+// ── ext-foreign-toplevel-list ──
+
+impl ForeignToplevelListHandler for Nan {
+    fn foreign_toplevel_list_state(&mut self) -> &mut ForeignToplevelListState {
+        &mut self.protocols.toplevel_list
+    }
+}
+smithay::delegate_foreign_toplevel_list!(Nan);
+
+// ── fractional-scale: integer pixels, scale 1 ──
+
+impl FractionalScaleHandler for Nan {
+    fn new_fractional_scale(&mut self, surface: WlSurface) {
+        with_states(&surface, |states| with_fractional_scale(states, |fs| fs.set_preferred_scale(1.0)));
+    }
+}
+smithay::delegate_fractional_scale!(Nan);
+
+// ── xdg-foreign ──
+
+impl XdgForeignHandler for Nan {
+    fn xdg_foreign_state(&mut self) -> &mut XdgForeignState {
+        &mut self.protocols.xdg_foreign
+    }
+}
+smithay::delegate_xdg_foreign!(Nan);
+
+smithay::delegate_single_pixel_buffer!(Nan);
+
+// ── xdg-system-bell: the window's workspace turns urgent ──
+
+impl XdgSystemBellHandler for Nan {
+    fn ring(&mut self, surface: Option<WlSurface>) {
+        if let Some(s) = surface {
+            if let Some((_, w)) = self.find_window(&s) {
+                self.set_urgent(&w);
+            }
+        }
+    }
+}
+smithay::delegate_xdg_system_bell!(Nan);
+
+smithay::delegate_virtual_keyboard_manager!(Nan);

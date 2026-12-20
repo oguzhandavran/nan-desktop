@@ -101,13 +101,13 @@ data-device, primary-selection.
 - [x] **P1** `text-input` / `input-method`: emoji ve çok dilli giriş (fcitx5)
 - [ ] **P2** `wlr-layer-shell`: harici bar, başlatıcı, duvar kağıdı programları (waybar,
   fuzzel, swaybg) isteyenler için
-- [ ] **P2** `fractional-scale`, `presentation-time` (`cursor-shape` yapıldı)
-- [ ] **P2** `keyboard-shortcuts-inhibit`: sanal makine ve uzak masaüstü kısayolları yutmasın
-- [ ] **P2** `wlr-foreign-toplevel` / `ext-foreign-toplevel-list`: pencere listesi isteyen araçlar
+- [ ] **P2** `presentation-time` (`cursor-shape` ve `fractional-scale` yapıldı; ölçek şimdilik 1)
+- [x] **P2** `keyboard-shortcuts-inhibit` (`mod+shift+Escape` geri alır): sanal makine ve uzak masaüstü kısayolları yutmasın
+- [x] **P2** `ext-foreign-toplevel-list`: pencere listesi isteyen araçlar
 - [x] **P2** `wlr-output-management`: `wlr-randr`, `kanshi` ile ekran ayarı
 - [ ] **P2** `wlr-gamma-control`: gece ışığı programları (`wlsunset`)
-- [ ] **P3** `xdg-foreign`, `xdg-dialog`, `xdg-toplevel-icon`, `tearing-control`,
-  `content-type`, `single-pixel-buffer`, `linux-drm-syncobj`, `drm-lease` (VR)
+- [ ] **P3** `xdg-dialog`, `xdg-toplevel-icon`, `tearing-control`, `content-type`,
+  (`xdg-foreign`, `single-pixel-buffer`, `xdg-system-bell`, `virtual-keyboard` yapıldı) `linux-drm-syncobj`, `drm-lease` (VR)
 
 ---
 

@@ -30,6 +30,8 @@ pub enum Action {
     FocusUrgent,
     /// Back to the previously viewed workspace.
     WorkspaceBack,
+    /// Take the compositor shortcuts back from a client that inhibited them.
+    ReleaseShortcuts,
     /// Keep the screen awake (no blanking, locking or suspend while idle).
     Caffeine,
     /// More or fewer windows in the master area.
@@ -326,6 +328,19 @@ impl Nan {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
                         }
+                        // a VM or remote desktop asked for every key: our bindings step
+                        // aside, except mod+shift+Escape, which takes the keys back
+                        if bound.is_some() && state.shortcuts_inhibited() {
+                            let escape = mods.shift && handle.modified_sym() == Keysym::Escape;
+                            if !escape {
+                                return FilterResult::Forward;
+                            }
+                            return if pressed {
+                                FilterResult::Intercept(Action::ReleaseShortcuts)
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
                         match bound {
                             Some(a) if pressed => FilterResult::Intercept(a),
                             // swallow the release of a bound key too
@@ -595,6 +610,7 @@ impl Nan {
                 }
             }
             Action::Workspace(i) => self.view(i),
+            Action::ReleaseShortcuts => self.release_shortcuts(),
             Action::WorkspaceBack => {
                 if let Some(p) = self.prev_ws {
                     self.view(p);
