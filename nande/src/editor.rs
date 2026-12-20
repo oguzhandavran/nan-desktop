@@ -81,6 +81,10 @@ pub struct Editor {
     recovered: Option<String>,
     /// a file to open in a new tab (ctrl+o, ctrl+r), for NaNDE to pick up
     pub open_request: Option<PathBuf>,
+    /// long lines go on below (ctrl+l) instead of off the right edge
+    pub wrap: bool,
+    /// spaces as ·, tabs as →, trailing blanks marked (ctrl+.)
+    pub show_ws: bool,
 }
 
 /// Display width of the first `col` chars of a line (tabs to the next stop).
@@ -177,6 +181,8 @@ impl Editor {
             recovery_at: None,
             recovered: None,
             open_request: None,
+            wrap: false,
+            show_ws: false,
         }
     }
 
@@ -490,7 +496,28 @@ impl Editor {
     }
 
     /// Put the cursor at a cell of the text area (a click).
+    /// Screen rows line `r` takes: one, or more when wrapping.
+    pub fn height(&self, r: usize, cols: usize) -> usize {
+        if !self.wrap {
+            return 1;
+        }
+        let w = disp(&self.lines[r], len(&self.lines[r]));
+        w / cols.max(1) + 1
+    }
+
     pub fn click(&mut self, row: usize, x: usize, select: bool) {
+        if self.wrap {
+            let cols = self.cols.get().max(1);
+            let mut row = row;
+            let mut r = self.top;
+            while r + 1 < self.lines.len() && row >= self.height(r, cols) {
+                row -= self.height(r, cols);
+                r += 1;
+            }
+            let c = col_at(&self.lines[r], row.min(self.height(r, cols) - 1) * cols + x);
+            self.go((r, c), select, false);
+            return;
+        }
         let r = (self.top + row).min(self.lines.len() - 1);
         let c = col_at(&self.lines[r], self.left + x);
         self.go((r, c), select, false);
@@ -504,6 +531,21 @@ impl Editor {
     /// Keep the cursor on screen.
     pub fn follow(&mut self, rows: usize, cols: usize) {
         let rows = rows.max(1);
+        if self.wrap {
+            self.left = 0;
+            let cols = cols.max(4);
+            if self.cur.0 < self.top {
+                self.top = self.cur.0;
+            }
+            // rows down to the cursor's own row of its line
+            let at = disp(&self.lines[self.cur.0], self.cur.1) / cols;
+            let mut used: usize = (self.top..self.cur.0).map(|r| self.height(r, cols)).sum::<usize>() + at + 1;
+            while used > rows && self.top < self.cur.0 {
+                used -= self.height(self.top, cols);
+                self.top += 1;
+            }
+            return;
+        }
         if self.cur.0 < self.top {
             self.top = self.cur.0;
         } else if self.cur.0 >= self.top + rows {
@@ -663,6 +705,11 @@ impl Editor {
                     self.prompt = Some(Prompt::Replace(seed));
                 }
                 Keysym::g => self.prompt = Some(Prompt::Goto(String::new())),
+                Keysym::l => {
+                    self.wrap = !self.wrap;
+                    self.message = Some((if self.wrap { "long lines wrap" } else { "long lines scroll" }.into(), false));
+                }
+                Keysym::period => self.show_ws = !self.show_ws,
                 Keysym::o => {
                     let dir = self.path.parent().map(|d| format!("{}/", d.display())).unwrap_or_default();
                     self.prompt = Some(Prompt::Open(tilde(&dir)));
@@ -1284,6 +1331,24 @@ mod tests {
         e.find = "Foo".into();
         assert!(e.find_next(true, false));
         assert_eq!(e.selection(), Some(((1, 4), (1, 7))));
+    }
+
+    #[test]
+    fn wrapped_rows_and_clicks() {
+        let mut e = ed(&format!("{}\nshort\n", "x".repeat(25)));
+        e.wrap = true;
+        e.cols.set(10);
+        assert_eq!((e.height(0, 10), e.height(1, 10)), (3, 1));
+        // the third screen row is the long line's last part
+        e.click(2, 3, false);
+        assert_eq!(e.cur, (0, 23));
+        e.click(3, 2, false);
+        assert_eq!(e.cur, (1, 2));
+        // a cursor at the end of the long line, two rows tall view: top moves on
+        e.top = 0;
+        e.cur = (1, 0);
+        e.follow(2, 10);
+        assert_eq!(e.top, 1);
     }
 
     #[test]

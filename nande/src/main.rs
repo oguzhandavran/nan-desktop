@@ -571,6 +571,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if let Some(path) = v.split_whitespace().find_map(|w| w.strip_prefix("edit=")) {
             state.open_editor(Some(path.into()));
+            if v.contains("edwrap") {
+                use smithay::input::keyboard::Keysym as K;
+                state.editor_key(K::l, None, true, false);
+                state.editor_key(K::period, None, true, false);
+            }
         }
         if v.contains("edtype") {
             // type into the editor, select a word, find, save

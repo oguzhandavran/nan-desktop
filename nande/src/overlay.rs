@@ -436,9 +436,19 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
     let find = (!e.find.is_empty()).then(|| e.find.to_lowercase());
     let lang = crate::syntax::detect(&e.path, e.lines.first().map(String::as_str).unwrap_or(""));
     let mut carry = lang.map(|l| crate::syntax::carry_at(l, &e.lines, view_top)).unwrap_or_default();
-    for i in 0..rows {
-        let ln = view_top + i;
-        let y = top + i as i32;
+    // a display column of a line to (screen row within the line, x), if shown
+    let place = |col: usize| -> Option<(usize, usize)> {
+        if e.wrap {
+            Some((col / cols, col % cols))
+        } else {
+            (col >= left && col < left + cols).then(|| (0, col - left))
+        }
+    };
+    let mut y = top;
+    let bottom = top + rows as i32;
+    let mut cursor_at: Option<(i32, i32)> = None;
+    let mut ln = view_top;
+    while y < bottom {
         let Some(line) = e.lines.get(ln) else { break };
         let num = format!("{:>w$}", ln + 1, w = digits as usize);
         g.text(tx, y, &num, if ln == e.cur.0 { ACCENT } else { DIM }, None, tx + digits);
@@ -461,7 +471,21 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
             }
             None => Vec::new(),
         };
+        // trailing blanks, shown when whitespace is
+        let trail = line.trim_end_matches([' ', '\t']).chars().count();
         let mut d = 0usize;
+        let put = |g: &mut Grid, col: usize, glyph: char, fg: Rgb, bg: Option<Rgb>| {
+            if let Some((ro, x)) = place(col) {
+                let yy = y + ro as i32;
+                if yy < bottom {
+                    let x = tx + gutter + x as i32;
+                    match bg {
+                        Some(b) => g.put_bg(x, yy, glyph, fg, b),
+                        None => g.put(x, yy, glyph, fg),
+                    }
+                }
+            }
+        };
         for (ci, ch) in line.chars().enumerate() {
             let w = if ch == '\t' { 4 - d % 4 } else { 1 };
             let fg = match kinds.get(ci) {
@@ -475,35 +499,53 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
             let selected = sel.is_some_and(|((r0, c0), (r1, c1))| (ln, ci) >= (r0, c0) && (ln, ci) < (r1, c1));
             let marked = marks.iter().any(|(a, b)| ci >= *a && ci < *b);
             for k in 0..w {
-                let col = d + k;
-                if col >= left && col < left + cols {
-                    let x = tx + gutter + (col - left) as i32;
-                    let glyph = if ch == '\t' { ' ' } else { ch };
-                    if selected {
-                        g.put_bg(x, y, glyph, FG, LINE_C);
-                    } else if marked {
-                        g.put_bg(x, y, glyph, BG, crate::desktop::YELLOW);
-                    } else {
-                        g.put(x, y, glyph, fg);
-                    }
+                let ws = e.show_ws && (ch == ' ' || ch == '\t');
+                let glyph = match ch {
+                    '\t' if ws && k == 0 => '→',
+                    ' ' if ws => '·',
+                    '\t' => ' ',
+                    c => c,
+                };
+                let fg = if ws { DIM } else { fg };
+                if selected {
+                    put(g, d + k, glyph, FG, Some(LINE_C));
+                } else if marked {
+                    put(g, d + k, glyph, BG, Some(crate::desktop::YELLOW));
+                } else if e.show_ws && ci >= trail {
+                    put(g, d + k, glyph, BG, Some(RED));
+                } else {
+                    put(g, d + k, glyph, fg, None);
                 }
             }
             d += w;
         }
         // a selection over the line's end shows as one cell
-        if sel.is_some_and(|((r0, _), (r1, _))| ln >= r0 && ln < r1) && d >= left && d < left + cols {
-            g.put_bg(tx + gutter + (d - left) as i32, y, ' ', FG, LINE_C);
+        if sel.is_some_and(|((r0, _), (r1, _))| ln >= r0 && ln < r1) {
+            put(g, d, ' ', FG, Some(LINE_C));
         }
-        if left > 0 {
+        if e.show_ws && ln + 1 < e.lines.len() {
+            put(g, d, '¶', DIM, None);
+        }
+        if !e.wrap && left > 0 {
             g.put(tx + gutter - 1, y, '‹', DIM);
         }
+        let h = if e.wrap { d / cols + 1 } else { 1 };
+        // wrapped rows get a mark in the gutter
+        for k in 1..h as i32 {
+            if y + k < bottom {
+                g.put(tx + gutter - 1, y + k, '↪', DIM);
+            }
+        }
+        if ln == e.cur.0 {
+            cursor_at = place(cx).map(|(ro, x)| (y + ro as i32, tx + gutter + x as i32));
+        }
+        y += h as i32;
+        ln += 1;
     }
     // the cursor
-    if e.cur.0 >= view_top && e.cur.0 < view_top + rows && cx >= left && cx < left + cols {
-        let x = tx + gutter + (cx - left) as i32;
-        let y = top + (e.cur.0 - view_top) as i32;
-        let under = g.at(x, y);
-        g.put_bg(x, y, if under == '\0' { ' ' } else { under }, BG, ACCENT);
+    if let Some((cy, x)) = cursor_at.filter(|(cy, _)| *cy < bottom) {
+        let under = g.at(x, cy);
+        g.put_bg(x, cy, if under == '\0' { ' ' } else { under }, BG, ACCENT);
     }
 
     // the bottom line: a prompt, a message, or the keys

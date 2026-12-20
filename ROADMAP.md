@@ -60,7 +60,7 @@ uygulamaların olgunlaşması.
 - [x] **P2** Bul ve değiştir (`ctrl+h`), tümünü değiştir
 - [x] **P2** Sözdizimi renklendirme (Rust, Python, shell, TOML, Markdown, JSON)
 - [x] **P2** Birden çok dosya: sekmeler, son açılanlar, başlatıcıdan dosya açma
-- [ ] **P3** Uzun satırları kaydırma, boşluk ve sekme gösterimi
+- [x] **P3** Uzun satırları kaydırma, boşluk ve sekme gösterimi (ctrl+l, ctrl+.)
 
 ### Dosya yöneticisi
 - [x] **P2** Büyük kopyalama ve taşımada ilerleme çubuğu ve iptal
