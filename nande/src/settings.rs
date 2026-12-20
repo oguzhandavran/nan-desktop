@@ -31,6 +31,36 @@ pub enum Kind {
     Background,
     /// a system setting through systemd: "timezone", "ntp", "locale"
     Sys(&'static str),
+    /// enter opens a list inside settings: "keys" or "autostart"
+    Sub(&'static str),
+}
+
+/// A list shown in place of the items.
+pub enum Sub {
+    Keys { sel: usize, rows: Vec<crate::shortcuts::Row>, capture: bool, pending: Option<String> },
+    /// xdg: general.xdg_autostart, off / user / all
+    Autostart { sel: usize, rows: Vec<AutoRow>, input: Option<String>, xdg: String },
+}
+
+pub enum AutoRow {
+    /// config.toml's autostart array: (index, command)
+    Cmd(usize, String),
+    Xdg(crate::autostart::Entry),
+}
+
+impl Sub {
+    pub fn len(&self) -> usize {
+        match self {
+            Sub::Keys { rows, .. } => rows.len(),
+            Sub::Autostart { rows, .. } => rows.len(),
+        }
+    }
+
+    pub fn sel(&mut self) -> &mut usize {
+        match self {
+            Sub::Keys { sel, .. } | Sub::Autostart { sel, .. } => sel,
+        }
+    }
 }
 
 pub struct Item {
@@ -60,6 +90,7 @@ pub const ITEMS: &[Item] = &[
     it("keyboard", "options", "keyboard.options", Kind::Text(""), ""),
     it("keyboard", "repeat rate", "keyboard.repeat_rate", Kind::Int(30, 5, 80, 5), "/s"),
     it("keyboard", "repeat delay", "keyboard.repeat_delay", Kind::Int(300, 100, 1000, 50), "ms"),
+    it("keyboard", "shortcuts", "", Kind::Sub("keys"), ""),
     it("mouse & touchpad", "tap to click", "touchpad.tap", Kind::Bool(true), ""),
     it("mouse & touchpad", "natural scrolling", "touchpad.natural_scroll", Kind::Bool(true), ""),
     it("mouse & touchpad", "off while typing", "touchpad.disable_while_typing", Kind::Bool(true), ""),
@@ -99,6 +130,7 @@ pub const ITEMS: &[Item] = &[
     it("apps", "mount usb disks", "general.automount", Kind::Bool(true), ""),
     it("apps", "screenshot folder", "general.screenshot_dir", Kind::Text(""), ""),
     it("apps", "xdg autostart", "general.xdg_autostart", Kind::Choice(&["off", "user", "all"], 0), ""),
+    it("apps", "startup apps", "", Kind::Sub("autostart"), ""),
     it("about", "NaNDE", "", Kind::Info("version"), ""),
     it("about", "user", "", Kind::Info("host"), ""),
     it("about", "kernel", "", Kind::Info("kernel"), ""),
@@ -124,6 +156,7 @@ pub struct Settings {
     sys: Arc<Mutex<HashMap<&'static str, String>>>,
     /// what a system command running on a thread said
     note: Arc<Mutex<Option<String>>>,
+    pub sub: Option<Sub>,
 }
 
 fn split(key: &str) -> (&str, &str) {
@@ -155,6 +188,163 @@ impl Settings {
             backgrounds: backgrounds(),
             sys: Default::default(),
             note: Default::default(),
+            sub: None,
+        }
+    }
+
+    /// Waiting for a key combination (the shortcut editor): every key comes here.
+    pub fn capturing(&self) -> bool {
+        matches!(self.sub, Some(Sub::Keys { capture: true, .. }))
+    }
+
+    pub fn open_sub(&mut self, name: &str, modkey: crate::state::ModKey) {
+        self.sub = Some(match name {
+            "keys" => Sub::Keys { sel: 0, rows: crate::shortcuts::rows(&self.doc, modkey), capture: false, pending: None },
+            _ => Sub::Autostart {
+                sel: 0,
+                rows: self.auto_rows(),
+                input: None,
+                xdg: self.get("general.xdg_autostart").and_then(|v| v.as_str()).unwrap_or("off").to_string(),
+            },
+        });
+    }
+
+    fn auto_rows(&self) -> Vec<AutoRow> {
+        let mut rows: Vec<AutoRow> = Vec::new();
+        if let Some(a) = self.doc.get("autostart").and_then(|a| a.as_array()) {
+            rows.extend(a.iter().enumerate().filter_map(|(i, v)| Some(AutoRow::Cmd(i, v.as_str()?.to_string()))));
+        }
+        rows.extend(crate::autostart::entries().into_iter().map(AutoRow::Xdg));
+        rows
+    }
+
+    fn autostart_array(&mut self) -> &mut toml_edit::Array {
+        if self.doc.get("autostart").and_then(|a| a.as_array()).is_none() {
+            // a top-level key must come before the tables
+            self.doc.insert("autostart", value(toml_edit::Array::new()));
+            if let Some(mut k) = self.doc.as_table_mut().key_mut("autostart") {
+                k.leaf_decor_mut().set_prefix("");
+            }
+            self.doc.as_table_mut().sort_values_by(|a, _, b, _| (a.get() != "autostart").cmp(&(b.get() != "autostart")));
+        }
+        self.doc["autostart"].as_array_mut().expect("an array")
+    }
+
+    /// A key in a list. Returns true when config.toml changed.
+    fn sub_key(&mut self, sym: smithay::input::keyboard::Keysym, ch: Option<char>, combo: Option<&str>, modkey: crate::state::ModKey) -> bool {
+        use smithay::input::keyboard::Keysym as K;
+        let Some(sub) = self.sub.as_mut() else { return false };
+        let n = sub.len();
+        match sub {
+            Sub::Keys { sel, rows, capture, pending } => {
+                if *capture {
+                    match (sym, combo) {
+                        (K::Escape, _) => *capture = false,
+                        (_, Some(c)) => {
+                            *capture = false;
+                            if c == rows[*sel].keys {
+                                return false;
+                            }
+                            match crate::shortcuts::conflict(rows, c, *sel, modkey) {
+                                Some(other) => *pending = Some(format!("{c}\t{}", other.what)),
+                                None => {
+                                    crate::shortcuts::assign(&mut self.doc, rows, *sel, c, modkey);
+                                    *rows = crate::shortcuts::rows(&self.doc, modkey);
+                                    return true;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                    return false;
+                }
+                if let Some(p) = pending.take() {
+                    if matches!(sym, K::Return | K::KP_Enter) {
+                        let keys = p.split('\t').next().unwrap_or("").to_string();
+                        crate::shortcuts::assign(&mut self.doc, rows, *sel, &keys, modkey);
+                        *rows = crate::shortcuts::rows(&self.doc, modkey);
+                        return true;
+                    }
+                    return false;
+                }
+                match sym {
+                    K::Escape | K::q => self.sub = None,
+                    K::Up | K::k => *sel = (*sel + n.max(1) - 1) % n.max(1),
+                    K::Down | K::j => *sel = (*sel + 1) % n.max(1),
+                    K::Page_Up => *sel = sel.saturating_sub(10),
+                    K::Page_Down => *sel = (*sel + 10).min(n.saturating_sub(1)),
+                    K::Return | K::KP_Enter | K::space if n > 0 => *capture = true,
+                    K::d | K::Delete if n > 0 => {
+                        crate::shortcuts::remove(&mut self.doc, rows, *sel);
+                        *rows = crate::shortcuts::rows(&self.doc, modkey);
+                        *sel = (*sel).min(rows.len().saturating_sub(1));
+                        return true;
+                    }
+                    K::r => {
+                        crate::shortcuts::reset_freed(&mut self.doc);
+                        *rows = crate::shortcuts::rows(&self.doc, modkey);
+                        return true;
+                    }
+                    _ => {}
+                }
+                false
+            }
+            Sub::Autostart { sel, rows, input, .. } => {
+                if let Some(text) = input.as_mut() {
+                    match sym {
+                        K::Escape => *input = None,
+                        K::Return | K::KP_Enter => {
+                            let cmd = text.trim().to_string();
+                            *input = None;
+                            if !cmd.is_empty() {
+                                self.autostart_array().push(cmd);
+                                let rows = self.auto_rows();
+                                if let Some(Sub::Autostart { rows: r, sel, .. }) = self.sub.as_mut() {
+                                    *sel = rows.iter().filter(|r| matches!(r, AutoRow::Cmd(..))).count().saturating_sub(1);
+                                    *r = rows;
+                                }
+                                return true;
+                            }
+                        }
+                        K::BackSpace => {
+                            text.pop();
+                        }
+                        _ => {
+                            if let Some(c) = ch.filter(|c| !c.is_control()) {
+                                text.push(c);
+                            }
+                        }
+                    }
+                    return false;
+                }
+                match sym {
+                    K::Escape | K::q => self.sub = None,
+                    K::Up | K::k => *sel = (*sel + n.max(1) - 1) % n.max(1),
+                    K::Down | K::j => *sel = (*sel + 1) % n.max(1),
+                    K::a | K::n | K::plus => *input = Some(String::new()),
+                    K::Return | K::KP_Enter | K::space | K::Left | K::Right if n > 0 => {
+                        if let AutoRow::Xdg(e) = &mut rows[*sel] {
+                            match crate::autostart::set_enabled(e, !e.enabled) {
+                                Ok(()) => e.enabled = !e.enabled,
+                                Err(err) => self.error = Some(err),
+                            }
+                        }
+                    }
+                    K::d | K::Delete if n > 0 => {
+                        if let AutoRow::Cmd(i, _) = rows[*sel] {
+                            self.autostart_array().remove(i);
+                            let rows = self.auto_rows();
+                            if let Some(Sub::Autostart { rows: r, sel, .. }) = self.sub.as_mut() {
+                                *sel = (*sel).min(rows.len().saturating_sub(1));
+                                *r = rows;
+                            }
+                            return true;
+                        }
+                    }
+                    _ => {}
+                }
+                false
+            }
         }
     }
 
@@ -180,7 +370,7 @@ impl Settings {
                 let s = v.and_then(|v| v.as_str()).unwrap_or(d);
                 if s.is_empty() { "default".into() } else { s.into() }
             }
-            Kind::Open(_) => "open  >".into(),
+            Kind::Open(_) | Kind::Sub(_) => "open  >".into(),
             Kind::Live(_) | Kind::Info(_) => String::new(),
             Kind::App(c) => match self.defaults.lock().unwrap().as_ref().map(|d| d[c].clone()) {
                 None => "looking...".into(),
@@ -257,7 +447,7 @@ impl Settings {
                 self.input = Some(cur.and_then(|v| v.as_str().map(String::from)).unwrap_or_default());
                 return false;
             }
-            Kind::Open(_) | Kind::Live(_) | Kind::Info(_) => return false,
+            Kind::Open(_) | Kind::Live(_) | Kind::Info(_) | Kind::Sub(_) => return false,
             Kind::App(c) => {
                 let mut guard = self.defaults.lock().unwrap();
                 let Some(ch) = guard.as_mut().map(|d| &mut d[c]) else { return false };
@@ -368,6 +558,17 @@ impl Nan {
         let (col, row) = ((local.x / self.cell_w as f64) as i32, (local.y / self.cell_h as f64) as i32);
         let hits = s.hits.borrow().clone();
         let inside = |r: &crate::grid::CellRect| col >= r.x && col < r.x + r.w && row >= r.y && row < r.y + r.h;
+        if s.sub.is_some() {
+            // a list: a click on a row picks it; outside the panel closes
+            if !hits.first().is_some_and(|h| inside(&h.0)) {
+                self.settings = None;
+            } else if let Some(&(_, i, _)) = hits.iter().skip(1).find(|h| inside(&h.0)) {
+                if let Some(sub) = self.settings.as_mut().and_then(|s| s.sub.as_mut()) {
+                    *sub.sel() = i;
+                }
+            }
+            return true;
+        }
         match hits.iter().skip(1).find(|h| inside(&h.0)) {
             Some(&(_, item, on_value)) => {
                 if let Some(s) = self.settings.as_mut() {
@@ -375,7 +576,7 @@ impl Nan {
                     s.sel = item;
                 }
                 if on_value {
-                    self.settings_key(if button == 0x111 { K::Left } else { K::Right }, None);
+                    self.settings_key(if button == 0x111 { K::Left } else { K::Right }, None, None);
                 }
             }
             None if !hits.first().is_some_and(|h| inside(&h.0)) => self.settings = None,
@@ -390,14 +591,27 @@ impl Nan {
         while s.wheel.abs() >= 15.0 {
             let down = s.wheel > 0.0;
             s.wheel -= 15.0_f64.copysign(s.wheel);
+            if let Some(sub) = s.sub.as_mut() {
+                let n = sub.len();
+                let sel = sub.sel();
+                *sel = if down { (*sel + 1).min(n.saturating_sub(1)) } else { sel.saturating_sub(1) };
+                continue;
+            }
             s.sel = if down { (s.sel + 1).min(ITEMS.len() - 1) } else { s.sel.saturating_sub(1) };
         }
         true
     }
 
-    pub fn settings_key(&mut self, sym: smithay::input::keyboard::Keysym, ch: Option<char>) {
+    pub fn settings_key(&mut self, sym: smithay::input::keyboard::Keysym, ch: Option<char>, combo: Option<String>) {
         use smithay::input::keyboard::Keysym as K;
+        let modkey = self.config.modkey;
         let Some(s) = self.settings.as_mut() else { return };
+        if s.sub.is_some() {
+            if s.sub_key(sym, ch, combo.as_deref(), modkey) {
+                s.save();
+            }
+            return;
+        }
         if let Some(text) = s.input.as_mut() {
             match sym {
                 K::Escape => s.input = None,
@@ -456,6 +670,11 @@ impl Nan {
             K::Down | K::j => {
                 s.sel = (s.sel + 1) % n;
                 false
+            }
+            K::Return | K::KP_Enter | K::space | K::Right | K::l if matches!(ITEMS[s.sel].kind, Kind::Sub(_)) => {
+                let Kind::Sub(name) = ITEMS[s.sel].kind else { return };
+                s.open_sub(name, modkey);
+                return;
             }
             K::Return | K::KP_Enter | K::space | K::Right | K::l if matches!(ITEMS[s.sel].kind, Kind::Open(_)) => {
                 let Kind::Open(name) = ITEMS[s.sel].kind else { return };
@@ -656,5 +875,16 @@ mod tests {
         s.sel = ITEMS.iter().position(|i| i.key == "general.layout").unwrap();
         s.step(1);
         assert!(s.doc.to_string().contains("layout = \"bstack\""));
+    }
+
+    #[test]
+    fn autostart_goes_before_the_tables() {
+        let mut s = Settings::from_doc("# top\n[general]\ngap = 2\n".parse().unwrap(), None);
+        s.autostart_array().push("syncthing");
+        let out = s.doc.to_string();
+        assert!(out.starts_with("autostart = [\"syncthing\"]"), "{out}");
+        assert!(out.contains("[general]\ngap = 2"));
+        let back: crate::config::File = toml::from_str(&out).unwrap();
+        assert_eq!(back.autostart, vec!["syncthing".to_string()]);
     }
 }

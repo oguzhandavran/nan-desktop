@@ -44,7 +44,7 @@ uygulamaların olgunlaşması.
 - [x] **P2** Güncelleme bildirimi: `checkupdates` ile barda `upd N`, tıklayınca terminalde
   `sudo pacman -Syu` (ya da `paru`)
 - [ ] **P2** Ekran görüntüsü düzenleme: bölge seçtikten sonra ok, kutu, yazı, bulanıklaştırma
-- [ ] **P2** Kısayol düzenleyici: ayarlarda kısayolları görme ve yeniden atama, çakışma uyarısı
+- [x] **P2** Kısayol düzenleyici: ayarlarda kısayolları görme ve yeniden atama, çakışma uyarısı
 - [x] **P2** Varsayılan uygulamalar: ayarlarda tarayıcı, e-posta, resim, video, metin için seçim (`xdg-mime`)
 - [x] **P2** Duvar kâğıdı seçici: ayarlarda resim seçme, ASCII / nokta / Brian's Brain arasında geçiş
 - [x] **P2** Tarih, saat ve saat dilimi; dil ve bölge ayarları (`timedatectl`, `localectl`)
@@ -80,7 +80,7 @@ uygulamaların olgunlaşması.
 
 ### Ayarlar
 - [ ] **P2** Yazıcılar: ekleme, varsayılan yapma, kuyruk (CUPS)
-- [ ] **P2** Başlangıç uygulamaları düzenleyicisi (`autostart` listesi)
+- [x] **P2** Başlangıç uygulamaları düzenleyicisi (`autostart` listesi)
 - [ ] **P3** Kullanıcı hesabı: ad, parola değiştirme, profil resmi (NaNDM'de de görünsün)
 
 ## 5. NaNDM ve kilit ekranı

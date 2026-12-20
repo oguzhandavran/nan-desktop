@@ -526,7 +526,7 @@ pub fn expand(p: &str) -> String {
     }
 }
 
-fn parse_bind(b: &BindFile, modkey: ModKey) -> Result<Bind, String> {
+pub fn parse_bind(b: &BindFile, modkey: ModKey) -> Result<Bind, String> {
     let mut bind = Bind { logo: false, alt: false, ctrl: false, shift: false, sym: Keysym::NoSymbol, action: None };
     let parts: Vec<&str> = b.keys.split('+').map(str::trim).collect();
     let Some((key, mods)) = parts.split_last() else {

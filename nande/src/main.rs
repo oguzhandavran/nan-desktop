@@ -41,6 +41,7 @@ mod figlet;
 mod segclock;
 mod defaults;
 mod session;
+mod shortcuts;
 mod syntax;
 mod settings;
 mod switcher;
@@ -654,6 +655,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut s = settings::Settings::open();
             if let Some(n) = v.split("sel=").nth(1).and_then(|n| n.split_whitespace().next()?.parse().ok()) {
                 s.sel = n;
+            }
+            if let Some(name) = v.split("sub=").nth(1).and_then(|n| n.split_whitespace().next()) {
+                s.open_sub(name, state.config.modkey);
             }
             state.settings = Some(s);
             profiles::refresh(state.profiles.clone());

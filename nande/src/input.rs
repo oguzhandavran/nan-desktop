@@ -43,7 +43,8 @@ pub enum Action {
     /// Screen magnifier: +1 closer, -1 back out, 0 off.
     Zoom(i32),
     Settings,
-    SettingsKey(Keysym, Option<char>),
+    /// the key, its character, and the combination's name for the shortcut editor
+    SettingsKey(Keysym, Option<char>, Option<String>),
     Files,
     FilesKey(Keysym, Option<char>, bool),
     /// The built-in editor: the file, or the notes file.
@@ -176,6 +177,11 @@ fn swipe_action(fingers: u32, dx: f64, dy: f64) -> Option<Action> {
         (4, true, false) => Action::WorkspaceStep(1),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+pub fn binding_for_test(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action> {
+    binding(modkey, mods, sym)
 }
 
 fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action> {
@@ -434,10 +440,12 @@ impl Nan {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
                         }
-                        if state.settings.is_some() && !matches!(bound, Some(Action::Settings)) {
+                        let capturing = state.settings.as_ref().is_some_and(|s| s.capturing());
+                        if state.settings.is_some() && (capturing || !matches!(bound, Some(Action::Settings))) {
                             let typed = handle.modified_sym();
+                            let combo = capturing.then(|| crate::shortcuts::name(modkey, mods, sym)).flatten();
                             return if pressed {
-                                FilterResult::Intercept(Action::SettingsKey(typed, typed.key_char()))
+                                FilterResult::Intercept(Action::SettingsKey(typed, typed.key_char(), combo))
                             } else {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
@@ -924,8 +932,8 @@ impl Nan {
                 self.toggle_settings();
                 return;
             }
-            Action::SettingsKey(sym, ch) => {
-                self.settings_key(sym, ch);
+            Action::SettingsKey(sym, ch, combo) => {
+                self.settings_key(sym, ch, combo);
                 return;
             }
             Action::FontZoom(step) => {

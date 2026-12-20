@@ -732,6 +732,13 @@ fn settings_panel(g: &mut Grid, state: &Nan, s: &crate::settings::Settings) {
     // the section's items on the right
     let left = sx + side_w + 2;
     let right = r.x + r.w - 3;
+    if let Some(sub) = &s.sub {
+        settings_sub(g, r, left, right, sub, &mut hits);
+        if let Some(e) = s.problem() {
+            g.text(left, r.y + r.h - 2, &e, RED, None, right);
+        }
+        return;
+    }
     g.text(left, r.y + 2, crate::i18n::t(current), ACCENT, None, right);
     let label_w = 22;
     let vx = left + label_w + 1;
@@ -796,6 +803,85 @@ fn settings_panel(g: &mut Grid, state: &Nan, s: &crate::settings::Settings) {
         " up/down pick  left/right change  tab section  enter edit  esc close "
     };
     crate::ui::hint(g, r, hint);
+}
+
+/// A list inside settings: the shortcut editor or the startup apps.
+fn settings_sub(g: &mut Grid, r: CellRect, left: i32, right: i32, sub: &crate::settings::Sub, hits: &mut Vec<(CellRect, usize, bool)>) {
+    use crate::settings::{AutoRow, Sub};
+    let t = crate::i18n::t;
+    let top = r.y + 4;
+    let rows = (r.y + r.h - 3 - top).max(1) as usize;
+    let keys_w = 24;
+    match sub {
+        Sub::Keys { sel, rows: list, capture, pending } => {
+            g.text(left, r.y + 2, t("shortcuts"), ACCENT, None, right);
+            let first = crate::ui::scroll(list.len(), rows, *sel);
+            for (k, row) in list.iter().enumerate().skip(first).take(rows) {
+                let y = top + (k - first) as i32;
+                let on = k == *sel;
+                hits.push((CellRect::new(left - 1, y, right - left + 2, 1), k, false));
+                if on {
+                    g.fill(CellRect::new(left - 1, y, right - left + 2, 1), ' ', BG, FG);
+                }
+                let (fg, bg) = if on { (BG, Some(FG)) } else { (FG, None) };
+                let keys = if on && *capture { t("press keys...") } else { row.keys.as_str() };
+                g.text(left, y, keys, if on { BG } else if row.user.is_some() { ACCENT } else { MID }, bg, left + keys_w);
+                g.text(left + keys_w + 1, y, &row.what.replace('_', " "), fg, bg, right);
+            }
+            let hint = if *capture {
+                "press the new keys  esc cancel"
+            } else if let Some(p) = pending {
+                let (keys, other) = p.split_once('\t').unwrap_or((p, ""));
+                let msg = crate::i18n::tf("{} is taken by {}: enter takes it over, any other key cancels", &[keys, &other.replace('_', " ")]);
+                g.text(left, r.y + r.h - 2, &msg, crate::desktop::ORANGE, None, right);
+                "enter take over  esc cancel"
+            } else {
+                "enter new keys  d remove  r restore freed defaults  esc back"
+            };
+            crate::ui::hint(g, r, hint);
+        }
+        Sub::Autostart { sel, rows: list, input, xdg } => {
+            let x = g.text(left, r.y + 2, t("startup apps"), ACCENT, None, right);
+            if xdg == "off" && list.iter().any(|r| matches!(r, AutoRow::Xdg(_))) {
+                g.text(x + 3, r.y + 2, t("(xdg autostart is off: only commands start)"), crate::desktop::ORANGE, None, right);
+            }
+            if list.is_empty() && input.is_none() {
+                g.text(left, top, t("nothing starts with the session yet: a adds a command"), MID, None, right);
+            }
+            let first = crate::ui::scroll(list.len(), rows, *sel);
+            for (k, row) in list.iter().enumerate().skip(first).take(rows) {
+                let y = top + (k - first) as i32;
+                let on = k == *sel;
+                hits.push((CellRect::new(left - 1, y, right - left + 2, 1), k, false));
+                if on {
+                    g.fill(CellRect::new(left - 1, y, right - left + 2, 1), ' ', BG, FG);
+                }
+                let (fg, bg) = if on { (BG, Some(FG)) } else { (FG, None) };
+                match row {
+                    AutoRow::Cmd(_, cmd) => {
+                        g.text(left, y, t("[x] command"), if on { BG } else { ACCENT }, bg, left + 14);
+                        g.text(left + 14, y, cmd, fg, bg, right);
+                    }
+                    AutoRow::Xdg(e) => {
+                        let mark = if e.enabled { "[x] " } else { "[ ] " };
+                        g.text(left, y, mark, if on { BG } else if e.enabled { ACCENT } else { MID }, bg, left + 4);
+                        let x = g.text(left + 4, y, &e.name, fg, bg, right);
+                        let note = if e.fits { e.file.clone() } else { format!("{}  {}", e.file, t("(will not start here)")) };
+                        g.text(x + 2, y, &note, if on { BG } else { DIM }, bg, right);
+                    }
+                }
+            }
+            if let Some(text) = input {
+                let y = r.y + r.h - 2;
+                let x = g.text(left, y, t("command: "), ACCENT, None, right);
+                let x = g.text(x, y, text, FG, None, right);
+                g.put_bg(x, y, ' ', BG, ACCENT);
+                crate::ui::hint(g, r, "enter add  esc cancel");
+            } else {
+                crate::ui::hint(g, r, "a add command  enter on/off  d remove command  esc back");
+            }
+        }
+    }
 }
 
 // ── polkit password ──
