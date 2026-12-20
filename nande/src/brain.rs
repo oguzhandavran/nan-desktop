@@ -1,6 +1,7 @@
 //! Brian's Brain, the desktop background: a three-state cellular automaton.
 //! off -> on with exactly two "on" neighbours; on -> dying; dying -> off.
-//! Drawn in ASCII with the palette's accents, muted, in slowly drifting bands.
+//! It lives at braille resolution, 2 x 4 cells of the automaton in each grid
+//! cell, drawn with the palette's accents, muted, in slowly drifting bands.
 
 use crate::desktop::SPECTRUM;
 use crate::grid::{Grid, Rgb};
@@ -54,10 +55,10 @@ impl Brain {
         if self.w < 8 || self.h < 8 {
             return;
         }
-        let cx = (self.rand() % (self.w as u64 - 6)) as i32;
-        let cy = (self.rand() % (self.h as u64 - 6)) as i32;
-        for dy in 0..5 {
-            for dx in 0..5 {
+        let cx = (self.rand() % (self.w as u64 - 7)) as i32;
+        let cy = (self.rand() % (self.h as u64 - 7)) as i32;
+        for dy in 0..6 {
+            for dx in 0..6 {
                 if self.rand() % 3 == 0 {
                     self.cells[((cy + dy) * self.w + cx + dx) as usize] = ON;
                 }
@@ -65,9 +66,14 @@ impl Brain {
         }
     }
 
-    pub fn resize(&mut self, w: i32, h: i32) {
-        if (w, h) != (self.w, self.h) {
-            *self = Brain::new(w, h);
+    /// A field for a grid of cols x rows cells: one dot per automaton cell.
+    pub fn for_cells(cols: i32, rows: i32) -> Self {
+        Brain::new(cols * 2, rows * 4)
+    }
+
+    pub fn resize_cells(&mut self, cols: i32, rows: i32) {
+        if (cols * 2, rows * 4) != (self.w, self.h) {
+            *self = Brain::for_cells(cols, rows);
         }
     }
 
@@ -115,17 +121,30 @@ impl Brain {
     /// Paint onto a grid from row `top`, leaving the rest alone.
     pub fn draw(&self, g: &mut Grid, top: i32, bottom: i32) {
         let t = self.gen as f32 * 0.004;
-        for y in top.max(0)..bottom.min(self.h) {
-            for x in 0..self.w.min(g.cols) {
-                let s = self.cells[(y * self.w + x) as usize];
-                if s == OFF {
+        let (cols, rows) = (self.w / 2, self.h / 4);
+        for y in top.max(0)..bottom.min(rows) {
+            for x in 0..cols.min(g.cols) {
+                // the cell's 2 x 4 automaton cells: the live ones, else the dying
+                let mut on = [[false; 2]; 4];
+                let mut dying = [[false; 2]; 4];
+                let (mut any_on, mut any_dying) = (false, false);
+                for (r, (on_row, dying_row)) in on.iter_mut().zip(dying.iter_mut()).enumerate() {
+                    for c in 0..2 {
+                        let s = self.cells[((y * 4 + r as i32) * self.w + x * 2 + c as i32) as usize];
+                        on_row[c] = s == ON;
+                        dying_row[c] = s == DYING;
+                        any_on |= s == ON;
+                        any_dying |= s == DYING;
+                    }
+                }
+                if !any_on && !any_dying {
                     continue;
                 }
                 // diagonal bands of the palette's accents that slowly scroll
-                let band = (x as f32 / self.w as f32 * 0.7 + y as f32 / self.h as f32 * 0.5 + t).fract();
+                let band = (x as f32 / cols as f32 * 0.7 + y as f32 / rows as f32 * 0.5 + t).fract();
                 let c = SPECTRUM[(band * SPECTRUM.len() as f32) as usize % SPECTRUM.len()];
                 // muted: the background must not compete with windows
-                let (ch, color) = if s == ON { ('o', scale(c, 0.55)) } else { ('.', scale(c, 0.28)) };
+                let (ch, color) = if any_on { (crate::art::braille(on), scale(c, 0.5)) } else { (crate::art::braille(dying), scale(c, 0.22)) };
                 g.put(x, y, ch, color);
             }
         }

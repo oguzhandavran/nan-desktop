@@ -5,17 +5,9 @@ use crate::layout::WORKSPACES;
 use crate::state::{window_title, Nan, BarHit};
 use smithay::desktop::Window;
 
-// ── the one palette: a green phosphor ramp and four colors that mean something.
-// Every colour on screen comes from here; DESIGN.md has the roles.
+// ── the one palette: dark green and white. Every colour on screen comes from here.
 // (BLUE is the accent slot; it holds green.) ──
-/// The desktop's ground, behind everything.
-pub const VOID: Rgb = [0x03, 0x06, 0x05];
-/// Panel surfaces (and the zero of text drawn on an accent).
-pub const BG: Rgb = [0x08, 0x11, 0x0c];
-/// Raised: the selected row, input fields, key chips.
-pub const RAISED: Rgb = [0x0f, 0x1d, 0x15];
-/// The brightest point of the accent: cursors, lit segments.
-pub const GLOW: Rgb = [0x8d, 0xff, 0xb0];
+pub const BG: Rgb = [0x00, 0x00, 0x00];
 pub const TEXT: Rgb = [0xe8, 0xf0, 0xea];
 pub const SUBTLE: Rgb = [0x6f, 0x9a, 0x7d];
 pub const FAINT: Rgb = [0x2f, 0x55, 0x3b];
@@ -38,7 +30,7 @@ pub const SPECTRUM: [Rgb; 7] = [BLUE, PURPLE, ICE, GREEN, YELLOW, ORANGE, RED];
 pub fn compose(state: &Nan, si: usize) -> Grid {
     let screen = &state.screens[si];
     let (cols, rows) = (screen.cols, screen.rows);
-    let mut g = Grid::new(cols, rows, VOID);
+    let mut g = Grid::new(cols, rows, BG);
 
     // background: a faint dot lattice (NANDE_BG=brain for the automaton)
     if let Some(w) = &screen.wall {

@@ -52,17 +52,20 @@ pub fn context(g: &mut Grid, r: CellRect, text: &str) {
 /// raised chip, its word beside it; what does not fit is dropped from the
 /// end and an ellipsis says so.
 pub fn hint(g: &mut Grid, r: CellRect, text: &str) {
-    let y = r.y + r.h - 1;
-    let right = r.x + r.w - 3;
+    chips(g, r.x + 2, r.y + r.h - 1, text, r.x + r.w - 3);
+}
+
+/// "key word  key word" as key chips with their words, from x up to `right`.
+/// Returns the x after the last one drawn.
+pub fn chips(g: &mut Grid, x: i32, y: i32, text: &str, right: i32) -> i32 {
     let pairs: Vec<&str> = text.trim().split("  ").map(str::trim).filter(|p| !p.is_empty()).collect();
     let width = |p: &str| p.chars().count() as i32 + 2;
-    let mut x = r.x + 2;
+    let mut x = x;
     for (i, p) in pairs.iter().enumerate() {
         // keep room for the ellipsis unless this is the last pair
         let room = if i + 1 < pairs.len() { 3 } else { 0 };
         if x + width(p) + room > right {
-            g.text(x, y, " … ", MID, Some(BG), right + 1);
-            return;
+            return g.text(x, y, " … ", MID, Some(BG), right + 1);
         }
         let (key, word) = p.split_once(' ').unwrap_or((p, ""));
         x = g.text(x, y, &format!(" {key} "), FG, Some(RAISED), right);
@@ -71,6 +74,12 @@ pub fn hint(g: &mut Grid, r: CellRect, text: &str) {
         }
         x = g.text(x, y, " ", MID, Some(BG), right);
     }
+    x
+}
+
+/// Width of `chips` for the same text, when it all fits.
+pub fn chips_width(text: &str) -> i32 {
+    text.trim().split("  ").map(str::trim).filter(|p| !p.is_empty()).map(|p| p.chars().count() as i32 + 3).sum()
 }
 
 /// A horizontal rule inside the panel.

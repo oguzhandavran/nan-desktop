@@ -199,8 +199,6 @@ pub struct Nan {
     pub files: Option<crate::files::Files>,
     /// The built-in text editor (over the file manager when opened from it).
     pub editor: Option<crate::editor::Editor>,
-    /// One black pixel, stretched over the screen behind a modal panel.
-    pub scrim: smithay::backend::renderer::element::memory::MemoryRenderBuffer,
     /// The picture viewer, full screen over everything.
     pub image_view: Option<crate::imageview::ImageView>,
     pub tasks: Option<crate::tasks::Tasks>,
@@ -401,14 +399,6 @@ impl Nan {
             files: None,
             editor: None,
             image_view: None,
-            scrim: smithay::backend::renderer::element::memory::MemoryRenderBuffer::from_slice(
-                &[0, 0, 0, 255],
-                smithay::backend::allocator::Fourcc::Argb8888,
-                (1, 1),
-                1,
-                smithay::utils::Transform::Normal,
-                None,
-            ),
             tasks: None,
             displays: None,
             overview: None,

@@ -26,20 +26,7 @@ uygulamaların olgunlaşması.
 - [ ] **P2** Sürümleme: 0.2 sürümü, `CHANGELOG.md`, git etiketleri
 - [ ] **P3** Yapılandırma göçü: bir ayarın adı değişince eski ad okunup uyarı verilsin
 
-## 2. Tasarım (DESIGN.md, ikinci sürüm)
-
-- [x] **P1** Departure Mono piksel fontu (22 px, hücre 14×28)
-- [ ] **P1** Renk rampası: `VOID`, `SURFACE`, `RAISED`, `GLOW`; panel yüzeyleri
-- [ ] **P1** Modal panel açıkken arkayı karartma, panel gölgesi, yuvarlak çerçeve
-- [ ] **P1** Seçim: `RAISED` zemin + `ACCENT ▌` (ters renk yok); ipucu satırı sığana kadar kısalır
-- [ ] **P1** Braille, yarım ve çeyrek blokların rasterleyicide prosedürel çizimi (`art.rs`)
-- [ ] **P2** Braille büyük saat ve yazı (fonttan büyütülerek), boş çalışma alanı ve kilit ekranında
-- [ ] **P2** Braille çözünürlüğünde üretken desen (Brian's Brain), braille cpu/bellek grafikleri
-- [ ] **P2** Hava durumu braille resimleri
-- [ ] **P2** Fosfor ışıması (GPU), `glow = soft | strong | off`
-- [ ] **P2** Bar ve bildirimlerin yeni düzene geçmesi; tüm panellerin taranması
-
-## 3. Pencere yöneticisi
+## 2. Pencere yöneticisi
 
 - [ ] **P2** Kesirli ölçekleme (1.25×, 1.5×), yüksek DPI ekranlar için. NaNDE her yerde
   mantıksal piksel = fiziksel piksel varsayıyor (hücre ızgarası, yakalama, imleç); önce ölçeğin
@@ -50,7 +37,7 @@ uygulamaların olgunlaşması.
   başka alana taşıma
 - [ ] **P3** `drm-lease` (VR gözlükleri)
 
-## 4. Günlük araçlar
+## 3. Günlük araçlar
 
 - [ ] **P1** Türkçe arayüz: bütün paneller, ipuçları ve bildirimler için `tr` / `en` dil dosyaları,
   `LANG`'a göre seçilsin
@@ -66,7 +53,7 @@ uygulamaların olgunlaşması.
 - [ ] **P3** Ekran klavyesi (dokunmatik ekranlar için)
 - [ ] **P3** Disk kullanımı görünümü (hangi klasör ne kadar yer kaplıyor)
 
-## 5. Yerleşik uygulamalar
+## 4. Yerleşik uygulamalar
 
 ### Metin düzenleyici
 - [ ] **P2** Bul ve değiştir (`ctrl+h`), tümünü değiştir
@@ -96,13 +83,13 @@ uygulamaların olgunlaşması.
 - [ ] **P2** Başlangıç uygulamaları düzenleyicisi (`autostart` listesi)
 - [ ] **P3** Kullanıcı hesabı: ad, parola değiştirme, profil resmi (NaNDM'de de görünsün)
 
-## 6. NaNDM ve kilit ekranı
+## 5. NaNDM ve kilit ekranı
 
 - [ ] **P2** Parmak izi (`fprintd`): kilit ekranı ve giriş için
 - [ ] **P3** Kilit ekranında medya kontrolü ve okunmamış bildirim sayısı
 - [ ] **P3** Çoklu ekranda giriş ekranı her ekranda
 
-## 7. Gerçek donanımda denenmesi gerekenler
+## 6. Gerçek donanımda denenmesi gerekenler
 
 Kodda var, gerçek oturumda henüz denenmedi. Sorun çıkanları bildir, düzelteyim:
 
