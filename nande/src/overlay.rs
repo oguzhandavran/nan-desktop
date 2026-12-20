@@ -1250,6 +1250,16 @@ fn lock_screen(state: &Nan, cols: i32, rows: i32) -> Grid {
     if !l.busy && (state.start_time.elapsed().as_millis() / 500) % 2 == 0 {
         g.put_bg(end, r.y + 2, ' ', BG, ACCENT);
     }
+    // caps lock, or else the keyboard layout, at the right of the field: the
+    // two usual reasons a right password fails
+    let caps = state.seat.get_keyboard().is_some_and(|k| k.modifier_state().caps_lock);
+    let tag = if caps { Some((" CAPS LOCK ".to_string(), BG, Some(RED))) } else { state.layout_label().or_else(|| state.config.xkb_layout.split(',').next().map(str::trim).filter(|l| !l.is_empty()).map(String::from)).map(|l| (format!(" {l} "), MID, None)) };
+    if let Some((tag, fg, bg)) = tag {
+        let tx = r.x + w - 2 - tag.chars().count() as i32;
+        if tx > end + 1 {
+            g.text(tx, r.y + 2, &tag, fg, bg, r.x + w - 1);
+        }
+    }
 
     let (msg, col) = if l.busy {
         ("checking...".to_string(), MID)
