@@ -1,6 +1,6 @@
 # Maintainer: Oğuzhan Davran
 pkgname=nan-desktop-git
-pkgver=0.1.0.r0.g0000000
+pkgver=0.2.0.r0.g0000000
 pkgrel=1
 pkgdesc="NaN desktop: an ASCII Wayland desktop (NaNDE) and its greetd login screen (NaNDM)"
 arch=('x86_64')
@@ -30,7 +30,9 @@ sha256sums=('SKIP')
 
 pkgver() {
   cd "$pkgname"
-  printf "0.1.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+  # from the last vX.Y.Z tag when there is one, else the crate version
+  git describe --long --tags --match 'v*' 2>/dev/null | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g' ||
+    printf "0.2.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
 }
 
 prepare() {
