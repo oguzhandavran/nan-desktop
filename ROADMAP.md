@@ -80,7 +80,8 @@ uygulamaların olgunlaşması.
 - [x] **P2** Yapılandırma dosyası: font, renkler, geçmiş uzunluğu, kısayollar. Böylece
   `ctrl+tab` ve `ctrl+shift+ok` istenirse içerideki programa (vim, micro) bırakılabilir
 - [x] **P2** Yeniden açılınca sekmeleri ve klasörleri geri getirme
-- [ ] **P3** Terminalde resim gösterme (sixel / kitty grafik protokolü)
+- [x] **P3** Terminalde resim gösterme (sixel / kitty grafik protokolü): pty çıktısı süzülür, resim OSC 8 bağlı
+  boş hücrelere yerleşir (kaydırmada ve geçmişte yerinde kalır); kitty'de PNG/RGB(A), parçalı gönderim, `a=q` yanıtı
 
 ### Ayarlar
 - [x] **P2** Yazıcılar: ekleme, varsayılan yapma, kuyruk (CUPS): ayarlar → yazıcılar

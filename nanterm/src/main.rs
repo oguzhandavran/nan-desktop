@@ -4,6 +4,7 @@
 mod boxes;
 mod config;
 mod font;
+mod graphics;
 mod keys;
 mod panes;
 
@@ -215,10 +216,12 @@ struct Look {
     bg: u32,
     /// bit 0 underline, 1 strikeout, 2 wide, 3 cursor beam, 4 cursor underline, 5 hollow cursor
     deco: u8,
+    /// a picture's piece drawn over the cell: id << 32 | row << 16 | column, 0 for none
+    img: u64,
 }
 
 fn blank() -> Look {
-    Look { c: ' ', fg: pal().fg, bg: pal().bg, deco: 0 }
+    Look { c: ' ', fg: pal().fg, bg: pal().bg, deco: 0, img: 0 }
 }
 
 /// One shell: its terminal, its pty, and where it sits in the window.
@@ -228,6 +231,8 @@ struct Pane {
     shell_pid: Option<u32>,
     title: String,
     rect: Rect,
+    /// columns, for the picture filter to fit pictures in
+    cols: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Pane {
@@ -381,7 +386,8 @@ impl App {
         if dir.is_some() {
             opts.working_directory = dir;
         }
-        let mut pane = Pane { term: term.clone(), pty: None, shell_pid: None, title: "nanterm".into(), rect };
+        let cols = Arc::new(std::sync::atomic::AtomicUsize::new(size.cols));
+        let mut pane = Pane { term: term.clone(), pty: None, shell_pid: None, title: "nanterm".into(), rect, cols: cols.clone() };
         let pty = match tty::new(&opts, pane.window_size(&self.font), 0) {
             Ok(p) => p,
             Err(e) => {
@@ -390,6 +396,13 @@ impl App {
             }
         };
         pane.shell_pid = Some(pty.child().id());
+        let pty = match graphics::GfxPty::new(pty, cols) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("nanterm: pty: {e}");
+                return None;
+            }
+        };
         let pty_loop = PtyLoop::new(term, proxy, pty, true, false).expect("pty loop");
         pane.pty = Some(pty_loop.channel());
         pty_loop.spawn();
@@ -415,6 +428,7 @@ impl App {
             if p.rect != r || p.term.lock().columns() != r.cols {
                 p.rect = r;
                 p.term.lock().resize(Size { cols: r.cols.max(2), lines: r.lines.max(1) });
+                p.cols.store(r.cols.max(2), std::sync::atomic::Ordering::Relaxed);
                 if let Some(pty) = &p.pty {
                     let _ = pty.send(Msg::Resize(p.window_size(font)));
                 }
@@ -622,7 +636,7 @@ impl App {
             for k in 0..d.len {
                 let (col, row) = if d.down { (d.col, d.row + k) } else { (d.col + k, d.row) };
                 if col < self.cols && row < self.lines {
-                    out[row * self.cols + col] = Look { c: if d.down { '│' } else { '─' }, fg: line_color, bg: pal().bg, deco: 0 };
+                    out[row * self.cols + col] = Look { c: if d.down { '│' } else { '─' }, fg: line_color, bg: pal().bg, deco: 0, img: 0 };
                 }
             }
         }
@@ -642,7 +656,7 @@ impl App {
     fn tab_bar(&mut self, out: &mut [Look]) {
         self.tab_hits.clear();
         for c in out.iter_mut().take(self.cols) {
-            *c = Look { c: ' ', fg: pal().fg, bg: pal().selection, deco: 0 };
+            *c = Look { c: ' ', fg: pal().fg, bg: pal().selection, deco: 0, img: 0 };
         }
         let mut x = 0;
         for (i, t) in self.tabs.iter().enumerate() {
@@ -656,7 +670,7 @@ impl App {
                 if x >= self.cols {
                     break;
                 }
-                out[x] = Look { c, fg, bg, deco: 0 };
+                out[x] = Look { c, fg, bg, deco: 0, img: 0 };
                 x += 1;
             }
             self.tab_hits.push((start, x, i));
@@ -676,6 +690,7 @@ impl App {
         let colors = content.colors;
         let at = |row: usize, col: usize| (r.row + row) * self.cols + r.col + col;
         let fits = |row: usize, col: usize| row < r.lines && col < r.cols && r.row + row < self.lines && r.col + col < self.cols;
+        let mut runs: HashMap<(usize, u32, u16), usize> = HashMap::new();
         for ic in content.display_iter {
             let row = ic.point.line.0 + offset;
             let col = ic.point.column.0;
@@ -685,7 +700,7 @@ impl App {
             let row = row as usize;
             let cell = ic.cell;
             if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
-                out[at(row, col)] = Look { c: ' ', fg: pal().fg, bg: u32::MAX, deco: 0 };
+                out[at(row, col)] = Look { c: ' ', fg: pal().fg, bg: u32::MAX, deco: 0, img: 0 };
                 continue;
             }
             // bold brightens the eight base colors, dim darkens
@@ -715,8 +730,16 @@ impl App {
                 }
             }
             let mut deco = 0;
+            let link = cell.hyperlink();
+            let picture = link.as_ref().and_then(|l| graphics::parse_link(l.uri()));
+            let mut img = 0;
+            if let Some((id, prow)) = picture {
+                // the column within the picture: from where its run starts on this row
+                let start = *runs.entry((row, id, prow)).or_insert(col);
+                img = (id as u64) << 32 | (prow as u64) << 16 | (col - start) as u64;
+            }
             // OSC 8 links are underlined, as in other terminals
-            if cell.flags.intersects(Flags::ALL_UNDERLINES) || cell.hyperlink().is_some() {
+            if cell.flags.intersects(Flags::ALL_UNDERLINES) || (link.is_some() && picture.is_none()) {
                 deco |= 1;
             }
             if cell.flags.contains(Flags::STRIKEOUT) {
@@ -726,7 +749,7 @@ impl App {
             if cell.flags.contains(Flags::WIDE_CHAR) && col + 1 < r.cols {
                 deco |= 4;
             }
-            out[at(row, col)] = Look { c: cell.c, fg, bg, deco };
+            out[at(row, col)] = Look { c: cell.c, fg, bg, deco, img };
         }
         // the cursor: solid in the focused pane, hollow elsewhere
         let cur = content.cursor;
@@ -754,7 +777,7 @@ impl App {
                     break;
                 }
                 let c = line.get(col).copied().unwrap_or(' ');
-                out[at(row, col)] = Look { c, fg: pal().bg, bg: pal().ansi[3], deco: 0 };
+                out[at(row, col)] = Look { c, fg: pal().bg, bg: pal().ansi[3], deco: 0, img: 0 };
             }
         }
         // the search line over the pane's last row
@@ -772,7 +795,7 @@ impl App {
                 }
                 let c = line.get(col).copied().unwrap_or(' ');
                 let accent = col >= 9 && col < 9 + s.text.chars().count() + 1;
-                out[at(row, col)] = Look { c, fg: if accent { pal().cursor } else { pal().fg }, bg: pal().selection, deco: 0 };
+                out[at(row, col)] = Look { c, fg: if accent { pal().cursor } else { pal().fg }, bg: pal().selection, deco: 0, img: 0 };
             }
         }
     }
@@ -891,6 +914,31 @@ impl App {
                 }
             }
         }
+        // a picture's piece, blended over the background
+        if l.img != 0 {
+            if let Some(img) = graphics::get((l.img >> 32) as u32) {
+                let (prow, pcol) = ((l.img >> 16 & 0xffff) as i32, (l.img & 0xffff) as i32);
+                let (sx, sy) = (pcol * cw, prow * ch);
+                for dy in 0..ch {
+                    let (y, iy) = (y0 + dy, sy + dy);
+                    if iy as usize >= img.h || y >= self.height {
+                        break;
+                    }
+                    for dx in 0..cw {
+                        let (x, ix) = (x0 + dx, sx + dx);
+                        if ix as usize >= img.w || x >= self.width {
+                            break;
+                        }
+                        let p = img.px[iy as usize * img.w + ix as usize];
+                        let a = (p >> 24) as u8;
+                        if a != 0 {
+                            let i = (y * self.width + x) as usize;
+                            self.pixels[i] = blend(self.pixels[i], p & 0xffffff, a);
+                        }
+                    }
+                }
+            }
+        }
         let line = |px: &mut Vec<u32>, y: i32, c: u32| {
             for x in x0..x0 + w {
                 put(px, x, y, c);
@@ -931,6 +979,7 @@ impl App {
             return;
         }
         self.dirty = false;
+        graphics::set_cell(self.font.cell_w, self.font.cell_h);
         let looks = self.looks();
         let full = self.shown.len() != looks.len();
         let mut rows_changed: Vec<usize> = Vec::new();
@@ -1235,7 +1284,7 @@ impl App {
         let line = Line(row as i32 - term.grid().display_offset() as i32);
         let cols = cols.min(term.columns());
         // an OSC 8 link on the cell wins (ls --hyperlink, gcc, systemctl)
-        if let Some(link) = term.grid()[line][Column(col.min(cols.saturating_sub(1)))].hyperlink() {
+        if let Some(link) = term.grid()[line][Column(col.min(cols.saturating_sub(1)))].hyperlink().filter(|l| !l.uri().starts_with(graphics::LINK)) {
             let uri = link.uri().to_string();
             if uri.contains("://") {
                 return Some(uri);

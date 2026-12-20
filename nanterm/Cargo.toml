@@ -11,6 +11,8 @@ smithay-client-toolkit = { version = "0.19", default-features = false, features 
 fontdue = "0.9"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+png = "0.17"
+polling = "3"
 
 [lints]
 workspace = true
