@@ -15,8 +15,11 @@ fn hex(c: Rgb) -> String {
 }
 
 fn css() -> String {
-    let surface = [0x0b, 0x12, 0x0d];
-    let raised = [0x12, 0x1d, 0x15];
+    use crate::theme::map;
+    let (bg, fg) = (map(BG), map(FG));
+    // a little of the text color over the background: views, then popovers
+    let tint = |t: u32| -> Rgb { std::array::from_fn(|i| ((bg[i] as u32 * (100 - t) + fg[i] as u32 * t) / 100) as u8) };
+    let (surface, raised) = (tint(4), tint(7));
     format!(
         "/* written by NaNDE from its palette; edits are overwritten */
 @define-color accent_color {acc};
@@ -52,13 +55,13 @@ fn css() -> String {
 @define-color insensitive_fg_color {faint};
 @define-color theme_unfocused_fg_color {subtle};
 ",
-        acc = hex(ACCENT),
-        bg = hex(BG),
-        fg = hex(FG),
-        red = hex(RED),
-        line = hex(LINE),
-        faint = hex(FAINT),
-        subtle = hex(SUBTLE),
+        acc = hex(map(ACCENT)),
+        bg = hex(bg),
+        fg = hex(fg),
+        red = hex(map(RED)),
+        line = hex(map(LINE)),
+        faint = hex(map(FAINT)),
+        subtle = hex(map(SUBTLE)),
         surface = hex(surface),
         raised = hex(raised),
     )

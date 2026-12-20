@@ -105,6 +105,13 @@ Arch Linux packages: `rust greetd xwayland-satellite` (plus `wpctl`, `brightness
 
 MIT, see [LICENSE](LICENSE). Third-party notices in [THIRD_PARTY.md](THIRD_PARTY.md).
 
+## Themes
+
+`theme = "light"` under `[general]` (or in the settings panel) recolors the whole desktop:
+`nan` (the default green), `light`, `amber`, `ice`, `mono`. A theme can also be a file of
+role colors; copy `nande/data/theme.example.toml` and point `theme` at it. GTK apps
+(with `theme_apps = true`) and nanterm follow.
+
 ## nanterm
 
 NaNDE's own terminal, in the desktop's font and palette. Set `terminal = "nanterm"` in

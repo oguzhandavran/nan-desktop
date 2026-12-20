@@ -14,7 +14,7 @@ use smithay::{
         renderer::{
             gles::{GlesRenderer, GlesTexture},
             utils::draw_render_elements,
-            Bind, Color32F, ExportMem, Frame, Offscreen, Renderer,
+            Bind, ExportMem, Frame, Offscreen, Renderer,
         },
     },
     output::Output,
@@ -263,7 +263,7 @@ fn read_screen(
     {
         let damage = [Rectangle::from_size(size)];
         let mut frame = renderer.render(&mut fb, size, transform).map_err(|e| format!("{e:?}"))?;
-        frame.clear(Color32F::new(0.0, 0.0, 0.0, 1.0), &damage).map_err(|e| format!("{e:?}"))?;
+        frame.clear(crate::theme::clear_color().into(), &damage).map_err(|e| format!("{e:?}"))?;
         draw_render_elements::<GlesRenderer, _, _>(&mut frame, 1.0, elements, &damage).map_err(|e| format!("{e:?}"))?;
         let _ = frame.finish().map_err(|e| format!("{e:?}"))?;
     }

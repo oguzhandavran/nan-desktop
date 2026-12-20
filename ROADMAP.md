@@ -55,7 +55,8 @@ Gerçek, her gün kullanılabilir bir masaüstü ortamında olması gerekenler.
 - [x] **P2** Yapılandırma hatasında çökmek yerine bildirim gösterip eski ayarla devam etmek
 - [x] **P2** `nande msg` IPC komutu (`nande msg help`): betiklerden çalışma alanı değiştirme,
   pencere listesi alma, olaylara abone olma (Hyprland `hyprctl`, sway `swaymsg` gibi)
-- [ ] **P3** Tema dosyaları: palet ve font ayrı dosyada, kolayca değiştirilebilir
+- [x] **P3** Temalar: `theme = "light"` (nan, light, amber, ice, mono) ya da rol renkleri olan bir dosya
+  (`nande/data/theme.example.toml`); canlı değişir, GTK teması ve nanterm de uyar
 
 ---
 
@@ -151,7 +152,7 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
 - [x] **P2** GTK ve Qt temalarını palete uydurma (`theme_apps = true`; gtk.css korunur, sona `nande.css` eklenir) (koyu tema, vurgu rengi). İmleç teması yapıldı: her yerde aynı `nande` imleci
 - [x] **P2** Hafif geçişler (çalışma alanı değişiminde 0.2 sn karakter süpürmesi; `animations = false` kapatır) (karakter tabanlı, abartısız)
 - [x] **P2** Font boyutunu kısayolla büyütme/küçültme (`mod+-`, `mod+*`/`mod+=`, `mod+0`)
-- [ ] **P3** Açık tema
+- [x] **P3** Açık tema (`theme = "light"`)
 
 ---
 

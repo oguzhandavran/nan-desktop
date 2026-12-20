@@ -184,6 +184,9 @@ pub struct Raster {
     pub cell_h: i32,
     baseline: i32,
     cache: HashMap<char, (fontdue::Metrics, Vec<u8>)>,
+    /// The theme's color swaps, and which version of them.
+    theme: Vec<(Rgb, Rgb)>,
+    theme_gen: u64,
 }
 
 impl Raster {
@@ -229,6 +232,8 @@ impl Raster {
             cell_h,
             baseline: lm.ascent.round() as i32,
             cache: HashMap::new(),
+            theme: crate::theme::snapshot(),
+            theme_gen: crate::theme::generation(),
         })
     }
 
@@ -237,7 +242,14 @@ impl Raster {
     /// Returns damaged regions in buffer coordinates.
     pub fn draw(&mut self, grid: &Grid, prev: Option<&Grid>, buf: &mut [u8]) -> Vec<Rectangle<i32, Buffer>> {
         let stride = grid.cols * self.cell_w;
-        let prev = prev.filter(|p| p.cols == grid.cols && p.rows == grid.rows);
+        // a new theme changes pixels of cells that did not change: draw all
+        let gen = crate::theme::generation();
+        let themed_anew = gen != self.theme_gen;
+        if themed_anew {
+            self.theme = crate::theme::snapshot();
+            self.theme_gen = gen;
+        }
+        let prev = prev.filter(|p| !themed_anew && p.cols == grid.cols && p.rows == grid.rows);
         let mut damage = Vec::new();
         for y in 0..grid.rows {
             let mut run: Option<(i32, i32)> = None;
@@ -274,6 +286,8 @@ impl Raster {
             }
             return;
         }
+        let swap = |c: Rgb| self.theme.iter().find(|(from, _)| *from == c).map(|(_, to)| *to).unwrap_or(c);
+        let (fg, bg) = (swap(cell.fg), swap(cell.bg));
         let mut put = |x: i32, y: i32, a: u8| {
             if x < 0 || y < 0 || x >= cw || y >= ch {
                 return;
@@ -283,9 +297,9 @@ impl Raster {
                 return;
             }
             let mix = |f: u8, b: u8| ((f as u32 * a as u32 + b as u32 * (255 - a as u32)) / 255) as u8;
-            buf[o] = mix(cell.fg[2], cell.bg[2]);
-            buf[o + 1] = mix(cell.fg[1], cell.bg[1]);
-            buf[o + 2] = mix(cell.fg[0], cell.bg[0]);
+            buf[o] = mix(fg[2], bg[2]);
+            buf[o + 1] = mix(fg[1], bg[1]);
+            buf[o + 2] = mix(fg[0], bg[0]);
             buf[o + 3] = 255;
         };
         for y in 0..ch {

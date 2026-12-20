@@ -498,7 +498,7 @@ fn render_all(b: &mut Backend, state: &mut Nan) {
             crate::capture::process(state, si, renderer, &elements);
             let queued = match s
                 .compositor
-                .render_frame(renderer, &elements, [0.0, 0.0, 0.0, 1.0], FrameFlags::DEFAULT)
+                .render_frame(renderer, &elements, crate::theme::clear_color(), FrameFlags::DEFAULT)
             {
                 Ok(result) => !result.is_empty,
                 Err(e) => {

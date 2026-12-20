@@ -46,6 +46,7 @@ pub const ITEMS: &[Item] = &[
     it("idle", "suspend after", "idle.suspend", Kind::Int(900, 0, 14400, 300), "s"),
     it("idle", "suspend on mains", "idle.suspend_on_ac", Kind::Bool(false), ""),
     it("look", "window gaps", "general.gap", Kind::Int(1, 0, 4, 1), ""),
+    it("look", "theme", "general.theme", Kind::Choice(crate::theme::BUILT_IN, 0), ""),
     it("look", "frame lines", "general.border", Kind::Choice(&["single", "double"], 0), ""),
     it("look", "default layout", "general.layout", Kind::Choice(&["tile", "bstack", "grid", "columns"], 0), ""),
     it("look", "animations", "general.animations", Kind::Bool(true), ""),

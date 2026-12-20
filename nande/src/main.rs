@@ -10,6 +10,7 @@ mod files;
 mod disks;
 mod emoji;
 mod gamma;
+mod theme;
 mod tasks;
 mod ipc;
 mod polkit;
@@ -161,6 +162,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let font_px = config.font_px();
     // before any app starts, so they all pick it up
+    if let Err(e) = theme::set(config.general.theme.as_deref()) {
+        tracing::warn!("{e}");
+    }
     apptheme::apply(config.general.theme_apps);
     autostart.splice(0..0, config.autostart.iter().cloned());
 

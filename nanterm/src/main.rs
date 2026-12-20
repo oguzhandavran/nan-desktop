@@ -62,14 +62,47 @@ const BTN_MIDDLE: u32 = 0x112;
 
 // ── palette: NaNDE's colors, with real hues for the ANSI slots ──
 
-const FG: u32 = 0xe8f0ea;
-const BG: u32 = 0x000000;
-const CURSOR: u32 = 0x33dd66;
-const SELECTION: u32 = 0x1d3a27;
-const ANSI: [u32; 16] = [
+struct Palette {
+    fg: u32,
+    bg: u32,
+    cursor: u32,
+    selection: u32,
+    ansi: [u32; 16],
+}
+
+const DARK_ANSI: [u32; 16] = [
     0x2f553b, 0xff6b6b, 0x5fc97e, 0xe8d86a, 0x6ab0f3, 0xc792ea, 0x56d4c4, 0xc8d3cb, // normal
     0x6f9a7d, 0xff8f8f, 0x33dd66, 0xffa657, 0x9ccfff, 0xe0a8ff, 0x9fe0e0, 0xe8f0ea, // bright
 ];
+/// For light backgrounds: darker hues that read on paper.
+const LIGHT_ANSI: [u32; 16] = [
+    0x1b2a20, 0xc0392b, 0x2e7d4f, 0x8a6d00, 0x1f5fa8, 0x8e44ad, 0x16828a, 0x9fb3a5, // normal
+    0x4f6b58, 0xe74c3c, 0x1f8a43, 0xb85c00, 0x2f7fd8, 0xa55cc6, 0x1fa0a8, 0x2b3a30, // bright
+];
+
+/// NaNDE's palette, from NANDE_PALETTE ("bg=#000000 text=#e8f0ea ...") when it set one.
+fn palette() -> Palette {
+    let env = std::env::var("NANDE_PALETTE").unwrap_or_default();
+    let get = |role: &str, default: u32| {
+        env.split_whitespace()
+            .find_map(|kv| kv.strip_prefix(role)?.strip_prefix('='))
+            .and_then(|v| u32::from_str_radix(v.trim_start_matches('#'), 16).ok())
+            .unwrap_or(default)
+    };
+    let bg = get("bg", 0x000000);
+    let luma = ((bg >> 16 & 0xff) * 3 + (bg >> 8 & 0xff) * 6 + (bg & 0xff)) / 10;
+    let mut ansi = if luma > 128 { LIGHT_ANSI } else { DARK_ANSI };
+    // the theme's own accent and text stand in for bright green and white
+    ansi[10] = get("accent", ansi[10]);
+    ansi[if luma > 128 { 0 } else { 15 }] = get("text", ansi[15]);
+    Palette { fg: get("text", 0xe8f0ea), bg, cursor: get("accent", 0x33dd66), selection: get("line", 0x1d3a27), ansi }
+}
+
+static PALETTE: std::sync::OnceLock<Palette> = std::sync::OnceLock::new();
+
+fn pal() -> &'static Palette {
+    PALETTE.get_or_init(palette)
+}
 
 fn pack(c: Rgb) -> u32 {
     (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32
@@ -82,7 +115,7 @@ fn unpack(c: u32) -> Rgb {
 /// The xterm 256-color table.
 fn indexed(i: u8) -> u32 {
     match i {
-        0..=15 => ANSI[i as usize],
+        0..=15 => pal().ansi[i as usize],
         16..=231 => {
             let i = i - 16;
             let level = |v: u8| if v == 0 { 0 } else { 55 + 40 * v as u32 };
@@ -98,17 +131,17 @@ fn indexed(i: u8) -> u32 {
 fn named_default(n: NamedColor) -> u32 {
     let i = n as usize;
     if i < 16 {
-        return ANSI[i];
+        return pal().ansi[i];
     }
     match n {
-        NamedColor::Foreground | NamedColor::BrightForeground => FG,
-        NamedColor::Background => BG,
-        NamedColor::Cursor => CURSOR,
-        NamedColor::DimForeground => dim(FG),
+        NamedColor::Foreground | NamedColor::BrightForeground => pal().fg,
+        NamedColor::Background => pal().bg,
+        NamedColor::Cursor => pal().cursor,
+        NamedColor::DimForeground => dim(pal().fg),
         // DimBlack..DimWhite
         _ => {
             let base = i.saturating_sub(NamedColor::DimBlack as usize).min(7);
-            dim(ANSI[base])
+            dim(pal().ansi[base])
         }
     }
 }
@@ -165,7 +198,9 @@ struct Look {
     deco: u8,
 }
 
-const BLANK: Look = Look { c: ' ', fg: FG, bg: BG, deco: 0 };
+fn blank() -> Look {
+    Look { c: ' ', fg: pal().fg, bg: pal().bg, deco: 0 }
+}
 
 struct App {
     registry_state: RegistryState,
@@ -241,7 +276,7 @@ impl App {
         self.height = h.max(1);
         self.cols = (((self.width - 2 * PAD) / self.font.cell_w).max(2)) as usize;
         self.lines = (((self.height - 2 * PAD) / self.font.cell_h).max(1)) as usize;
-        self.pixels = vec![BG; (self.width * self.height) as usize];
+        self.pixels = vec![pal().bg; (self.width * self.height) as usize];
         self.shown.clear();
         self.buffer = None;
         self.term.lock().resize(Size { cols: self.cols, lines: self.lines });
@@ -273,7 +308,7 @@ impl App {
     fn looks(&self) -> Vec<Look> {
         let term = self.term.lock();
         let content = term.renderable_content();
-        let mut out = vec![BLANK; self.cols * self.lines];
+        let mut out = vec![blank(); self.cols * self.lines];
         let offset = content.display_offset as i32;
         let sel = content.selection;
         let colors = content.colors;
@@ -285,7 +320,7 @@ impl App {
             }
             let cell = ic.cell;
             if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
-                out[row as usize * self.cols + col] = Look { c: ' ', fg: FG, bg: u32::MAX, deco: 0 };
+                out[row as usize * self.cols + col] = Look { c: ' ', fg: pal().fg, bg: u32::MAX, deco: 0 };
                 continue;
             }
             // bold brightens the eight base colors, dim darkens
@@ -309,9 +344,9 @@ impl App {
                 fg = bg;
             }
             if sel.is_some_and(|s| s.contains(ic.point)) {
-                bg = SELECTION;
+                bg = pal().selection;
                 if fg == bg {
-                    fg = FG;
+                    fg = pal().fg;
                 }
             }
             let mut deco = 0;
@@ -332,11 +367,11 @@ impl App {
         if content.mode.contains(TermMode::SHOW_CURSOR) && row >= 0 && (row as usize) < self.lines && cur.point.column.0 < self.cols {
             let i = row as usize * self.cols + cur.point.column.0;
             let l = &mut out[i];
-            let ccolor = colors[NamedColor::Cursor].map(pack).unwrap_or(CURSOR);
+            let ccolor = colors[NamedColor::Cursor].map(pack).unwrap_or(pal().cursor);
             match cur.shape {
                 CursorShape::Block if self.focused => {
                     l.bg = ccolor;
-                    l.fg = BG;
+                    l.fg = pal().bg;
                 }
                 CursorShape::Block | CursorShape::HollowBlock => l.deco |= 32,
                 CursorShape::Beam => l.deco |= 8,
@@ -408,21 +443,21 @@ impl App {
         if l.deco & 8 != 0 {
             for y in y0..y0 + ch {
                 for x in x0..x0 + thick {
-                    put(&mut self.pixels, x, y, CURSOR);
+                    put(&mut self.pixels, x, y, pal().cursor);
                 }
             }
         }
         if l.deco & 16 != 0 {
             for t in 0..thick {
-                line(&mut self.pixels, y0 + ch - 1 - t, CURSOR);
+                line(&mut self.pixels, y0 + ch - 1 - t, pal().cursor);
             }
         }
         if l.deco & 32 != 0 {
-            line(&mut self.pixels, y0, CURSOR);
-            line(&mut self.pixels, y0 + ch - 1, CURSOR);
+            line(&mut self.pixels, y0, pal().cursor);
+            line(&mut self.pixels, y0 + ch - 1, pal().cursor);
             for y in y0..y0 + ch {
-                put(&mut self.pixels, x0, y, CURSOR);
-                put(&mut self.pixels, x0 + w - 1, y, CURSOR);
+                put(&mut self.pixels, x0, y, pal().cursor);
+                put(&mut self.pixels, x0 + w - 1, y, pal().cursor);
             }
         }
     }
@@ -817,9 +852,9 @@ impl App {
                         indexed(i as u8)
                     } else {
                         match i {
-                            256 => FG,
-                            257 => BG,
-                            _ => CURSOR,
+                            256 => pal().fg,
+                            257 => pal().bg,
+                            _ => pal().cursor,
                         }
                     }
                 });

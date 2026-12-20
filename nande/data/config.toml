@@ -21,6 +21,7 @@
 # workspace_names = ["web", "code", "chat"]   # shown as 1:web 2:code 3:chat
 # theme_apps = false            # GTK/Qt apps in NaNDE colours (imports nande.css into gtk.css)
 # automount = true             # mount USB sticks and SD cards when plugged in
+# theme = "nan"                # nan | light | amber | ice | mono | ~/.config/nande/theme.toml
 # animations = true            # short wipe on workspace switch
 
 [keyboard]

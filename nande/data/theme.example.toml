@@ -1,0 +1,15 @@
+# A NaNDE theme: one color per role. Point general.theme at this file:
+#   theme = "~/.config/nande/theme.toml"
+# Roles left out keep NaNDE's own colors. Built-in themes: nan light amber ice mono.
+bg = "#000000"      # background
+text = "#e8f0ea"    # text
+subtle = "#6f9a7d"  # secondary text
+faint = "#2f553b"   # disabled, hints
+line = "#1d3a27"    # frames, rules, selection
+accent = "#33dd66"  # focus, highlights
+green = "#5fc97e"
+orange = "#ffa657"  # warnings
+red = "#ff6b6b"     # errors
+purple = "#9fe0b0"
+yellow = "#e8d86a"
+ice = "#c8f5d4"

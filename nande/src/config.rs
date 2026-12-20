@@ -139,6 +139,8 @@ pub struct General {
     pub animations: Option<bool>,
     /// Mount USB sticks and SD cards when they are plugged in (default on).
     pub automount: Option<bool>,
+    /// A built-in theme (nan light amber ice mono) or a theme file.
+    pub theme: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
