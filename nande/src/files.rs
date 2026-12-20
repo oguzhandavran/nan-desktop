@@ -35,7 +35,109 @@ pub enum Input {
     Confirm,
 }
 
+/// A text file read whole, shown in place of the folder (i).
+pub struct Viewer {
+    pub path: PathBuf,
+    pub lines: Vec<String>,
+    pub top: usize,
+    pub search: Option<String>,
+    pub typing: bool,
+    /// Lines that match the search.
+    pub hits: Vec<usize>,
+}
+
+impl Viewer {
+    pub fn open(path: PathBuf) -> Result<Self, String> {
+        let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+        if meta.len() > 32 * 1024 * 1024 {
+            return Err("over 32 MB: open it in an editor (e)".into());
+        }
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        if bytes.iter().take(8192).any(|b| *b == 0) {
+            return Err("not a text file".into());
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        let lines = text.lines().map(|l| l.replace('\t', "    ")).collect();
+        Ok(Viewer { path, lines, top: 0, search: None, typing: false, hits: Vec::new() })
+    }
+
+    fn find(&mut self) {
+        let q = self.search.clone().unwrap_or_default().to_lowercase();
+        self.hits = if q.is_empty() {
+            Vec::new()
+        } else {
+            self.lines.iter().enumerate().filter(|(_, l)| l.to_lowercase().contains(&q)).map(|(i, _)| i).collect()
+        };
+    }
+
+    /// The next hit after the top line (or before, going back), wrapping.
+    fn jump(&mut self, forward: bool) {
+        if self.hits.is_empty() {
+            return;
+        }
+        let next = if forward {
+            self.hits.iter().find(|&&h| h > self.top).or(self.hits.first())
+        } else {
+            self.hits.iter().rev().find(|&&h| h < self.top).or(self.hits.last())
+        };
+        if let Some(&h) = next {
+            self.top = h;
+        }
+    }
+
+    /// Keys while viewing. Returns false when the viewer should close.
+    pub fn key(&mut self, sym: Keysym, ch: Option<char>, page: usize) -> bool {
+        if self.typing {
+            let q = self.search.get_or_insert_with(String::new);
+            match sym {
+                Keysym::Escape => {
+                    self.typing = false;
+                    self.search = None;
+                    self.hits.clear();
+                }
+                Keysym::Return | Keysym::KP_Enter => {
+                    self.typing = false;
+                    self.find();
+                    let top = self.top;
+                    self.top = top.saturating_sub(1);
+                    self.jump(true);
+                }
+                Keysym::BackSpace => {
+                    q.pop();
+                }
+                _ => {
+                    if let Some(c) = ch.filter(|c| !c.is_control()) {
+                        q.push(c);
+                    }
+                }
+            }
+            return true;
+        }
+        let last = self.lines.len().saturating_sub(1);
+        match sym {
+            Keysym::Escape | Keysym::q | Keysym::i => return false,
+            Keysym::Down | Keysym::j => self.top = (self.top + 1).min(last),
+            Keysym::Up | Keysym::k => self.top = self.top.saturating_sub(1),
+            Keysym::Page_Down | Keysym::space => self.top = (self.top + page).min(last),
+            Keysym::Page_Up | Keysym::b => self.top = self.top.saturating_sub(page),
+            Keysym::Home | Keysym::g => self.top = 0,
+            Keysym::End | Keysym::G => self.top = last.saturating_sub(page.saturating_sub(1)),
+            _ => match ch {
+                Some('/') => {
+                    self.typing = true;
+                    self.search = Some(String::new());
+                }
+                Some('n') => self.jump(true),
+                Some('N') => self.jump(false),
+                _ => {}
+            },
+        }
+        true
+    }
+}
+
 pub struct Files {
+    pub viewer: Option<Viewer>,
     pub dir: PathBuf,
     pub entries: Vec<Entry>,
     /// Indices into `entries` after the filter.
@@ -147,6 +249,7 @@ pub fn when(t: Option<SystemTime>) -> String {
 impl Files {
     pub fn open(dir: Option<PathBuf>) -> Self {
         let mut f = Files {
+            viewer: None,
             dir: dir.unwrap_or_else(home),
             entries: Vec::new(),
             shown: Vec::new(),
@@ -445,6 +548,22 @@ impl Nan {
 
     pub fn files_key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool) {
         let Some(f) = self.files.as_mut() else { return };
+        if let Some(v) = f.viewer.as_mut() {
+            // e from the viewer: edit the same file
+            if !v.typing && ch == Some('e') {
+                let path = v.path.clone();
+                let dir = path.parent().map(Path::to_path_buf).unwrap_or_else(home);
+                let mut run = editor();
+                run.push(path.to_string_lossy().into_owned());
+                let cmd = terminal_command(&self.config.terminal, &dir, Some(run));
+                self.spawn(&cmd);
+                return;
+            }
+            if !v.key(sym, ch, 20) {
+                f.viewer = None;
+            }
+            return;
+        }
         // text entry: filter, rename, new folder, confirm
         if let Some((kind, text)) = f.input.as_mut() {
             let kind = kind.clone();
@@ -649,6 +768,15 @@ impl Nan {
                 Some('t') | Some('T') => {
                     let cmd = terminal_command(&self.config.terminal, &f.dir, None);
                     self.spawn(&cmd);
+                }
+                // view a text file here
+                Some('i') | Some('I') => {
+                    let Some(e) = f.selected().filter(|e| !e.dir) else { return };
+                    let path = f.dir.join(&e.name);
+                    match Viewer::open(path) {
+                        Ok(v) => f.viewer = Some(v),
+                        Err(err) => f.say(err, true),
+                    }
                 }
                 // edit in $EDITOR, in a terminal
                 Some('e') | Some('E') => {

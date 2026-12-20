@@ -114,6 +114,50 @@ fn wipe(g: &mut Grid, t: f32, dir: i32) {
     }
 }
 
+fn viewer(g: &mut Grid, r: CellRect, v: &crate::files::Viewer) {
+    let right = r.x + r.w - 2;
+    let top = r.y + 3;
+    let bottom = r.y + r.h - 3;
+    let rows = (bottom - top).max(1) as usize;
+    let digits = v.lines.len().max(1).to_string().len() as i32;
+    let q = v.search.as_deref().unwrap_or("").to_lowercase();
+    for (i, line) in v.lines.iter().enumerate().skip(v.top).take(rows) {
+        let y = top + (i - v.top) as i32;
+        let hit = v.hits.binary_search(&i).is_ok();
+        g.text(r.x + 2, y, &format!("{:>w$}", i + 1, w = digits as usize), if hit { ACCENT } else { DIM_TEXT }, None, right);
+        let x0 = r.x + 3 + digits;
+        g.text(x0, y, line, FG, None, right);
+        // mark the matches in the line
+        if hit && !q.is_empty() {
+            let lower = line.to_lowercase();
+            let mut from = 0;
+            while let Some(p) = lower[from..].find(&q) {
+                let start = lower[..from + p].chars().count() as i32;
+                let len = q.chars().count() as i32;
+                let text: String = line.chars().skip(start as usize).take(len as usize).collect();
+                g.text(x0 + start, y, &text, BG, Some(ACCENT), right);
+                from += p + q.len().max(1);
+                if from >= lower.len() {
+                    break;
+                }
+            }
+        }
+    }
+    crate::ui::rule(g, r, bottom);
+    let y = bottom + 1;
+    if v.typing {
+        let x = g.text(r.x + 3, y, "search: ", FG, None, right);
+        let x = g.text(x, y, v.search.as_deref().unwrap_or(""), ACCENT, None, right);
+        g.put_bg(x, y, ' ', BG, ACCENT);
+    } else {
+        let name = v.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let pct = if v.lines.len() <= rows { 100 } else { ((v.top + rows).min(v.lines.len()) * 100 / v.lines.len()) as i32 };
+        let found = if v.search.is_some() { format!("   {} matches", v.hits.len()) } else { String::new() };
+        g.text(r.x + 3, y, &format!("{name}   {} lines   {pct}%{found}", v.lines.len()), MID, None, right);
+    }
+    crate::ui::hint(g, r, "j/k scroll  space/b page  g/G ends  / search  n/N next  e edit  esc back");
+}
+
 // ── tasks (ctrl+shift+escape) ──
 
 fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
@@ -232,6 +276,11 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     }
     crate::ui::rule(g, r, r.y + 2);
 
+    // the text viewer takes the whole panel below the path
+    if let Some(v) = &f.viewer {
+        viewer(g, r, v);
+        return;
+    }
     // columns: places | list | preview
     let top = r.y + 3;
     let bottom = r.y + r.h - 3;
@@ -328,7 +377,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     if f.pane == Pane::Places {
         crate::ui::hint(g, r, "enter open  u eject disk  tab back to the folder  esc close");
     } else {
-        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  d trash  r rename  n folder  e edit  / filter  . hidden  t terminal  tab places");
+        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  d trash  r rename  n folder  i view  e edit  / filter  . hidden  t terminal  tab places");
     }
 }
 

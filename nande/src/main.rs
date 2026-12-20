@@ -455,6 +455,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let dir = v.split("dir=").nth(1).map(|d| std::path::PathBuf::from(d.split_whitespace().next().unwrap_or("")));
             let mut f = files::Files::open(dir);
             f.sel = 3;
+            if let Some(name) = v.split("view=").nth(1).and_then(|n| n.split_whitespace().next()) {
+                if let Ok(mut viewer) = files::Viewer::open(f.dir.join(name)) {
+                    viewer.search = Some("pub fn".into());
+                    viewer.top = 0;
+                    viewer.hits = viewer.lines.iter().enumerate().filter(|(_, l)| l.contains("pub fn")).map(|(i, _)| i).collect();
+                    f.viewer = Some(viewer);
+                }
+            }
             state.files = Some(f);
         }
         if v.contains("settings") {

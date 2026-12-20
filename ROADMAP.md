@@ -192,7 +192,7 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
 - [x] Dosya yöneticisi (`mod+e`): yerler, önizleme, kopyala/kes/yapıştır, çöp kutusu, yeniden adlandır, filtre
 - [x] Terminal `nanterm` (NaNDE fontu ve paleti, alacritty_terminal çekirdeği, kutu çizimi, CJK, fare, OSC 52, scrollback).
   Varsayılan terminal kitty kalır; `terminal = "nanterm"` ile seçilir
-- [ ] Metin düzenleyici / görüntüleyici (dosya yöneticisinden `enter`)
+- [x] Metin görüntüleyici (dosya yöneticisinde `i`: satır numaraları, arama, `n/N`); düzenleme `e` ile `$EDITOR`
 - [x] Görev yöneticisi (`ctrl+shift+esc`): süreçler, cpu/bellek, sıralama, filtre, sonlandır (TERM/KILL, onaylı)
 
 ---
