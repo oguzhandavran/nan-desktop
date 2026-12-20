@@ -706,6 +706,9 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         };
         g.text(r.x + 3, y, &info, MID, None, right_edge);
     }
+    if let Some(p) = &f.props {
+        props_box(g, p);
+    }
     if f.open_with.is_some() {
         crate::ui::hint(g, r, "enter open  d open and make default  esc back");
     } else if f.pane == Pane::List && crate::files::in_trash(&f.dir) {
@@ -713,7 +716,64 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     } else if f.pane == Pane::Places {
         crate::ui::hint(g, r, "enter open  u eject disk  tab back to the folder  esc close");
     } else {
-        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename  n folder  i view  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  . hidden  t terminal  tab places");
+        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  . hidden  t terminal  tab places");
+    }
+}
+
+/// The file manager's properties box: facts, then the permission grid.
+fn props_box(g: &mut Grid, p: &crate::files::Props) {
+    let t = crate::i18n::t;
+    let Some(r) = crate::ui::open(g, 56, 16, 40, 14, "properties", ACCENT) else { return };
+    let (l, right) = (r.x + 3, r.x + r.w - 3);
+    let vx = l + 12;
+    let name = p.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.path.display().to_string());
+    g.text(l, r.y + 2, &name, FG, None, right);
+    let size = match *p.size.lock().unwrap() {
+        Some((b, n)) if p.dir => crate::i18n::tf("{} in {} files", &[&crate::files::human(b), &n.to_string()]),
+        Some((b, _)) => crate::files::human(b),
+        None => t("counting…").to_string(),
+    };
+    let rows: [(&str, String); 4] = [
+        ("kind", t(if p.dir { "folder" } else { "file" }).to_string()),
+        ("size", size),
+        ("modified", p.modified.clone()),
+        ("owner", format!("{}:{}", p.owner, p.group)),
+    ];
+    for (i, (k, v)) in rows.iter().enumerate() {
+        let y = r.y + 4 + i as i32;
+        g.text(l, y, t(k), MID, None, vx);
+        g.text(vx, y, v, FG, None, right);
+    }
+    // the grid: who down, what across
+    let gy = r.y + 9;
+    let cols = [t("read"), t("write"), t(if p.dir { "enter" } else { "execute" })];
+    for (c, name) in cols.iter().enumerate() {
+        g.text(vx + c as i32 * 8, gy, name, MID, None, right);
+    }
+    for (w, who) in ["owner", "group", "others"].iter().enumerate() {
+        let y = gy + 1 + w as i32;
+        g.text(l, y, t(who), MID, None, vx);
+        for c in 0..3 {
+            let bit = w * 3 + c;
+            let on = p.mode & (0o400 >> bit) != 0;
+            let x = vx + c as i32 * 8;
+            let mark = if on { "[x]" } else { "[ ]" };
+            if bit == p.bit {
+                g.text(x, y, mark, BG, Some(ACCENT), right);
+            } else {
+                g.text(x, y, mark, if on { ACCENT } else { DIM }, None, right);
+            }
+        }
+    }
+    g.text(vx + 26, gy + 1, &format!("{:04o}", p.mode), DIM, None, right);
+    if let Some(text) = &p.input {
+        let y = r.y + r.h - 2;
+        let x = g.text(l, y, t("new owner: "), ACCENT, None, right);
+        let x = g.text(x, y, text, FG, None, right);
+        g.put_bg(x, y, ' ', BG, ACCENT);
+        crate::ui::hint(g, r, "enter change  esc cancel");
+    } else {
+        crate::ui::hint(g, r, "arrows pick  space on/off  o owner  esc close");
     }
 }
 

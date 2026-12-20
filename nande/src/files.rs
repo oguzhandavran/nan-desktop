@@ -183,7 +183,88 @@ pub struct Progress {
 
 pub type Shared = Arc<Mutex<Option<Progress>>>;
 
+/// The properties box (p): permissions to toggle, the owner to change,
+/// the size of a folder counted on a thread.
+pub struct Props {
+    pub path: PathBuf,
+    pub dir: bool,
+    pub mode: u32,
+    pub owner: String,
+    pub group: String,
+    pub modified: String,
+    /// (bytes, files) once counted
+    pub size: Arc<Mutex<Option<(u64, u64)>>>,
+    /// the permission bit picked: 0..9, owner read first
+    pub bit: usize,
+    /// typing a new owner ("user" or "user:group")
+    pub input: Option<String>,
+}
+
+fn group_name(gid: u32) -> String {
+    std::fs::read_to_string("/etc/group")
+        .ok()
+        .and_then(|t| t.lines().find_map(|l| {
+            let f: Vec<&str> = l.split(':').collect();
+            (f.len() > 2 && f[2] == gid.to_string()).then(|| f[0].to_string())
+        }))
+        .unwrap_or_else(|| gid.to_string())
+}
+
+fn count(p: &Path, out: &mut (u64, u64)) {
+    let Ok(meta) = std::fs::symlink_metadata(p) else { return };
+    if meta.is_dir() {
+        if let Ok(rd) = std::fs::read_dir(p) {
+            for e in rd.flatten() {
+                count(&e.path(), out);
+            }
+        }
+    } else {
+        out.0 += meta.len();
+        out.1 += 1;
+    }
+}
+
+impl Props {
+    pub fn open(path: PathBuf) -> Result<Self, String> {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let meta = std::fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+        let size: Arc<Mutex<Option<(u64, u64)>>> = Arc::default();
+        if meta.is_dir() {
+            let (slot, p) = (size.clone(), path.clone());
+            std::thread::spawn(move || {
+                let mut n = (0, 0);
+                count(&p, &mut n);
+                *slot.lock().unwrap() = Some(n);
+            });
+        } else {
+            *size.lock().unwrap() = Some((meta.len(), 1));
+        }
+        Ok(Props {
+            dir: meta.is_dir(),
+            mode: meta.permissions().mode() & 0o7777,
+            owner: crate::tasks::users().remove(&meta.uid()).unwrap_or_else(|| meta.uid().to_string()),
+            group: group_name(meta.gid()),
+            modified: when(meta.modified().ok()),
+            size,
+            bit: 0,
+            input: None,
+            path,
+        })
+    }
+
+    /// Flip the picked bit on disk.
+    fn toggle(&mut self) -> Result<(), String> {
+        use std::os::unix::fs::PermissionsExt;
+        let mask = 0o400 >> self.bit;
+        let mode = self.mode ^ mask;
+        std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())?;
+        self.mode = mode;
+        Ok(())
+    }
+}
+
 pub struct Files {
+    pub props: Option<Props>,
     pub open_with: Option<OpenWith>,
     pub progress: Shared,
     pub picture: Arc<Mutex<Picture>>,
@@ -422,6 +503,7 @@ pub fn when(t: Option<SystemTime>) -> String {
 impl Files {
     pub fn open(dir: Option<PathBuf>) -> Self {
         let mut f = Files {
+            props: None,
             progress: Arc::default(),
             picture: Arc::default(),
             viewer: None,
@@ -1177,6 +1259,63 @@ impl Nan {
             }
             return;
         }
+        // the properties box
+        if let Some(p) = f.props.as_mut() {
+            if let Some(text) = p.input.as_mut() {
+                match sym {
+                    Keysym::Escape => p.input = None,
+                    Keysym::BackSpace => {
+                        text.pop();
+                    }
+                    Keysym::Return | Keysym::KP_Enter => {
+                        let who = text.trim().to_string();
+                        p.input = None;
+                        if who.is_empty() || who.contains(char::is_whitespace) {
+                            return;
+                        }
+                        let path = p.path.clone();
+                        f.props = None;
+                        // our own files need nothing; others ask polkit for a password
+                        self.files_worker("changing the owner", move || {
+                            let target = path.to_string_lossy().into_owned();
+                            let plain = std::process::Command::new("chown").args([&who, &target]).stdin(std::process::Stdio::null()).output();
+                            let out = match plain {
+                                Ok(o) if o.status.success() => o,
+                                _ => std::process::Command::new("pkexec").args(["chown", &who, &target]).stdin(std::process::Stdio::null()).output().map_err(|e| e.to_string())?,
+                            };
+                            if out.status.success() {
+                                Ok(crate::i18n::tf("owner is now {}", &[&who]))
+                            } else {
+                                Err(String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or("chown failed").to_string())
+                            }
+                        });
+                    }
+                    _ => {
+                        if let Some(c) = ch.filter(|c| !c.is_control()) {
+                            text.push(c);
+                        }
+                    }
+                }
+                return;
+            }
+            match sym {
+                Keysym::Escape | Keysym::q | Keysym::P => f.props = None,
+                Keysym::Left | Keysym::h => p.bit = if p.bit % 3 == 0 { p.bit + 2 } else { p.bit - 1 },
+                Keysym::Right | Keysym::l => p.bit = if p.bit % 3 == 2 { p.bit - 2 } else { p.bit + 1 },
+                Keysym::Up | Keysym::k => p.bit = (p.bit + 6) % 9,
+                Keysym::Down | Keysym::j => p.bit = (p.bit + 3) % 9,
+                Keysym::space | Keysym::Return | Keysym::KP_Enter => {
+                    if let Err(e) = p.toggle() {
+                        let msg = crate::i18n::tf("cannot change it: {}", &[&e]);
+                        f.say(msg, true);
+                    }
+                    f.reload();
+                }
+                Keysym::o => p.input = Some(format!("{}:{}", p.owner, p.group)),
+                _ => {}
+            }
+            return;
+        }
         // choosing an app to open the file with
         if let Some(o) = f.open_with.as_mut() {
             match sym {
@@ -1532,6 +1671,14 @@ impl Nan {
                         f.open_with = Some(OpenWith { path, mime, apps, sel: 0 });
                     }
                 }
+                // properties: permissions, owner, size
+                Some('P') => {
+                    let Some(e) = f.selected() else { return };
+                    match Props::open(f.dir.join(&e.name)) {
+                        Ok(p) => f.props = Some(p),
+                        Err(err) => f.say(err, true),
+                    }
+                }
                 // view a text file or a picture here
                 Some('i') | Some('I') => {
                     let Some(e) = f.selected().filter(|e| !e.dir) else { return };
@@ -1689,6 +1836,24 @@ mod tests {
         assert_eq!(r.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
         assert!(!dst.join("again").exists());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn props_toggle_bits() {
+        use std::os::unix::fs::PermissionsExt;
+        let p = std::env::temp_dir().join(format!("nande-props-{}", std::process::id()));
+        std::fs::write(&p, "x").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let mut pr = Props::open(p.clone()).unwrap();
+        assert_eq!(pr.mode, 0o644);
+        assert_eq!(*pr.size.lock().unwrap(), Some((1, 1)));
+        pr.bit = 2; // owner run
+        pr.toggle().unwrap();
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o744);
+        pr.bit = 7; // others write
+        pr.toggle().unwrap();
+        assert_eq!(pr.mode, 0o746);
+        let _ = std::fs::remove_file(&p);
     }
 
     #[test]

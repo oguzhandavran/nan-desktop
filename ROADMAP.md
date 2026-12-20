@@ -64,7 +64,7 @@ uygulamaların olgunlaşması.
 ### Dosya yöneticisi
 - [x] **P2** Büyük kopyalama ve taşımada ilerleme çubuğu ve iptal
 - [ ] **P2** Uygulamalara ve uygulamalardan sürükle-bırak (dosyayı tarayıcıya bırakmak)
-- [ ] **P2** Özellikler: izinleri ve sahibi değiştirme, klasör boyutu
+- [x] **P2** Özellikler: izinleri ve sahibi değiştirme, klasör boyutu
 - [ ] **P3** Küçük resimli ızgara görünümü, sekmeler ya da çift bölme
 - [ ] **P3** Ağ konumları (sftp, smb) `gio mount` ile
 
