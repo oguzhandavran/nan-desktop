@@ -140,6 +140,8 @@ pub struct Nan {
     pub bar_hits: std::cell::RefCell<Vec<(usize, i32, i32, BarHit)>>,
     /// Tabs on a monocle frame: (screen, row, x0, x1, index in the workspace's windows)
     pub tab_hits: std::cell::RefCell<Vec<(usize, i32, i32, i32, usize)>>,
+    /// Workspace overview click targets, drawn this frame: (cells, workspace, window row).
+    pub overview_hits: std::cell::RefCell<Vec<(crate::grid::CellRect, usize, Option<usize>)>>,
     /// Mouse move/resize of a floating window in progress.
     pub drag: Option<Drag>,
     /// Exit code 75 tells nande-session to start the new binary.
@@ -350,6 +352,7 @@ impl Nan {
             calendar: None,
             bar_hits: Default::default(),
             tab_hits: Default::default(),
+            overview_hits: Default::default(),
             drag: None,
             restart: false,
             weather: Default::default(),

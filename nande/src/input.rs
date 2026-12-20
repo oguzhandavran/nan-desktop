@@ -559,6 +559,8 @@ impl Nan {
                 }
             }
             InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.overview_click() => {}
+            InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.tray_menu_click() => {}
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.drop_click() => {}

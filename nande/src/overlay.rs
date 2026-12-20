@@ -651,11 +651,15 @@ fn overview(g: &mut Grid, state: &Nan, o: &crate::overview::Overview) {
     };
     let current = state.current_ws();
     let shown: Vec<usize> = state.screens.iter().map(|s| s.workspace).collect();
+    let mut hits = state.overview_hits.borrow_mut();
+    hits.clear();
+    hits.push((r, usize::MAX, None));
     let (bw, bh) = ((r.w - 4) / 3, (r.h - 4) / 3);
     for ws in 0..crate::layout::WORKSPACES {
         let bx = r.x + 2 + (ws % 3) as i32 * bw;
         let by = r.y + 1 + (ws / 3) as i32 * bh;
         let b = CellRect::new(bx, by, bw - 1, bh - 1);
+        hits.push((b, ws, None));
         let picked = ws == o.ws;
         let color = if picked { ACCENT } else if ws == current { FG } else { DIM };
         g.frame(b, if picked { Line::Double } else { Line::Single }, color);
@@ -680,6 +684,7 @@ fn overview(g: &mut Grid, state: &Nan, o: &crate::overview::Overview) {
             let app: String = app.rsplit('.').next().unwrap_or("").chars().take(10).collect();
             let title = crate::state::window_title(win);
             let sel = picked && i == o.win;
+            hits.push((CellRect::new(bx + 1, y, bw - 3, 1), ws, Some(i)));
             let bg = sel.then_some(ACCENT);
             if sel {
                 g.fill(CellRect::new(bx + 1, y, bw - 3, 1), ' ', BG, ACCENT);

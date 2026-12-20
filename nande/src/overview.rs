@@ -31,6 +31,31 @@ impl Nan {
         self.overview = Some(Overview { ws, win });
     }
 
+    /// A click while the overview is open: a window goes to it, a box to that
+    /// workspace, outside the panel closes it. True while the overview is open.
+    pub fn overview_click(&mut self) -> bool {
+        if self.overview.is_none() {
+            return false;
+        }
+        let Some(s) = self.screens.get(self.active) else { return false };
+        let local = self.pointer_loc - s.origin.to_f64();
+        let (col, row) = ((local.x / self.cell_w as f64) as i32, (local.y / self.cell_h as f64) as i32);
+        let inside = |r: &crate::grid::CellRect| col >= r.x && col < r.x + r.w && row >= r.y && row < r.y + r.h;
+        let hits = self.overview_hits.borrow().clone();
+        // rows first (they sit inside boxes), then boxes, then the panel
+        let hit = hits.iter().filter(|h| h.2.is_some()).find(|h| inside(&h.0)).or_else(|| hits.iter().filter(|h| h.2.is_none() && h.1 != usize::MAX).find(|h| inside(&h.0)));
+        match hit {
+            Some(&(_, ws, win)) => {
+                let win = win.unwrap_or(self.workspaces[ws].focus);
+                self.overview = Some(Overview { ws, win });
+                self.overview_key(Keysym::Return, None, false);
+            }
+            None if !hits.first().is_some_and(|h| inside(&h.0)) => self.overview = None,
+            None => {}
+        }
+        true
+    }
+
     pub fn overview_key(&mut self, sym: Keysym, ch: Option<char>, shift: bool) {
         let Some(o) = self.overview.as_mut() else { return };
         let step = match sym {

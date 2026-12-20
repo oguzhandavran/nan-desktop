@@ -497,6 +497,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 smithay::reexports::calloop::timer::TimeoutAction::Drop
             });
         }
+        if v.contains("overclick") {
+            // click the first window row of workspace 3 in the overview
+            let t = smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_secs(6));
+            let _ = event_loop.handle().insert_source(t, |_, _, state: &mut Nan| {
+                let hit = state.overview_hits.borrow().iter().find(|h| h.1 == 2 && h.2 == Some(0)).map(|h| h.0);
+                if let Some(r) = hit {
+                    state.pointer_loc = ((r.x as f64 + 2.5) * state.cell_w as f64, (r.y as f64 + 0.5) * state.cell_h as f64).into();
+                    state.overview_click();
+                }
+                smithay::reexports::calloop::timer::TimeoutAction::Drop
+            });
+        }
         if v.contains("pick") {
             // a pixel of the bar frame (#1d3a27)
             state.pointer_loc = (55.0, 1.0).into();
