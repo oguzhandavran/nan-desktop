@@ -718,6 +718,7 @@ impl Nan {
                     Some(_) => None,
                     None => Some(0),
                 };
+                crate::profiles::refresh(self.profiles.clone());
                 return;
             }
             Action::PowerKey(sym) => {
@@ -887,6 +888,12 @@ impl Nan {
         };
         match POWER_ITEMS[pick].2 {
             "caffeine" => self.toggle_caffeine(),
+            "night" => self.toggle_night_light(),
+            // stays open so the new mode shows; enter again cycles on
+            "profile" => {
+                crate::profiles::cycle(self.profiles.clone());
+                self.power = Some(pick);
+            }
             "lock" => self.run(Action::Lock),
             "logout" => self.loop_signal.stop(),
             verb => {

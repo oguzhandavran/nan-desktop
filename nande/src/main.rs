@@ -7,6 +7,7 @@ mod config;
 mod dropdown;
 mod gamma;
 mod ipc;
+mod profiles;
 mod mpris;
 mod outman;
 mod screensaver;
@@ -379,7 +380,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state.center = Some(0);
         }
         if v.contains("power") {
-            state.power = Some(4);
+            state.power = Some(2);
+            profiles::refresh(state.profiles.clone());
         }
         if v.contains("net") {
             let section = if v.contains("netsound") { 2 } else if v.contains("netbt") { 1 } else { 0 };

@@ -77,7 +77,7 @@ Gerçek, her gün kullanılabilir bir masaüstü ortamında olması gerekenler.
 - [ ] **P2** Ayarlar paneli: touchpad hızı, fare hızı, klavye tekrar hızı, düzen,
   ekran zaman aşımı. Değişiklikler yapılandırma dosyasına yazılmalı
 - [x] **P2** Gece ışığı (mavi ışık filtresi), saate göre (`mod+shift+b`, `[night_light]`)
-- [ ] **P2** Güç profilleri (performans/dengeli/tasarruf, `powerprofilesctl`)
+- [x] **P2** Güç profilleri (performans/dengeli/tasarruf, `powerprofilesctl`; güç menüsünde)
 - [ ] **P2** VPN durumu ve bağlantısı (NetworkManager üzerinden)
 - [ ] **P2** Mikrofon kullanımda göstergesi
 - [ ] **P3** Disk takılınca bildirim ve bağlama (udisks)
