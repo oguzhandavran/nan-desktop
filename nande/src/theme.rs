@@ -77,7 +77,13 @@ pub fn load(theme: Option<&str>) -> Result<Vec<(Rgb, Rgb)>, String> {
         return Ok(ROLES.iter().zip(p).map(|((_, from), to)| (*from, rgb(to))).filter(|(a, b)| a != b).collect());
     }
     let path = crate::config::expand(name);
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("theme {path}: {e}"))?;
+    let text = std::fs::read_to_string(&path).map_err(|e| {
+        if name.contains('/') {
+            format!("theme {path}: {e}")
+        } else {
+            format!("no theme {name:?}: built in are {}, or give a file path", BUILT_IN.join(" "))
+        }
+    })?;
     let table: toml::Table = text.parse().map_err(|e| format!("theme {path}: {e}"))?;
     let mut out = Vec::new();
     for (key, v) in &table {

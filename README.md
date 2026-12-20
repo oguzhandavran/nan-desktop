@@ -103,6 +103,9 @@ Arch Linux packages: `rust greetd xwayland-satellite` (plus `wpctl`, `brightness
 ./install.sh
 ```
 
+`nande check` reads config.toml the way the session does (and the theme it
+names) and says what is wrong, without starting anything.
+
 ## Autostart
 
 Commands in `autostart = [...]` start with the session. NaNDE can also start

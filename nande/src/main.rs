@@ -80,6 +80,7 @@ nande - NaN desktop environment
 usage: nande [-c COMMAND]...
        nande msg REQUEST   (nande msg help)
        nande autostart [user|all]   list XDG autostart entries (starts nothing)
+       nande check         check config.toml (and the theme it names)
 
   -c COMMAND   run COMMAND at startup (repeatable)
   -h, --help   show this help
@@ -108,6 +109,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match a.as_str() {
             // nande msg <request>: talk to the running session
             "msg" => ipc::client(args.collect()),
+            // nande check: read config.toml the way the session does and report
+            "check" => {
+                let path = config::path();
+                let result = config::read_file().and_then(|f| {
+                    if let Some(t) = &f.general.theme {
+                        theme::load(Some(t))?;
+                    }
+                    Config::build(&f, false).map(|_| ())
+                });
+                return match result {
+                    Ok(()) => {
+                        println!("{}: ok", path.display());
+                        Ok(())
+                    }
+                    Err(e) => {
+                        // TOML errors already name the file
+                        let shown = path.display().to_string();
+                        if e.starts_with(&shown) {
+                            eprintln!("{e}");
+                        } else {
+                            eprintln!("{shown}: {e}");
+                        }
+                        std::process::exit(1);
+                    }
+                };
+            }
             // nande autostart [user|all]: list what XDG autostart would start, start nothing
             "autostart" => {
                 let mode = args.next().unwrap_or_else(|| "user".into());
