@@ -228,6 +228,26 @@ fn scan(b: &mut Backend, state: &mut Nan) {
         .filter(|c| c.state() == connector::State::Connected && !c.modes().is_empty())
         .collect();
 
+    // what is plugged in, on or off (for wlr-output-management)
+    state.outman.known = connected
+        .iter()
+        .map(|c| crate::outman::OutputInfo {
+            name: format!("{}-{}", c.interface().as_str(), c.interface_id()),
+            make: "NaN".into(),
+            model: format!("{}-{}", c.interface().as_str(), c.interface_id()),
+            physical: c.size().map(|(w, h)| (w as i32, h as i32)).unwrap_or((0, 0)),
+            modes: c
+                .modes()
+                .iter()
+                .map(|m| {
+                    let wl = WlMode::from(*m);
+                    (wl.size.w, wl.size.h, wl.refresh, m.mode_type().contains(ModeTypeFlags::PREFERRED))
+                })
+                .collect(),
+        })
+        .collect();
+    state.outman.dirty = true;
+
     // unplugged
     let gone: Vec<crtc::Handle> = b
         .surfaces
@@ -270,9 +290,9 @@ fn add_output(
         .find(|c| !b.surfaces.contains_key(c))
         .ok_or("no free CRTC")?;
     let name = format!("{}-{}", conn.interface().as_str(), conn.interface_id());
-    let conf = state.config.output(&name).cloned();
+    let conf = state.output_conf(&name);
     if conf.as_ref().and_then(|c| c.enabled) == Some(false) {
-        tracing::info!("output {name} is turned off in the config");
+        tracing::info!("output {name} is turned off");
         return Ok(());
     }
     let mode = pick_mode(conn.modes(), conf.as_ref());
@@ -360,7 +380,7 @@ fn reconfigure(b: &mut Backend, state: &mut Nan) {
             (s.connector, s.output.clone())
         };
         let name = output.name();
-        let conf = state.config.output(&name).cloned();
+        let conf = state.output_conf(&name);
         if conf.as_ref().and_then(|c| c.enabled) == Some(false) {
             if let Some(s) = b.surfaces.remove(&crtc) {
                 tracing::info!("output {name} turned off");

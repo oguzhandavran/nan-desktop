@@ -6,6 +6,7 @@ mod claude;
 mod config;
 mod dropdown;
 mod mpris;
+mod outman;
 mod screensaver;
 mod viz;
 mod windows;
@@ -300,6 +301,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         tick = tick.wrapping_add(1);
         state.expire_notifications();
+        if state.outman.dirty {
+            state.outman_refresh();
+        }
         TimeoutAction::ToDuration(Duration::from_millis(250))
     })?;
 

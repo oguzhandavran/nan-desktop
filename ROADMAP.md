@@ -36,7 +36,7 @@ Gerçek, her gün kullanılabilir bir masaüstü ortamında olması gerekenler.
 - [x] Çoklu ekran, ekranlar arası geçiş ve pencere gönderme
 - [x] **P1** Ekran tak/çıkar: HDMI takılınca yerleşimin bozulmaması, çıkarılınca
   pencerelerin kaybolmaması (gerçek donanımda denenmeli)
-- [ ] **P2** Ekran ayarları: çözünürlük, yenileme hızı, konum, döndürme, ölçek;
+- [x] **P2** Ekran ayarları (`[[output]]` yapılandırması ve `wlr-randr`; ölçek ayrı madde): çözünürlük, yenileme hızı, konum, döndürme, ölçek;
   kalıcı ve kısayolla değişebilir
 - [ ] **P2** Kesirli ölçekleme (1.25×, 1.5×), yüksek DPI ekranlar için
 - [x] **P3** Çalışma alanlarına isim verme (`workspace_names`)
@@ -104,7 +104,7 @@ data-device, primary-selection.
 - [ ] **P2** `fractional-scale`, `presentation-time` (`cursor-shape` yapıldı)
 - [ ] **P2** `keyboard-shortcuts-inhibit`: sanal makine ve uzak masaüstü kısayolları yutmasın
 - [ ] **P2** `wlr-foreign-toplevel` / `ext-foreign-toplevel-list`: pencere listesi isteyen araçlar
-- [ ] **P2** `wlr-output-management`: `wlr-randr`, `kanshi` ile ekran ayarı
+- [x] **P2** `wlr-output-management`: `wlr-randr`, `kanshi` ile ekran ayarı
 - [ ] **P2** `wlr-gamma-control`: gece ışığı programları (`wlsunset`)
 - [ ] **P3** `xdg-foreign`, `xdg-dialog`, `xdg-toplevel-icon`, `tearing-control`,
   `content-type`, `single-pixel-buffer`, `linux-drm-syncobj`, `drm-lease` (VR)

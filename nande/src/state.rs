@@ -175,6 +175,8 @@ pub struct Nan {
     pub prev_ws: Option<usize>,
     /// [[output]] config changed; the backend re-applies it.
     pub outputs_changed: bool,
+    /// wlr-output-management: known monitors, client overrides, managers.
+    pub outman: crate::outman::OutputManagement,
     /// Inhibits taken over D-Bus (org.freedesktop.ScreenSaver).
     pub dbus_inhibits: crate::screensaver::Slot,
     /// Now playing (MPRIS), filled by a worker thread.
@@ -247,6 +249,7 @@ impl Nan {
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
         let screencopy = crate::capture::ScreencopyState::new(&dh);
+        crate::outman::init(&dh);
         let protocols = crate::protocols::Protocols::new(&dh, event_loop.handle(), &primary_selection_state);
         let activation_state = XdgActivationState::new::<Self>(&dh);
         let mut seat_state = SeatState::new();
@@ -330,6 +333,7 @@ impl Nan {
             caffeine: crate::idle::caffeine_marker().exists(),
             prev_ws: None,
             outputs_changed: false,
+            outman: Default::default(),
             dbus_inhibits: Default::default(),
             mpris: Default::default(),
             viz: Default::default(),
