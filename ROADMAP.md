@@ -127,7 +127,7 @@ data-device, primary-selection.
 - [x] **P2** Pencere değiştirici (`alt+tab`, son kullanılan sırasıyla): tüm pencereler, önizleme yerine başlık listesi
 - [x] **P2** Başlatıcıda (`2*3`, `~/`, `>komut`) hesap makinesi, dosya arama, komut çalıştırma, son kullanılanlar
 - [x] **P2** Ekran kaydı (`wf-recorder` ile; `ctrl+Print`, masaüstü sesiyle, `~/Videos/Recordings`)
-- [ ] **P2** Polkit ajanı: şifre isteyen sistem işlemleri için pencere
+- [x] **P2** Polkit ajanı: şifre isteyen sistem işlemleri için pencere
   (şu an GUI uygulamalarında yetki istemi çıkmaz)
 - [ ] **P2** Secret service / anahtarlık (`gnome-keyring` başlatma), tarayıcı ve
   e-posta şifreleri için

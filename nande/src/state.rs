@@ -183,6 +183,9 @@ pub struct Nan {
     pub mru: Vec<Window>,
     pub switcher: Option<crate::switcher::Switcher>,
     pub recording: Option<crate::record::Recording>,
+    /// Polkit password dialogs, the first one is shown.
+    pub polkit: Vec<crate::polkit::Dialog>,
+    pub polkit_tx: Option<smithay::reexports::calloop::channel::Sender<crate::polkit::Event>>,
     /// Inhibits taken over D-Bus (org.freedesktop.ScreenSaver).
     pub dbus_inhibits: crate::screensaver::Slot,
     /// Now playing (MPRIS), filled by a worker thread.
@@ -348,6 +351,8 @@ impl Nan {
             mru: Vec::new(),
             switcher: None,
             recording: None,
+            polkit: Vec::new(),
+            polkit_tx: None,
             dbus_inhibits: Default::default(),
             mpris: Default::default(),
             viz: Default::default(),

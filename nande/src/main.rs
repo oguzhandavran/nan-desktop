@@ -8,6 +8,7 @@ mod config;
 mod dropdown;
 mod gamma;
 mod ipc;
+mod polkit;
 mod profiles;
 mod record;
 mod mpris;
@@ -225,6 +226,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // now playing
     mpris::start(state.mpris.clone());
     // video players and browsers ask to keep the screen on over D-Bus
+    // polkit agent: password dialogs for pkexec and friends
+    {
+        let (tx, rx) = channel::channel::<polkit::Event>();
+        state.polkit_tx = Some(tx.clone());
+        if !nested || std::env::var_os("NANDE_POLKIT").is_some() {
+            polkit::start(tx);
+        }
+        event_loop.handle().insert_source(rx, |event, _, state: &mut Nan| {
+            if let channel::Event::Msg(e) = event {
+                state.polkit_event(e);
+            }
+        })?;
+    }
     if !nested || std::env::var_os("NANDE_SCREENSAVER").is_some() {
         screensaver::start(state.dbus_inhibits.clone());
     }

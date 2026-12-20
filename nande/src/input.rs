@@ -36,6 +36,7 @@ pub enum Action {
     /// alt+tab / alt+shift+tab
     Switcher(bool),
     Record,
+    PolkitKey(Keysym, Option<char>),
     SwitcherKey(Keysym),
     SwitcherCommit,
     /// Keep the screen awake (no blanking, locking or suspend while idle).
@@ -252,6 +253,15 @@ impl Nan {
                             let typed = handle.modified_sym();
                             return if pressed {
                                 FilterResult::Intercept(Action::LockKey(typed, typed.key_char()))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        // a polkit password dialog takes every key
+                        if !state.polkit.is_empty() {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::PolkitKey(typed, typed.key_char()))
                             } else {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
@@ -639,6 +649,10 @@ impl Nan {
             Action::Workspace(i) => self.view(i),
             Action::ReleaseShortcuts => self.release_shortcuts(),
             Action::NightLight => self.toggle_night_light(),
+            Action::PolkitKey(sym, ch) => {
+                self.polkit_key(sym, ch);
+                return;
+            }
             Action::Record => {
                 self.toggle_recording();
                 return;

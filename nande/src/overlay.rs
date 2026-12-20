@@ -49,6 +49,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if let Some(sw) = &state.switcher {
             switcher(&mut g, state, sw);
         }
+        if let Some(d) = state.polkit.first() {
+            polkit_dialog(&mut g, d);
+        }
         if let Some(m) = &state.tray_menu {
             tray_menu(&mut g, state, si, m);
         }
@@ -62,6 +65,31 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         shot_select(&mut g, state, si);
     }
     g
+}
+
+// ── polkit password ──
+
+fn polkit_dialog(g: &mut Grid, d: &crate::polkit::Dialog) {
+    let lines = wrap(&d.message, 54, 4);
+    let Some(r) = crate::ui::open(g, 60, lines.len() as i32 + 9, 40, 9, "authentication", crate::desktop::ORANGE) else {
+        return;
+    };
+    let (left, right) = (r.x + 3, r.x + r.w - 3);
+    for (i, l) in lines.iter().enumerate() {
+        g.text(left, r.y + 2 + i as i32, l, FG, None, right);
+    }
+    let y = r.y + 3 + lines.len() as i32;
+    g.text(left, y, &format!("password for {}:", d.user), MID, None, right);
+    let x = g.text(left, y + 1, &"*".repeat(d.password.chars().count().min(40)), ACCENT, None, right);
+    if !d.busy {
+        g.put_bg(x, y + 1, ' ', BG, ACCENT);
+    }
+    if d.busy {
+        g.text(left, y + 3, "checking..", MID, None, right);
+    } else if let Some(e) = &d.error {
+        g.text(left, y + 3, e, RED, None, right);
+    }
+    crate::ui::hint(g, r, " enter confirm  esc cancel ");
 }
 
 // ── alt+tab ──
