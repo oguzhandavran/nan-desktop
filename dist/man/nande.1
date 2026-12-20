@@ -7,6 +7,11 @@ nande \- the NaN desktop, an ASCII Wayland compositor
 .br
 .B nande msg
 \fIREQUEST\fR [\fIARGS\fR]
+.br
+.B nande check
+.br
+.B nande autostart
+[\fBuser\fR|\fBall\fR]
 .SH DESCRIPTION
 .B nande
 is a tiling Wayland compositor that draws its whole interface (bar, panels,
@@ -16,7 +21,7 @@ It runs from a login manager (the \fBnandm\fR greeter, or any that lists
 for testing.
 .PP
 Built in: launcher, notifications, lock screen, settings, file manager, task
-manager, color and emoji pickers, screenshots and recording, night light,
+manager, workspace overview, color and emoji pickers, screenshots and recording, night light,
 wifi, bluetooth and sound panels, a polkit agent and USB disk mounting.
 .SH OPTIONS
 .TP
@@ -27,6 +32,14 @@ Run \fICOMMAND\fR with \fB/bin/sh\fR once the compositor is up. May be repeated.
 Talk to the running compositor: \fBworkspaces\fR, \fBwindows\fR, \fBoutputs\fR,
 \fBfocused\fR and \fBversion\fR print JSON; any action name from the
 configuration (\fBlauncher\fR, \fB"workspace 3"\fR, \fBlock\fR, ...) runs it.
+.TP
+.B check
+Read the configuration file (and the theme it names) as the session would, and
+report what is wrong. Exits 1 on an error.
+.TP
+.BR autostart " [" user | all ]
+List the freedesktop autostart entries the session would start with
+\fBxdg_autostart\fR set to that value. Starts nothing.
 .SH KEYS
 \fBmod\fR is Super, or Alt when \fBmod = "alt"\fR (and in a nested session).
 .TP
