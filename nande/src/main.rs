@@ -471,6 +471,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         state.help = v.contains("help");
+        if v.contains("zoom") {
+            state.zoom = 2.0;
+            state.pointer_loc = (640.0, 400.0).into();
+        }
         if v.contains("shotnow") {
             event_loop.handle().insert_source(Timer::from_duration(Duration::from_secs(2)), |_, _, state: &mut Nan| {
                 state.screenshot(shot::Kind::Screen);

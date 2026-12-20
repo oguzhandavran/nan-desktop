@@ -19,7 +19,7 @@ use std::sync::RwLock;
 use crate::desktop as d;
 use crate::grid::Rgb;
 
-pub const BUILT_IN: &[&str] = &["nan", "light", "amber", "ice", "mono"];
+pub const BUILT_IN: &[&str] = &["nan", "light", "amber", "ice", "mono", "contrast"];
 
 /// (role name, NaNDE's color)
 const ROLES: &[(&str, Rgb)] = &[
@@ -51,6 +51,10 @@ fn palette(name: &str) -> Option<[u32; 12]> {
         ],
         "mono" => [
             0x000000, 0xeeeeee, 0x9a9a9a, 0x555555, 0x333333, 0xffffff, 0xcccccc, 0xbbbbbb, 0xff6b6b, 0xdddddd, 0xe0e0e0, 0xf4f4f4,
+        ],
+        // high contrast: white on black, yellow focus, nothing dim (accessibility)
+        "contrast" => [
+            0x000000, 0xffffff, 0xe0e0e0, 0xb0b0b0, 0xffffff, 0xffff00, 0x00ff66, 0xffaa00, 0xff4040, 0xff80ff, 0xffff00, 0x00ffff,
         ],
         _ => return None,
     })

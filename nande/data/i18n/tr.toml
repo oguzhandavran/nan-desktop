@@ -467,3 +467,6 @@
 "old setting names in config.toml" = "config.toml'da eski ayar adları"
 "settings applied" = "ayarlar uygulandı"
 "done: any key closes" = "bitti: bir tuş kapatır"
+"magnifier" = "büyüteç"
+"magnifier off" = "büyüteç kapalı"
+"zoom" = "yakınlaştır"

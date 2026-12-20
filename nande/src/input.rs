@@ -40,6 +40,8 @@ pub enum Action {
     PolkitKey(Keysym, Option<char>),
     /// +1 bigger, -1 smaller, 0 back to the configured size
     FontZoom(i32),
+    /// Screen magnifier: +1 closer, -1 back out, 0 off.
+    Zoom(i32),
     Settings,
     SettingsKey(Keysym, Option<char>),
     Files,
@@ -194,6 +196,15 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         ModKey::Super => mods.logo,
         ModKey::Alt => mods.alt,
     };
+    // mod+ctrl+= / - / 0: screen magnifier (zooms around the pointer)
+    if held && mods.ctrl && !mods.shift {
+        return match sym {
+            Keysym::equal | Keysym::plus | Keysym::KP_Add => Some(Action::Zoom(1)),
+            Keysym::minus | Keysym::KP_Subtract => Some(Action::Zoom(-1)),
+            Keysym::_0 => Some(Action::Zoom(0)),
+            _ => None,
+        };
+    }
     if !held || mods.ctrl {
         return None;
     }
@@ -919,6 +930,10 @@ impl Nan {
             }
             Action::FontZoom(step) => {
                 self.font_zoom(step);
+                return;
+            }
+            Action::Zoom(step) => {
+                self.magnify(step);
                 return;
             }
             Action::PolkitKey(sym, ch) => {

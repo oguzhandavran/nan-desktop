@@ -1735,7 +1735,7 @@ fn help(g: &mut Grid, state: &Nan) {
         ]),
         ("session", &[
             ("esc", "lock"), ("shift+p", "power menu"), ("shift+c", "keep awake"), ("print", "screenshot"),
-            ("shift+space", "keyboard layout"), ("shift+r", "restart nande"), ("shift+e", "quit"),
+            ("shift+space", "keyboard layout"), ("ctrl+= / -", "zoom"), ("shift+r", "restart nande"), ("shift+e", "quit"),
         ]),
     ];
     let label = |k: &str| match k.strip_prefix('!') {

@@ -10,7 +10,7 @@ use smithay::{
             element::{
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
                 surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement},
-                utils::CropRenderElement,
+                utils::{CropRenderElement, RescaleRenderElement},
                 Kind,
             },
             gles::GlesRenderer,
@@ -33,6 +33,10 @@ render_elements! {
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     Cropped=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
+    // the magnifier: the same, scaled around the pointer
+    ZSurface=RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
+    ZCropped=RescaleRenderElement<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
+    ZMemory=RescaleRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>,
 }
 
 /// CPU-side ASCII layer, re-rasterized only where cells change.
@@ -156,6 +160,32 @@ fn pointer_elements(state: &Nan, renderer: &mut GlesRenderer, pointers: &Pointer
 
 /// Front-to-back element list for screen `si`.
 pub fn elements(
+    state: &Nan,
+    si: usize,
+    renderer: &mut GlesRenderer,
+    layer: &GridLayer,
+    overlay: Option<&GridLayer>,
+    pointers: Option<&Pointers>,
+) -> Vec<NanElement> {
+    let out = scene(state, si, renderer, layer, overlay, pointers);
+    // the magnifier: everything scaled around the pointer, so what is under
+    // the pointer stays under it and clicks land where they look
+    if state.zoom <= 1.0 || state.lock.is_some() || state.screen_at(state.pointer_loc) != Some(si) {
+        return out;
+    }
+    let at: Point<i32, Physical> = (state.pointer_loc - state.screens[si].origin.to_f64()).to_physical(1.0).to_i32_round();
+    let scale = Scale::from(state.zoom);
+    out.into_iter()
+        .map(|e| match e {
+            NanElement::Surface(e) => NanElement::ZSurface(RescaleRenderElement::from_element(e, at, scale)),
+            NanElement::Cropped(e) => NanElement::ZCropped(RescaleRenderElement::from_element(e, at, scale)),
+            NanElement::Memory(e) => NanElement::ZMemory(RescaleRenderElement::from_element(e, at, scale)),
+            other => other,
+        })
+        .collect()
+}
+
+fn scene(
     state: &Nan,
     si: usize,
     renderer: &mut GlesRenderer,

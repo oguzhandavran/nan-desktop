@@ -49,7 +49,7 @@ uygulamaların olgunlaşması.
 - [ ] **P2** Duvar kâğıdı seçici: ayarlarda resim seçme, ASCII / nokta / Brian's Brain arasında geçiş
 - [ ] **P2** Tarih, saat ve saat dilimi; dil ve bölge ayarları (`timedatectl`, `localectl`)
 - [ ] **P2** Uygulama başına ses düzeyi (ses panelinde çalan uygulamalar)
-- [ ] **P3** Ekran büyüteci ve yüksek karşıtlık teması (erişilebilirlik)
+- [x] **P3** Ekran büyüteci ve yüksek karşıtlık teması (erişilebilirlik)
 - [ ] **P3** Ekran klavyesi (dokunmatik ekranlar için)
 - [ ] **P3** Disk kullanımı görünümü (hangi klasör ne kadar yer kaplıyor)
 

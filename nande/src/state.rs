@@ -146,6 +146,8 @@ pub struct Nan {
     pub drag: Option<Drag>,
     /// Exit code 75 tells nande-session to start the new binary.
     pub restart: bool,
+    /// Screen magnifier factor (1.0 = off), around the pointer.
+    pub zoom: f64,
     /// Windows of a restored session still to appear.
     pub session_pending: Vec<crate::session::Pending>,
     pub wallpaper: Option<crate::wallpaper::Wallpaper>,
@@ -372,6 +374,7 @@ impl Nan {
             overview_hits: Default::default(),
             drag: None,
             restart: false,
+            zoom: 1.0,
             session_pending: Vec::new(),
             weather: Default::default(),
             weather_panel: false,
@@ -749,6 +752,20 @@ impl Nan {
     }
 
     /// A short message in the OSD box (layout changes and the like).
+    /// mod+ctrl+= / - / 0: the magnifier in steps of 1.5x, up to 8x.
+    pub fn magnify(&mut self, step: i32) {
+        self.zoom = match step {
+            0 => 1.0,
+            s if s > 0 => (self.zoom * 1.5).min(8.0),
+            _ => (self.zoom / 1.5).max(1.0),
+        };
+        if self.zoom < 1.05 {
+            self.zoom = 1.0;
+        }
+        let label = if self.zoom == 1.0 { crate::i18n::t("magnifier off").to_string() } else { format!("{} {:.1}x", crate::i18n::t("magnifier"), self.zoom) };
+        self.osd_text(&label);
+    }
+
     pub fn osd_text(&self, label: &str) {
         *self.osd.lock().unwrap() =
             Some(crate::media::Osd { label: label.to_string(), value: None, muted: false, at: std::time::Instant::now() });

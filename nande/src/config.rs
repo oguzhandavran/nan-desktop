@@ -591,6 +591,9 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "font_bigger" => Action::FontZoom(1),
         "font_smaller" => Action::FontZoom(-1),
         "font_reset" => Action::FontZoom(0),
+        "zoom_in" => Action::Zoom(1),
+        "zoom_out" => Action::Zoom(-1),
+        "zoom_reset" => Action::Zoom(0),
         "settings" => Action::Settings,
         "files" => Action::Files,
         // edit [PATH]: the built-in editor; no path opens the notes file
