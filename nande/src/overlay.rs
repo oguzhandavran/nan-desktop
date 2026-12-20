@@ -3,7 +3,7 @@
 
 use chrono::{Datelike, Local, NaiveDate};
 
-use crate::desktop::{ACCENT, BG, DIM, FG, MID, RED};
+use crate::desktop::{ACCENT, BG, DIM, FG, MID, RAISED, RED};
 use crate::grid::{CellRect, Grid, Line, Rgb};
 use crate::layout::WORKSPACES;
 use crate::state::{window_title, Nan};
@@ -311,18 +311,18 @@ fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
         let y = y0 + 1 + (i - first) as i32;
         hits.push((CellRect::new(r.x + 1, y, r.w - 2, 1), i));
         let sel = i == t.sel;
-        let bg = sel.then_some(FG);
+        let bg = sel.then_some(RAISED);
         if sel {
-            g.fill(CellRect::new(r.x + 2, y, r.w - 4, 1), ' ', BG, FG);
+            crate::ui::select(g, r.x + 2, y, r.w - 4);
         }
-        let fg = if sel { BG } else { FG };
-        let dim = if sel { BG } else { MID };
-        let hot = if sel { BG } else if p.cpu >= 50.0 { RED } else if p.cpu >= 10.0 { ORANGE_C } else { FG };
+        let fg = { FG };
+        let dim = { MID };
+        let hot = if p.cpu >= 50.0 { RED } else if p.cpu >= 10.0 { ORANGE_C } else { FG };
         g.text(col_pid, y, &format!("{:>6}", p.pid), dim, bg, right);
         g.text(col_user, y, &p.user, dim, bg, col_cpu - 1);
         g.text(col_cpu, y, &format!("{:>5.1}", p.cpu), hot, bg, right);
         g.text(col_mem, y, &format!("{:>7}", crate::files::human(p.mem)), fg, bg, right);
-        let x = g.text(col_name, y, &p.name, if sel { BG } else { ACCENT }, bg, right);
+        let x = g.text(col_name, y, &p.name, ACCENT, bg, right);
         // the full command line, dimmed, when it says more than the name
         if p.cmd != p.name {
             g.text(x + 1, y, &p.cmd, dim, bg, right);
@@ -552,11 +552,11 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         let sel = f.pane == Pane::Places && i == f.place;
         let recent = f.find.as_deref() == Some("recent files");
         let here = if name == crate::files::RECENT { recent } else { *path == f.dir && !recent };
-        let color = if sel { BG } else if here { ACCENT } else { MID };
+        let color = if here { ACCENT } else { MID };
         if sel {
-            g.fill(CellRect::new(r.x + 2, y, pw, 1), ' ', BG, FG);
+            crate::ui::select(g, r.x + 2, y, pw);
         }
-        g.text(r.x + 3, y, name, color, if sel { Some(FG) } else { None }, r.x + 2 + pw);
+        g.text(r.x + 3, y, name, color, if sel { Some(RAISED) } else { None }, r.x + 2 + pw);
     }
 
     // the folder
@@ -570,11 +570,11 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         let sel = i == f.sel;
         let marked = f.marked.iter().any(|m| *m == f.dir.join(&e.name));
         let focus = f.pane == Pane::List;
-        let bg = if sel && focus { Some(FG) } else if sel { Some(DIM) } else { None };
+        let bg = if sel && focus { Some(RAISED) } else if sel { Some(LINE_C) } else { None };
         if let Some(b) = bg {
             g.fill(CellRect::new(lx, y, lw, 1), ' ', BG, b);
         }
-        let fg = if sel && focus { BG } else if marked { ORANGE_C } else if e.dir { ACCENT } else { FG };
+        let fg = if marked { ORANGE_C } else { FG };
         let mark = if marked { "*" } else { " " };
         // whole paths (recent files) read shorter from ~
         let shown_name = match e.name.strip_prefix(home.to_string_lossy().as_ref()) {
@@ -584,7 +584,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         let name = if e.dir { format!("{mark}{shown_name}/") } else if e.link { format!("{mark}{shown_name}@") } else { format!("{mark}{shown_name}") };
         g.text(lx, y, &name, fg, bg, lx + name_w);
         let size = if e.dir { String::new() } else { human(e.size) };
-        let dim = if sel && focus { BG } else { MID };
+        let dim = { MID };
         g.text(lx + name_w + 1, y, &format!("{size:>7}"), dim, bg, lx + lw);
         g.text(lx + lw - 13, y, &when(e.modified), dim, bg, lx + lw);
     }
@@ -606,10 +606,10 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
                 let y = top + 3 + (i - first) as i32;
                 let sel = i == o.sel;
                 if sel {
-                    g.fill(CellRect::new(px, y, right_edge - px, 1), ' ', BG, FG);
+                    crate::ui::select(g, px, y, right_edge - px);
                 }
                 let label = if app.default { format!("{}  (default)", app.name) } else { app.name.clone() };
-                g.text(px + 1, y, &label, if sel { BG } else { FG }, if sel { Some(FG) } else { None }, right_edge);
+                g.text(px + 1, y, &label, FG, if sel { Some(RAISED) } else { None }, right_edge);
             }
         }
         let is_pic = f.open_with.is_none() && f.selected_path().is_some_and(|p| crate::files::is_picture(&p));
@@ -694,9 +694,9 @@ fn settings_panel(g: &mut Grid, state: &Nan, s: &crate::settings::Settings) {
         }
         let on = *name == current;
         if on {
-            g.fill(CellRect::new(sx, y, side_w, 1), ' ', BG, ACCENT);
+            crate::ui::select(g, sx, y, side_w);
         }
-        g.text(sx + 1, y, name, if on { BG } else { FG }, on.then_some(ACCENT), sx + side_w);
+        g.text(sx + 2, y, name, if on { FG } else { MID }, on.then_some(RAISED), sx + side_w);
         hits.push((CellRect::new(sx, y, side_w, 1), *first, false));
     }
 
@@ -716,9 +716,9 @@ fn settings_panel(g: &mut Grid, state: &Nan, s: &crate::settings::Settings) {
         let info = matches!(item.kind, Kind::Info(_));
         hits.push((CellRect::new(left - 1, y, label_w + 1, 1), i, false));
         hits.push((CellRect::new(vx, y, right - vx, 1), i, !info));
-        let (fg, bg) = if sel { (BG, Some(FG)) } else { (if info { MID } else { FG }, None) };
+        let (fg, bg) = if sel { (FG, Some(RAISED)) } else { (if info { MID } else { FG }, None) };
         if sel {
-            g.fill(CellRect::new(left - 1, y, right - left + 2, 1), ' ', BG, FG);
+            crate::ui::select(g, left - 1, y, right - left + 2);
         }
         g.text(left, y, item.label, fg, bg, vx);
         let editing = sel && s.input.is_some();
@@ -732,25 +732,25 @@ fn settings_panel(g: &mut Grid, state: &Nan, s: &crate::settings::Settings) {
             let k = (f.clamp(0.0, 1.0) * (w - 1) as f64).round() as i32;
             for t in 0..w {
                 let ch = if t == k { '●' } else { '─' };
-                g.put_bg(vx + t, y, ch, if sel { BG } else if t <= k { ACCENT } else { DIM }, bg.unwrap_or(BG));
+                g.put_bg(vx + t, y, ch, if t <= k { ACCENT } else { DIM }, bg.unwrap_or(BG));
             }
-            g.text(vx + w + 2, y, shown, if sel { BG } else { MID }, bg, right);
+            g.text(vx + w + 2, y, shown, MID, bg, right);
         };
         match (item.kind, frac) {
             (Kind::Int(..) | Kind::Float(..) | Kind::Live(_), Some(f)) if !editing => slider(g, f, &shown),
             (Kind::Bool(_), _) | (Kind::Live(_), None) if shown == "on" || shown == "off" => {
                 let on = shown == "on";
-                let c = if sel { BG } else if on { ACCENT } else { MID };
+                let c = if on { ACCENT } else { MID };
                 g.text(vx, y, if on { "[x] on" } else { "[ ] off" }, c, bg, right);
             }
             (Kind::Choice(..), _) => {
-                g.text(vx, y, &format!("< {shown} >"), if sel { BG } else { ACCENT }, bg, right);
+                g.text(vx, y, &format!("< {shown} >"), ACCENT, bg, right);
             }
             (Kind::Info(_), _) => {
-                g.text(vx, y, &shown, if sel { BG } else { FG }, bg, right);
+                g.text(vx, y, &shown, FG, bg, right);
             }
             _ => {
-                let x = g.text(vx, y, &shown, if sel { BG } else { ACCENT }, bg, right);
+                let x = g.text(vx, y, &shown, ACCENT, bg, right);
                 if editing {
                     g.put_bg(x, y, ' ', BG, ACCENT);
                 }
@@ -809,12 +809,12 @@ fn switcher(g: &mut Grid, state: &Nan, sw: &crate::switcher::Switcher) {
         let app = crate::state::window_app_id(w);
         let app: String = app.rsplit('.').next().unwrap_or("").chars().take(14).collect();
         let title = crate::state::window_title(w);
-        let (fg, bg) = if i == sw.sel { (BG, Some(ACCENT)) } else { (FG, None) };
+        let (fg, bg) = if i == sw.sel { (FG, Some(RAISED)) } else { (FG, None) };
         if i == sw.sel {
-            g.fill(CellRect::new(r.x + 1, y, r.w - 2, 1), ' ', BG, ACCENT);
+            crate::ui::select(g, r.x + 1, y, r.w - 2);
         }
-        g.text(r.x + 3, y, &format!("{ws}"), if i == sw.sel { BG } else { MID }, bg, r.x + 6);
-        g.text(r.x + 6, y, &app, if i == sw.sel { BG } else { ACCENT }, bg, r.x + 22);
+        g.text(r.x + 3, y, &format!("{ws}"), MID, bg, r.x + 6);
+        g.text(r.x + 6, y, &app, ACCENT, bg, r.x + 22);
         g.text(r.x + 22, y, &title, fg, bg, r.x + r.w - 2);
     }
     crate::ui::hint(g, r, " tab next  shift+tab back  release alt to switch ");
@@ -862,15 +862,15 @@ fn overview(g: &mut Grid, state: &Nan, o: &crate::overview::Overview) {
             let title = crate::state::window_title(win);
             let sel = picked && i == o.win;
             hits.push((CellRect::new(bx + 1, y, bw - 3, 1), ws, Some(i)));
-            let bg = sel.then_some(ACCENT);
+            let bg = sel.then_some(RAISED);
             if sel {
-                g.fill(CellRect::new(bx + 1, y, bw - 3, 1), ' ', BG, ACCENT);
+                crate::ui::select(g, bx + 1, y, bw - 3);
             }
             let focused = i == w.focus;
             let mark = if state.minimized.contains(win) { "_" } else if focused { ">" } else { " " };
-            g.text(bx + 1, y, mark, if sel { BG } else { MID }, bg, bx + 2);
-            g.text(bx + 2, y, &app, if sel { BG } else { ACCENT }, bg, bx + 13);
-            g.text(bx + 13, y, &title, if sel { BG } else { FG }, bg, bx + bw - 2);
+            g.text(bx + 1, y, mark, MID, bg, bx + 2);
+            g.text(bx + 2, y, &app, ACCENT, bg, bx + 13);
+            g.text(bx + 13, y, &title, FG, bg, bx + bw - 2);
         }
         if w.windows.len() > first + room {
             g.text(bx + bw - 6, by + bh - 2, " … ", MID, Some(BG), bx + bw - 1);
@@ -932,13 +932,13 @@ fn launcher(g: &mut Grid, state: &Nan) {
     for (row, (name, detail, extra)) in lines.iter().skip(first).take(rows).enumerate() {
         let y = r.y + 3 + row as i32;
         let sel = first + row == l.selected;
-        let (fg, bg) = if sel { (BG, FG) } else if *extra { (ACCENT, BG) } else { (FG, BG) };
+        let (fg, bg) = if sel { (FG, RAISED) } else if *extra { (ACCENT, BG) } else { (FG, BG) };
         if sel {
-            g.fill(CellRect::new(r.x + 1, y, r.w - 2, 1), ' ', BG, FG);
+            crate::ui::select(g, r.x + 1, y, r.w - 2);
         }
         let nx = g.text(r.x + 2, y, name, fg, Some(bg), right);
         let cx = (r.x + 2 + 26).max(nx + 2);
-        g.text(cx, y, detail, if sel { BG } else { MID }, Some(bg), right);
+        g.text(cx, y, detail, MID, Some(bg), right);
     }
     if lines.is_empty() {
         let msg = if l.query.trim().is_empty() { "no applications found" } else { "no match: enter runs it as a command" };
@@ -1400,7 +1400,7 @@ fn osd(g: &mut Grid, state: &Nan) {
 // ── lock screen ──
 
 fn lock_screen(state: &Nan, cols: i32, rows: i32) -> Grid {
-    let mut g = Grid::new(cols, rows, BG);
+    let mut g = Grid::new(cols, rows, crate::desktop::VOID);
     let Some(l) = &state.lock else { return g };
     let now = Local::now();
     let shake = match &l.error {
@@ -1782,8 +1782,8 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
     let first = |len: usize| crate::ui::scroll(len, rows, p.sel);
     let row_style = |g: &mut Grid, y: i32, selected: bool| -> Option<Rgb> {
         if selected {
-            g.fill(CellRect::new(r.x + 1, y, r.w - 2, 1), ' ', BG, FG);
-            Some(FG)
+            crate::ui::select(g, r.x + 1, y, r.w - 2);
+            Some(RAISED)
         } else {
             None
         }
@@ -1818,7 +1818,7 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
                     let y = y0 + (i - f) as i32;
                     let selected = i == p.sel;
                     let bg = row_style(g, y, selected);
-                    let on = |c: Rgb| if selected { BG } else { c };
+                    let on = |c: Rgb| { c };
                     if a.active {
                         g.text(left - 1, y, "*", on(ACCENT), bg, left);
                     }
@@ -1859,7 +1859,7 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
                     let y = y0 + (i - f) as i32;
                     let selected = i == p.sel;
                     let bg = row_style(g, y, selected);
-                    let on = |c: Rgb| if selected { BG } else { c };
+                    let on = |c: Rgb| { c };
                     if d.connected {
                         g.text(left - 1, y, "*", on(ACCENT), bg, left);
                     }
@@ -1892,7 +1892,7 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
                 let y = y0 + (i - f) as i32;
                 let selected = i == p.sel;
                 let bg = row_style(g, y, selected);
-                let on = |c: Rgb| if selected { BG } else { c };
+                let on = |c: Rgb| { c };
                 if d.default {
                     g.text(left - 1, y, "*", on(ACCENT), bg, left);
                 }
@@ -1959,7 +1959,7 @@ fn notification_center(g: &mut Grid, state: &Nan, sel: usize) {
         let y = r.y + 2 + (row - first) as i32;
         let selected = row == sel;
         let (fg, bg) = crate::ui::row(g, r, y, selected);
-        let on = |c: Rgb| if selected { BG } else { c };
+        let on = |c: Rgb| { c };
         let age = n.created.elapsed().as_secs();
         let age = match age {
             0..=59 => "now".to_string(),
@@ -1998,7 +1998,7 @@ fn clipboard_panel(g: &mut Grid, state: &Nan, sel: usize) {
         let lines = c.lines().count();
         g.text(left, y, &one, fg, bg, right - 8);
         if lines > 1 {
-            g.text(right - 6, y, &format!("{lines:>3} ln"), if selected { BG } else { DIM }, bg, right + 1);
+            g.text(right - 6, y, &format!("{lines:>3} ln"), DIM, bg, right + 1);
         }
     }
     crate::ui::hint(g, r, " enter paste-ready  x delete  c clear  esc ");

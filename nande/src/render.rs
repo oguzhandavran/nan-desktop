@@ -187,6 +187,15 @@ pub fn elements(
         return out;
     }
 
+    // a modal panel dims everything behind it (windows, bar, desktop)
+    if si == state.active && state.modal_open() && state.image_view.is_none() {
+        let one = Rectangle::from_size((1.0, 1.0).into());
+        let dim = if state.config.general.animations.unwrap_or(true) { 0.55 } else { 0.6 };
+        if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, (0.0, 0.0), &state.scrim, Some(dim), Some(one), Some(screen.size.into()), Kind::Unspecified) {
+            out.push(NanElement::Memory(e));
+        }
+    }
+
     // the picture viewer covers the active screen: picture, then a dark backdrop
     if let (Some(v), true) = (&state.image_view, si == state.active) {
         if let Some((x, y, w, h)) = v.placement(screen.size) {

@@ -35,22 +35,29 @@ const ROLES: &[(&str, Rgb)] = &[
     ("purple", d::PURPLE),
     ("yellow", d::YELLOW),
     ("ice", d::ICE),
+    ("void", d::VOID),
+    ("raised", d::RAISED),
+    ("glow", d::GLOW),
 ];
 
-fn palette(name: &str) -> Option<[u32; 12]> {
+fn palette(name: &str) -> Option<[u32; 15]> {
     // same order as ROLES
     Some(match name {
         "light" => [
             0xf4f1e8, 0x1b2a20, 0x4f6b58, 0x9fb3a5, 0xc9d6cc, 0x1f8a43, 0x2e7d4f, 0xb85c00, 0xc0392b, 0x3a7a52, 0x8a6d00, 0x2b5d3a,
+            0xe9e5d9, 0xe3ded0, 0x157236,
         ],
         "amber" => [
             0x0a0600, 0xffd9a0, 0xb07a30, 0x5a3d14, 0x3a2808, 0xffb000, 0xffc04d, 0xff8c1a, 0xff5a36, 0xffe0b0, 0xffe066, 0xfff0d6,
+            0x050300, 0x1a1205, 0xffd27a,
         ],
         "ice" => [
             0x00060c, 0xe6f1ff, 0x6f8fb0, 0x2f4a66, 0x1b2f45, 0x4db8ff, 0x7fd1ff, 0xffb86b, 0xff6b81, 0xb0d9ff, 0xffe08a, 0xd0ecff,
+            0x00030a, 0x0b1a2a, 0xa8dcff,
         ],
         "mono" => [
-            0x000000, 0xeeeeee, 0x9a9a9a, 0x555555, 0x333333, 0xffffff, 0xcccccc, 0xbbbbbb, 0xff6b6b, 0xdddddd, 0xe0e0e0, 0xf4f4f4,
+            0x0c0c0c, 0xeeeeee, 0x9a9a9a, 0x555555, 0x333333, 0xffffff, 0xcccccc, 0xbbbbbb, 0xff6b6b, 0xdddddd, 0xe0e0e0, 0xf4f4f4,
+            0x000000, 0x1c1c1c, 0xffffff,
         ],
         _ => return None,
     })
@@ -93,6 +100,22 @@ pub fn load(theme: Option<&str>) -> Result<Vec<(Rgb, Rgb)>, String> {
         let to = v.as_str().and_then(parse_hex).ok_or_else(|| format!("theme {path}: {key} wants \"#rrggbb\""))?;
         out.push((*from, to));
     }
+    // older theme files have no void / raised / glow: made from their bg, line and accent
+    let given = |role: &str| table.contains_key(role);
+    let to = |role: &str, default: Rgb| ROLES.iter().find(|r| r.0 == role).and_then(|r| out.iter().find(|(f, _)| *f == r.1)).map(|p| p.1).unwrap_or(default);
+    let mix = |a: Rgb, b: Rgb, t: f32| [0, 1, 2].map(|i| (a[i] as f32 * (1.0 - t) + b[i] as f32 * t).round() as u8);
+    let (bg, line, accent) = (to("bg", d::BG), to("line", d::LINE), to("accent", d::BLUE));
+    let mut derived = Vec::new();
+    if !given("void") {
+        derived.push((d::VOID, mix(bg, [0, 0, 0], 0.5)));
+    }
+    if !given("raised") {
+        derived.push((d::RAISED, mix(bg, line, 0.5)));
+    }
+    if !given("glow") {
+        derived.push((d::GLOW, mix(accent, [255, 255, 255], 0.4)));
+    }
+    out.extend(derived);
     Ok(out)
 }
 

@@ -46,6 +46,8 @@ pub struct Grid {
 pub enum Line {
     Single,
     Double,
+    /// single lines with rounded corners
+    Round,
 }
 
 impl Grid {
@@ -135,6 +137,7 @@ impl Grid {
         let [h, v, tl, tr, bl, br] = match line {
             Line::Single => ['─', '│', '┌', '┐', '└', '┘'],
             Line::Double => ['═', '║', '╔', '╗', '╚', '╝'],
+            Line::Round => ['─', '│', '╭', '╮', '╰', '╯'],
         };
         let (x1, y1) = (r.x + r.w - 1, r.y + r.h - 1);
         for x in r.x + 1..x1 {
@@ -430,15 +433,93 @@ fn draw_procedural(c: char, w: i32, h: i32, put: &mut impl FnMut(i32, i32, u8)) 
             }
         }
     };
-    // blocks
+    // braille: 2x4 dots, each nearly filling its sub-cell so pictures read solid
+    if ('\u{2800}'..='\u{28ff}').contains(&c) {
+        let bits = c as u32 - 0x2800;
+        // dot bit -> (column, row)
+        const DOTS: [(i32, i32); 8] = [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (0, 3), (1, 3)];
+        let gap = (w / 14).max(1);
+        for (bit, (dc, dr)) in DOTS.iter().enumerate() {
+            if bits & (1 << bit) != 0 {
+                let (x0, x1) = (dc * w / 2, (dc + 1) * w / 2);
+                let (y0, y1) = (dr * h / 4, (dr + 1) * h / 4);
+                rect(x0 + gap / 2, y0 + gap / 2, x1 - (gap + 1) / 2, y1 - (gap + 1) / 2, 255);
+            }
+        }
+        return true;
+    }
+    // blocks: eighths, halves, quadrants, shades
+    let eighth = |n: i32, of: i32| of * n / 8;
     match c {
         '█' => return { rect(0, 0, w, h, 255); true },
         '▀' => return { rect(0, 0, w, h / 2, 255); true },
-        '▄' => return { rect(0, h / 2, w, h, 255); true },
+        '▔' => return { rect(0, 0, w, eighth(1, h), 255); true },
+        '▁'..='▇' => {
+            let n = c as i32 - '▁' as i32 + 1;
+            return { rect(0, h - eighth(n, h), w, h, 255); true };
+        }
+        '▉'..='▏' => {
+            let n = 7 - (c as i32 - '▉' as i32);
+            return { rect(0, 0, eighth(n, w), h, 255); true };
+        }
+        '▐' => return { rect(w / 2, 0, w, h, 255); true },
+        '▕' => return { rect(w - eighth(1, w), 0, w, h, 255); true },
         '░' => return { rect(0, 0, w, h, 64); true },
         '▒' => return { rect(0, 0, w, h, 128); true },
         '▓' => return { rect(0, 0, w, h, 192); true },
         _ => {}
+    }
+    // quadrants: (top-left, top-right, bottom-left, bottom-right)
+    let quad = match c {
+        '▖' => Some((0, 0, 1, 0)),
+        '▗' => Some((0, 0, 0, 1)),
+        '▘' => Some((1, 0, 0, 0)),
+        '▝' => Some((0, 1, 0, 0)),
+        '▙' => Some((1, 0, 1, 1)),
+        '▚' => Some((1, 0, 0, 1)),
+        '▛' => Some((1, 1, 1, 0)),
+        '▜' => Some((1, 1, 0, 1)),
+        '▞' => Some((0, 1, 1, 0)),
+        '▟' => Some((0, 1, 1, 1)),
+        _ => None,
+    };
+    if let Some((tl, tr, bl, br)) = quad {
+        if tl == 1 { rect(0, 0, w / 2, h / 2, 255); }
+        if tr == 1 { rect(w / 2, 0, w, h / 2, 255); }
+        if bl == 1 { rect(0, h / 2, w / 2, h, 255); }
+        if br == 1 { rect(w / 2, h / 2, w, h, 255); }
+        return true;
+    }
+    // rounded corners: a quarter circle joining the two half lines
+    let round = match c {
+        '╭' => Some((1, 1)),
+        '╮' => Some((-1, 1)),
+        '╰' => Some((1, -1)),
+        '╯' => Some((-1, -1)),
+        _ => None,
+    };
+    if let Some((sx, sy)) = round {
+        let r = cx.min(cy).max(2);
+        // the arc's center, r away from the cell's center toward the open side
+        let (ax, ay) = (cx - t / 2 + sx * r, cy - t / 2 + sy * r);
+        // straight parts beyond the arc
+        if sx > 0 { rect(ax, cy - t / 2, w, cy - t / 2 + t, 255); } else { rect(0, cy - t / 2, ax + t, cy - t / 2 + t, 255); }
+        if sy > 0 { rect(cx - t / 2, ay, cx - t / 2 + t, h, 255); } else { rect(cx - t / 2, 0, cx - t / 2 + t, ay + t, 255); }
+        // the quarter arc, stroked t wide
+        let rf = r as f32;
+        for y in 0..h {
+            for x in 0..w {
+                let (dx, dy) = ((x - ax) as f32 * -(sx as f32), (y - ay) as f32 * -(sy as f32));
+                if dx < 0.0 || dy < 0.0 {
+                    continue;
+                }
+                let d = (dx * dx + dy * dy).sqrt();
+                if d >= rf - t as f32 + 0.5 && d < rf + 0.5 {
+                    rect(x, y, x + 1, y + 1, 255);
+                }
+            }
+        }
+        return true;
     }
     // single lines: (up, down, left, right)
     let single = match c {
