@@ -341,6 +341,11 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         Err(_) => f.dir.display().to_string(),
     };
     g.text(r.x + 3, r.y + 1, &path, ACCENT, None, right_edge);
+    if let Some(text) = f.find.as_ref().filter(|_| f.filter.is_empty()) {
+        let tag = format!(" find: {text} ");
+        let x = right_edge - tag.chars().count() as i32;
+        g.text(x, r.y + 1, &tag, BG, Some(ACCENT), right_edge);
+    }
     if !f.filter.is_empty() {
         let tag = format!(" filter: {} ", f.filter);
         let x = right_edge - tag.chars().count() as i32;
@@ -389,7 +394,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         let y = top + row as i32;
         let i = first + row;
         let sel = i == f.sel;
-        let marked = f.marked.iter().any(|m| m.file_name().is_some_and(|n| n.to_string_lossy() == e.name) && m.parent() == Some(f.dir.as_path()));
+        let marked = f.marked.iter().any(|m| *m == f.dir.join(&e.name));
         let focus = f.pane == Pane::List;
         let bg = if sel && focus { Some(FG) } else if sel { Some(DIM) } else { None };
         if let Some(b) = bg {
@@ -451,6 +456,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     if let Some((kind, text)) = &f.input {
         let label = match kind {
             Input::Filter => "filter: ".to_string(),
+            Input::Find => "find below this folder: ".to_string(),
             Input::Rename => "rename to: ".to_string(),
             Input::NewFolder => "new folder: ".to_string(),
             Input::Confirm => format!("move {} to the trash? y/n ", if f.marked.is_empty() { 1 } else { f.marked.len() }),
@@ -474,7 +480,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     } else if f.pane == Pane::Places {
         crate::ui::hint(g, r, "enter open  u eject disk  tab back to the folder  esc close");
     } else {
-        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  d trash  r rename  n folder  i view  e edit  o open with  b bookmark  / filter  . hidden  t terminal  tab places");
+        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  d trash  r rename  n folder  i view  e edit  o open with  b bookmark  / filter  f find  . hidden  t terminal  tab places");
     }
 }
 

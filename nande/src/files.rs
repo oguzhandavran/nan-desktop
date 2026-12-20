@@ -33,6 +33,8 @@ pub enum Input {
     NewFolder,
     /// "delete N items? y/n"
     Confirm,
+    /// find in this folder and below
+    Find,
 }
 
 /// A text file read whole, shown in place of the folder (i).
@@ -181,6 +183,11 @@ pub struct Files {
     pub status: Arc<Mutex<Option<(String, bool)>>>,
     /// A worker finished: reload the folder.
     pub stale: Arc<Mutex<bool>>,
+    /// Finding below the folder (f): the text, and the paths found so far
+    /// (relative to dir). The search thread stops when `find_gen` moves on.
+    pub find: Option<String>,
+    found: Arc<Mutex<Vec<Entry>>>,
+    find_gen: Arc<std::sync::atomic::AtomicUsize>,
     /// Folders visited, for going back to the same row.
     history: Vec<(PathBuf, String)>,
 }
@@ -368,6 +375,9 @@ impl Files {
             preview: Default::default(),
             status: Arc::default(),
             stale: Arc::default(),
+            find: None,
+            found: Arc::default(),
+            find_gen: Arc::default(),
             history: Vec::new(),
         };
         f.reload();
@@ -380,6 +390,15 @@ impl Files {
 
     pub fn reload(&mut self) {
         let keep = self.selected().map(|e| e.name.clone());
+        if self.find.is_some() {
+            self.entries = self.found.lock().unwrap().clone();
+            self.refilter();
+            if let Some(name) = keep {
+                self.select_name(&name);
+            }
+            *self.preview.borrow_mut() = None;
+            return;
+        }
         match read_dir(&self.dir) {
             Ok(v) => self.entries = v,
             Err(e) => {
@@ -430,7 +449,83 @@ impl Files {
         }
     }
 
+    /// Start finding `text` below the folder, on a thread.
+    pub fn start_find(&mut self, text: String) {
+        use std::sync::atomic::Ordering;
+        let gen = self.find_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        self.found.lock().unwrap().clear();
+        self.find = Some(text.clone());
+        self.sel = 0;
+        self.filter.clear();
+        self.reload();
+        let (root, hidden) = (self.dir.clone(), self.hidden);
+        let (found, stale, status, gens) = (self.found.clone(), self.stale.clone(), self.status.clone(), self.find_gen.clone());
+        *status.lock().unwrap() = Some((format!("finding '{text}'.."), false));
+        std::thread::spawn(move || {
+            let needle = text.to_lowercase();
+            let mut stack = vec![root.clone()];
+            let (mut seen, mut hits) = (0usize, 0usize);
+            let mut last_push = std::time::Instant::now();
+            while let Some(dir) = stack.pop() {
+                if gens.load(Ordering::SeqCst) != gen {
+                    return;
+                }
+                let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+                for e in rd.flatten() {
+                    seen += 1;
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    if !hidden && name.starts_with('.') {
+                        continue;
+                    }
+                    let Ok(ft) = e.file_type() else { continue };
+                    let path = e.path();
+                    if ft.is_dir() {
+                        stack.push(path.clone());
+                    }
+                    if name.to_lowercase().contains(&needle) {
+                        let meta = std::fs::metadata(&path).ok();
+                        let rel = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().into_owned();
+                        found.lock().unwrap().push(Entry {
+                            name: rel,
+                            dir: ft.is_dir(),
+                            link: ft.is_symlink(),
+                            size: meta.as_ref().map(|m| m.len()).unwrap_or(0),
+                            modified: meta.and_then(|m| m.modified().ok()),
+                        });
+                        hits += 1;
+                    }
+                    if hits >= 2000 || seen >= 500_000 {
+                        stack.clear();
+                        break;
+                    }
+                }
+                // show results as they come, a few times a second
+                if last_push.elapsed() > std::time::Duration::from_millis(300) {
+                    last_push = std::time::Instant::now();
+                    *stale.lock().unwrap() = true;
+                }
+            }
+            if gens.load(Ordering::SeqCst) == gen {
+                let more = if hits >= 2000 || seen >= 500_000 { " (stopped early)" } else { "" };
+                *status.lock().unwrap() = Some((format!("{hits} found for '{text}'{more}   esc back to the folder"), false));
+                *stale.lock().unwrap() = true;
+            }
+        });
+    }
+
+    /// Leave the find results for the plain folder.
+    pub fn end_find(&mut self) {
+        if self.find.take().is_some() {
+            self.find_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            *self.status.lock().unwrap() = None;
+            self.sel = 0;
+            self.reload();
+        }
+    }
+
     pub fn go(&mut self, dir: PathBuf) {
+        self.find = None;
+        self.find_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let from = self.selected().map(|e| e.name.clone()).unwrap_or_default();
         self.history.push((self.dir.clone(), from));
         self.dir = dir;
@@ -441,6 +536,9 @@ impl Files {
     }
 
     pub fn up(&mut self) {
+        if self.find.is_some() {
+            return self.end_find();
+        }
         let Some(parent) = self.dir.parent().map(Path::to_path_buf) else { return };
         let name = self.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         self.dir = parent;
@@ -745,6 +843,11 @@ impl Nan {
                     f.input = None;
                     match kind {
                         Input::Filter => {}
+                        Input::Find => {
+                            if !text.is_empty() {
+                                f.start_find(text);
+                            }
+                        }
                         Input::Rename => {
                             if let Some(p) = f.selected_path().filter(|_| !text.is_empty() && !text.contains('/')) {
                                 let to = f.dir.join(&text);
@@ -839,6 +942,7 @@ impl Nan {
         let page = 10;
         match sym {
             Keysym::Escape if !f.marked.is_empty() => f.marked.clear(),
+            Keysym::Escape if f.find.is_some() => f.end_find(),
             Keysym::Escape | Keysym::q => self.files = None,
             Keysym::Up | Keysym::k => f.move_sel(-1),
             Keysym::Down | Keysym::j => f.move_sel(1),
@@ -882,6 +986,7 @@ impl Nan {
                     f.refilter();
                 }
                 Some('/') => f.input = Some((Input::Filter, f.filter.clone())),
+                Some('f') | Some('F') => f.input = Some((Input::Find, f.find.clone().unwrap_or_default())),
                 Some('~') => f.go(home()),
                 Some('-') => f.back(),
                 Some('c') | Some('y') => {

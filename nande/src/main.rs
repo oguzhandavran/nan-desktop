@@ -483,7 +483,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     f.viewer = Some(viewer);
                 }
             }
-            if v.contains("openwith") {
+            if let Some(q) = v.split("find=").nth(1).and_then(|q| q.split_whitespace().next()) {
+                f.start_find(q.to_string());
+            }
+                        if v.contains("openwith") {
                 if let Some(path) = f.selected_path() {
                     let apps = launcher::handlers("image/png");
                     f.open_with = Some(files::OpenWith { path, mime: "image/png".into(), apps, sel: 1 });
