@@ -74,7 +74,7 @@ Gerçek, her gün kullanılabilir bir masaüstü ortamında olması gerekenler.
   sonra kilitle, sonra uyut. Video izlerken engellenmeli (idle inhibit)
 - [x] **P1** Kapak kapanınca kilitleyip uyutma; şarj azalınca uyarı ve uyku
 - [x] **P1** Klavye düzeni değiştirme (tr/us) ve bardaki gösterge
-- [ ] **P2** Ayarlar paneli: touchpad hızı, fare hızı, klavye tekrar hızı, düzen,
+- [x] **P2** Ayarlar paneli (`mod+s`, başlatıcıda "settings"): touchpad hızı, fare hızı, klavye tekrar hızı, düzen,
   ekran zaman aşımı. Değişiklikler yapılandırma dosyasına yazılmalı
 - [x] **P2** Gece ışığı (mavi ışık filtresi), saate göre (`mod+shift+b`, `[night_light]`)
 - [x] **P2** Güç profilleri (performans/dengeli/tasarruf, `powerprofilesctl`; güç menüsünde)

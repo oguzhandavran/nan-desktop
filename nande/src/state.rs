@@ -191,6 +191,7 @@ pub struct Nan {
     pub font_change: Option<f32>,
     /// Workspace switch wipe: started, direction, screen.
     pub transition: Option<(std::time::Instant, i32, usize)>,
+    pub settings: Option<crate::settings::Settings>,
     pub gamma: crate::gamma::Gamma,
     pub profiles: crate::profiles::Slot,
     /// Windows by last focus, newest first (alt+tab order).
@@ -365,6 +366,7 @@ impl Nan {
             font_px_default: 16.0,
             font_change: None,
             transition: None,
+            settings: None,
             gamma: Default::default(),
             profiles: Default::default(),
             mru: Vec::new(),

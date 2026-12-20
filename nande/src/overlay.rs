@@ -49,6 +49,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if let Some(sw) = &state.switcher {
             switcher(&mut g, state, sw);
         }
+        if let Some(s) = &state.settings {
+            settings_panel(&mut g, s);
+        }
         if let Some(d) = state.polkit.first() {
             polkit_dialog(&mut g, d);
         }
@@ -94,6 +97,94 @@ fn wipe(g: &mut Grid, t: f32, dir: i32) {
             g.put_bg(x, y, *ch, shade, BG);
         }
     }
+}
+
+// ── settings (mod+s) ──
+
+fn settings_panel(g: &mut Grid, s: &crate::settings::Settings) {
+    use crate::settings::{Kind, ITEMS};
+    let sections = {
+        let mut v: Vec<&str> = ITEMS.iter().map(|i| i.section).collect();
+        v.dedup();
+        v.len()
+    };
+    let want = (ITEMS.len() + sections * 2) as i32 + 5;
+    let Some(r) = crate::ui::open(g, 64, want, 40, 10, "settings", LINE_C) else {
+        return;
+    };
+    let (left, right) = (r.x + 3, r.x + r.w - 3);
+    // lines: section headers and items; scroll so the selection shows
+    let mut lines: Vec<Option<usize>> = Vec::new();
+    let mut last = "";
+    for (i, it) in ITEMS.iter().enumerate() {
+        if it.section != last {
+            if !lines.is_empty() {
+                lines.push(None);
+            }
+            lines.push(None);
+            last = it.section;
+        }
+        lines.push(Some(i));
+    }
+    let rows = (r.h - 5).max(1) as usize;
+    let at = lines.iter().position(|l| *l == Some(s.sel)).unwrap_or(0);
+    let first = at.saturating_sub(rows.saturating_sub(2));
+    let header_for = |idx: usize| -> Option<&'static str> {
+        // a None line followed by an item starts that item's section
+        lines.get(idx + 1).copied().flatten().map(|i| ITEMS[i].section)
+    };
+    for (row, li) in (first..lines.len()).take(rows).enumerate() {
+        let y = r.y + 2 + row as i32;
+        match lines[li] {
+            None => {
+                if let Some(sec) = header_for(li) {
+                    g.text(left, y, sec, ACCENT, None, right);
+                }
+            }
+            Some(i) => {
+                let item = &ITEMS[i];
+                let sel = i == s.sel;
+                let (fg, bg) = if sel { (BG, Some(FG)) } else { (FG, None) };
+                if sel {
+                    g.fill(CellRect::new(r.x + 1, y, r.w - 2, 1), ' ', BG, FG);
+                }
+                g.text(left + 2, y, item.label, fg, bg, right);
+                let vx = left + 24;
+                let editing = sel && s.input.is_some();
+                let shown = if editing { s.input.clone().unwrap_or_default() } else { s.shown(item) };
+                match (item.kind, s.fraction(item)) {
+                    (Kind::Int(..) | Kind::Float(..), Some(f)) if !editing => {
+                        let w = 14;
+                        let k = (f.clamp(0.0, 1.0) * (w - 1) as f64).round() as i32;
+                        for t in 0..w {
+                            let ch = if t == k { '●' } else { '─' };
+                            g.put_bg(vx + t, y, ch, if sel { BG } else if t == k { ACCENT } else { DIM }, bg.unwrap_or(BG));
+                        }
+                        g.text(vx + w + 2, y, &shown, if sel { BG } else { MID }, bg, right);
+                    }
+                    (Kind::Bool(_), _) => {
+                        let on = shown == "on";
+                        let c = if sel { BG } else if on { ACCENT } else { MID };
+                        g.text(vx, y, if on { "[x] on" } else { "[ ] off" }, c, bg, right);
+                    }
+                    (Kind::Choice(..), _) => {
+                        g.text(vx, y, &format!("< {shown} >"), if sel { BG } else { ACCENT }, bg, right);
+                    }
+                    _ => {
+                        let x = g.text(vx, y, &shown, if sel { BG } else { ACCENT }, bg, right);
+                        if editing {
+                            g.put_bg(x, y, ' ', BG, ACCENT);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(e) = &s.error {
+        g.text(left, r.y + r.h - 2, e, RED, None, right);
+    }
+    let hint = if s.input.is_some() { " enter save  esc cancel  (empty = default) " } else { " up/down pick  left/right change  enter edit  esc close " };
+    crate::ui::hint(g, r, hint);
 }
 
 // ── polkit password ──

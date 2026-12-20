@@ -39,6 +39,8 @@ pub enum Action {
     PolkitKey(Keysym, Option<char>),
     /// +1 bigger, -1 smaller, 0 back to the configured size
     FontZoom(i32),
+    Settings,
+    SettingsKey(Keysym, Option<char>),
     SwitcherKey(Keysym),
     SwitcherCommit,
     /// Keep the screen awake (no blanking, locking or suspend while idle).
@@ -164,6 +166,7 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (false, Keysym::grave) | (false, Keysym::quotedbl) => Action::Scratchpad,
         (false, Keysym::u) => Action::FocusUrgent,
         (false, Keysym::BackSpace) => Action::WorkspaceBack,
+        (false, Keysym::s) => Action::Settings,
         (_, Keysym::minus) | (_, Keysym::KP_Subtract) => Action::FontZoom(-1),
         (_, Keysym::equal) | (_, Keysym::plus) | (_, Keysym::asterisk) | (_, Keysym::KP_Add) => Action::FontZoom(1),
         (false, Keysym::_0) => Action::FontZoom(0),
@@ -303,6 +306,14 @@ impl Nan {
                             let typed = handle.modified_sym();
                             return if pressed {
                                 FilterResult::Intercept(Action::LauncherKey(typed, typed.key_char(), mods.ctrl))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
+                        if state.settings.is_some() && !matches!(bound, Some(Action::Settings)) {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::SettingsKey(typed, typed.key_char()))
                             } else {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
@@ -675,6 +686,14 @@ impl Nan {
             Action::Workspace(i) => self.view(i),
             Action::ReleaseShortcuts => self.release_shortcuts(),
             Action::NightLight => self.toggle_night_light(),
+            Action::Settings => {
+                self.toggle_settings();
+                return;
+            }
+            Action::SettingsKey(sym, ch) => {
+                self.settings_key(sym, ch);
+                return;
+            }
             Action::FontZoom(step) => {
                 self.font_zoom(step);
                 return;

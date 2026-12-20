@@ -133,6 +133,16 @@ fn extras(query: &str) -> Vec<Entry> {
     if q.starts_with('/') || q.starts_with('~') {
         return files(q);
     }
+    // NaNDE's own settings panel
+    let lq = q.to_lowercase();
+    if lq.len() >= 3 && ["settings", "ayarlar", "preferences"].iter().any(|w| w.starts_with(&lq)) {
+        return vec![Entry {
+            label: "NaNDE settings".into(),
+            detail: "touchpad, keyboard, idle, look".into(),
+            cmd: vec!["nande".into(), "msg".into(), "settings".into()],
+            complete: None,
+        }];
+    }
     if let Some(v) = crate::calc::eval(q) {
         let text = crate::calc::show(v);
         return vec![Entry {

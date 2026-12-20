@@ -27,6 +27,7 @@ mod shot;
 mod desktop;
 mod figlet;
 mod segclock;
+mod settings;
 mod switcher;
 mod weather;
 mod wallpaper;
@@ -411,6 +412,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 TimeoutAction::Drop
             })?;
+        }
+        if v.contains("settings") {
+            state.settings = Some(settings::Settings::open());
         }
         if v.contains("clip") {
             state.clip_panel = Some(0);
