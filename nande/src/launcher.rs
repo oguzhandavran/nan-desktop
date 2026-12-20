@@ -54,7 +54,7 @@ impl Launcher {
         self.extra = extras(&self.query);
         // a path or a command: no app list
         let t = self.query.trim_start();
-        if t.starts_with('/') || t.starts_with('~') || t.starts_with('>') {
+        if t.starts_with('/') || t.starts_with('~') || t.starts_with('>') || t.starts_with(':') {
             self.results.clear();
             self.selected = self.selected.min(self.extra.len().saturating_sub(1));
             return;
@@ -132,6 +132,25 @@ fn extras(query: &str) -> Vec<Entry> {
     }
     if q.starts_with('/') || q.starts_with('~') {
         return files(q);
+    }
+    // ":heart": emoji, copied and typed into the window that had focus
+    if let Some(e) = q.strip_prefix(':') {
+        return crate::emoji::search(e, 40)
+            .into_iter()
+            .map(|(ch, names)| Entry {
+                // the variation selector (U+FE0F) would show as an empty cell
+                label: format!("{}  {}", ch.replace('\u{fe0f}', ""), names.split(' ').take(3).collect::<Vec<_>>().join(" ")),
+                detail: "copy and type".into(),
+                cmd: vec![
+                    "/bin/sh".into(),
+                    "-c".into(),
+                    r#"printf %s "$1" | wl-copy; sleep 0.15; command -v wtype >/dev/null && wtype -- "$1""#.into(),
+                    "emoji".into(),
+                    ch.into(),
+                ],
+                complete: None,
+            })
+            .collect();
     }
     // NaNDE's own settings panel
     let lq = q.to_lowercase();

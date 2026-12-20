@@ -524,7 +524,7 @@ fn launcher(g: &mut Grid, state: &Nan) {
         g.text(r.x + 2, r.y + 3, msg, MID, None, right);
     }
     let foot = if l.query.is_empty() {
-        format!(" {} apps   = sums   ~/ files   > command   esc close ", l.results.len())
+        format!(" {} apps   = sums   ~/ files   > command   :emoji   esc close ", l.results.len())
     } else {
         format!(" {} apps  enter run  tab into folder  esc close ", l.results.len())
     };

@@ -7,6 +7,7 @@ mod claude;
 mod config;
 mod dropdown;
 mod files;
+mod emoji;
 mod gamma;
 mod tasks;
 mod ipc;

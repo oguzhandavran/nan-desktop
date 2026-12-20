@@ -175,6 +175,8 @@ pub struct Raster {
     font: fontdue::Font,
     /// For characters the main font lacks (Turkish letters, ° · in pixel fonts).
     fallback: Option<(fontdue::Font, f32)>,
+    /// Fonts fontconfig picked for characters neither font has (emoji, CJK).
+    extra: Vec<(String, fontdue::Font, Vec<u8>)>,
     /// Pixel fonts: no antialiasing, every pixel fully on or off.
     crisp: bool,
     px: f32,
@@ -220,6 +222,7 @@ impl Raster {
         Ok(Self {
             font,
             fallback,
+            extra: Vec::new(),
             crisp,
             px,
             cell_w,
@@ -297,13 +300,43 @@ impl Raster {
             return;
         }
         let px_size = self.px;
+        let c = cell.ch;
+        if !self.cache.contains_key(&c) {
+            let has = |f: &fontdue::Font| f.lookup_glyph_index(c) != 0;
+            if !has(&self.font) && !self.fallback.as_ref().is_some_and(|(f, _)| has(f)) && !self.extra.iter().any(|(_, f, _)| has(f)) {
+                if let Some(path) = fc_match(c).filter(|p| !self.extra.iter().any(|(q, _, _)| q == p)) {
+                    if let Ok(bytes) = std::fs::read(&path) {
+                        if let Ok(f) = fontdue::Font::from_bytes(bytes.as_slice(), fontdue::FontSettings::default()) {
+                            self.extra.push((path, f, bytes));
+                        }
+                    }
+                }
+            }
+        }
         let font = &self.font;
         let fallback = &self.fallback;
+        let extra = &self.extra;
         let crisp = self.crisp;
+        let baseline = self.baseline;
         let (m, bitmap) = self.cache.entry(cell.ch).or_insert_with(|| {
-            let (m, mut bmp) = match fallback {
-                Some((fb, fpx)) if font.lookup_glyph_index(cell.ch) == 0 => fb.rasterize(cell.ch, *fpx),
-                _ => font.rasterize(cell.ch, px_size),
+            let has = |f: &fontdue::Font| f.lookup_glyph_index(c) != 0;
+            let (m, mut bmp) = if has(font) {
+                font.rasterize(c, px_size)
+            } else if let Some((fb, fpx)) = fallback.as_ref().filter(|(f, _)| has(f)) {
+                fb.rasterize(c, *fpx)
+            } else if let Some((_, f, bytes)) = extra.iter().find(|(_, f, _)| has(f)) {
+                let (m, bmp) = f.rasterize(c, px_size * 0.85);
+                if m.width == 0 {
+                    // a bitmap font (color emoji): drawn in one color like the rest
+                    match color_glyph(bytes, c, m, cw, ch, baseline) {
+                        Some(g) => return g,
+                        None => (m, bmp),
+                    }
+                } else {
+                    (m, bmp)
+                }
+            } else {
+                font.rasterize(c, px_size)
             };
             if crisp {
                 bmp.iter_mut().for_each(|a| *a = if *a >= 110 { 255 } else { 0 });
@@ -321,6 +354,45 @@ impl Raster {
             }
         }
     }
+}
+
+/// A glyph from a font's embedded PNG (Noto Color Emoji): scaled into the cell,
+/// its color turned into coverage so bright parts show and dark details stay dark.
+fn color_glyph(bytes: &[u8], c: char, mut m: fontdue::Metrics, cw: i32, ch: i32, baseline: i32) -> Option<(fontdue::Metrics, Vec<u8>)> {
+    let face = ttf_parser::Face::parse(bytes, 0).ok()?;
+    let gid = face.glyph_index(c)?;
+    let img = face.glyph_raster_image(gid, u16::MAX)?;
+    if img.format != ttf_parser::RasterImageFormat::PNG {
+        return None;
+    }
+    let rgba = image::load_from_memory(img.data).ok()?.to_rgba8();
+    let scale = (cw as f32 / rgba.width() as f32).min(ch as f32 * 0.9 / rgba.height() as f32);
+    let w = (rgba.width() as f32 * scale).round().max(1.0) as u32;
+    let h = (rgba.height() as f32 * scale).round().max(1.0) as u32;
+    let small = image::imageops::resize(&rgba, w, h, image::imageops::FilterType::Triangle);
+    let cov = small
+        .pixels()
+        .map(|p| {
+            let [r, g, b, a] = p.0;
+            let lum = (0.3 * r as f32 + 0.59 * g as f32 + 0.11 * b as f32) / 255.0;
+            (a as f32 * (0.3 + 0.7 * lum)).min(255.0) as u8
+        })
+        .collect();
+    m.width = w as usize;
+    m.height = h as usize;
+    m.xmin = (cw - w as i32) / 2;
+    m.ymin = baseline - h as i32 - (ch - h as i32) / 2;
+    Some((m, cov))
+}
+
+/// Ask fontconfig which installed font has `c`.
+fn fc_match(c: char) -> Option<String> {
+    let out = std::process::Command::new("fc-match")
+        .args(["-f", "%{file}", &format!(":charset={:x}", c as u32)])
+        .output()
+        .ok()?;
+    let path = String::from_utf8(out.stdout).ok()?;
+    (!path.is_empty() && std::path::Path::new(&path).exists()).then_some(path)
 }
 
 /// Box drawing / block elements. Returns false for anything else.

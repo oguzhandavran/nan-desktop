@@ -7,6 +7,7 @@ license = "MIT"
 
 [dependencies]
 fontdue = "0.9"
+ttf-parser = "0.25"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
