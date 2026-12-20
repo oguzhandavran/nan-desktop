@@ -52,7 +52,7 @@ uygulamaların olgunlaşması.
 - [x] **P2** Uygulama başına ses düzeyi (ses panelinde çalan uygulamalar)
 - [x] **P3** Ekran büyüteci ve yüksek karşıtlık teması (erişilebilirlik)
 - [ ] **P3** Ekran klavyesi (dokunmatik ekranlar için)
-- [ ] **P3** Disk kullanımı görünümü (hangi klasör ne kadar yer kaplıyor)
+- [x] **P3** Disk kullanımı görünümü (hangi klasör ne kadar yer kaplıyor): dosyalarda `s`
 
 ## 4. Yerleşik uygulamalar
 

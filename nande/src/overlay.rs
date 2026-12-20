@@ -667,6 +667,12 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     }
 
     // the folder
+    let usage = f.usage.as_ref().map(|u| {
+        let u = u.lock().unwrap();
+        // shares are of what is listed (hidden entries count only when shown)
+        let total: u64 = f.shown.iter().filter_map(|i| u.sizes.get(&f.entries[*i].name)).sum();
+        (u.sizes.clone(), total)
+    });
     let first = f.sel.saturating_sub(rows.saturating_sub(1));
     let name_w = (lw - 22).max(8);
     for (row, &ei) in f.shown.iter().skip(first).take(rows).enumerate() {
@@ -690,10 +696,35 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         };
         let name = if e.dir { format!("{mark}{shown_name}/") } else if e.link { format!("{mark}{shown_name}@") } else { format!("{mark}{shown_name}") };
         g.text(lx, y, &name, fg, bg, lx + name_w);
-        let size = if e.dir { String::new() } else { human(e.size) };
         let dim = if sel && focus { BG } else { MID };
-        g.text(lx + name_w + 1, y, &format!("{size:>7}"), dim, bg, lx + lw);
-        g.text(lx + lw - 13, y, &when(e.modified), dim, bg, lx + lw);
+        match &usage {
+            Some((sizes, total)) => {
+                // disk usage: what it holds, and a bar of its share
+                let n = sizes.get(&e.name).copied();
+                let size = n.map(human).unwrap_or_else(|| "..".into());
+                g.text(lx + name_w + 1, y, &format!("{size:>7}"), dim, bg, lx + lw);
+                let share = match (n, total) {
+                    (Some(n), t) if *t > 0 => n as f64 / *t as f64,
+                    _ => 0.0,
+                };
+                let w = 8;
+                let k = (share * w as f64).round() as i32;
+                for t in 0..w {
+                    let full = t < k;
+                    let c = if sel && focus { BG } else if full { ACCENT } else { DIM };
+                    match bg {
+                        Some(b) => g.put_bg(lx + lw - 13 + t, y, if full { '█' } else { '░' }, c, b),
+                        None => g.put(lx + lw - 13 + t, y, if full { '█' } else { '░' }, c),
+                    }
+                }
+                g.text(lx + lw - 4, y, &format!("{:>3.0}%", share * 100.0), dim, bg, lx + lw);
+            }
+            None => {
+                let size = if e.dir { String::new() } else { human(e.size) };
+                g.text(lx + name_w + 1, y, &format!("{size:>7}"), dim, bg, lx + lw);
+                g.text(lx + lw - 13, y, &when(e.modified), dim, bg, lx + lw);
+            }
+        }
     }
     if f.shown.is_empty() {
         let msg = crate::i18n::t(if f.filter.is_empty() { "empty folder" } else { "nothing matches" });
@@ -779,6 +810,14 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
             (Some((c, cut)), _) => crate::i18n::tf("{} items   {} {} (v pastes)", &[&n.to_string(), &c.len().to_string(), crate::i18n::t(if *cut { "cut" } else { "copied" })]),
             _ => crate::i18n::tf("{} items", &[&n.to_string()]),
         };
+        let info = match &usage {
+            Some((_, total)) => {
+                let done = f.usage.as_ref().is_some_and(|u| u.lock().unwrap().done);
+                let key = if done { "{}   {} in all (s closes)" } else { "{}   {} so far, measuring.." };
+                crate::i18n::tf(key, &[&info, &human(*total)])
+            }
+            None => info,
+        };
         g.text(r.x + 3, y, &info, MID, None, right_edge);
     }
     if let Some(p) = &f.props {
@@ -791,7 +830,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     } else if f.pane == Pane::Places {
         crate::ui::hint(g, r, "enter open  u eject disk  tab back to the folder  esc close");
     } else {
-        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  . hidden  t terminal  tab places");
+        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  s sizes  . hidden  t terminal  tab places");
     }
 }
 

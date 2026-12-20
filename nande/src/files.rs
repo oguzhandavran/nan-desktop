@@ -263,7 +263,26 @@ impl Props {
     }
 }
 
+/// What each entry of a folder holds on disk, measured in a thread.
+#[derive(Default)]
+pub struct Usage {
+    pub dir: PathBuf,
+    pub sizes: std::collections::HashMap<String, u64>,
+    pub done: bool,
+    changed: bool,
+}
+
+#[cfg(test)]
+impl Usage {
+    pub fn total(&self) -> u64 {
+        self.sizes.values().sum()
+    }
+}
+
 pub struct Files {
+    /// the disk usage view (s): entries sort by what they hold
+    pub usage: Option<Arc<Mutex<Usage>>>,
+    usage_gen: Arc<std::sync::atomic::AtomicUsize>,
     pub props: Option<Props>,
     pub open_with: Option<OpenWith>,
     pub progress: Shared,
@@ -503,6 +522,8 @@ pub fn when(t: Option<SystemTime>) -> String {
 impl Files {
     pub fn open(dir: Option<PathBuf>) -> Self {
         let mut f = Files {
+            usage: None,
+            usage_gen: Arc::default(),
             props: None,
             progress: Arc::default(),
             picture: Arc::default(),
@@ -556,6 +577,9 @@ impl Files {
                 self.say(format!("{}: {e}", self.dir.display()), true);
             }
         }
+        if self.usage.as_ref().is_some_and(|u| u.lock().unwrap().dir != self.dir) {
+            self.start_usage();
+        }
         self.refilter();
         if let Some(name) = keep {
             self.select_name(&name);
@@ -573,6 +597,13 @@ impl Files {
             .filter(|(_, e)| f.is_empty() || e.name.to_lowercase().contains(&f))
             .map(|(i, _)| i)
             .collect();
+        if let Some(u) = self.usage.as_ref().filter(|_| self.find.is_none()) {
+            let u = u.lock().unwrap();
+            if u.dir == self.dir {
+                let size = |i: &usize| u.sizes.get(&self.entries[*i].name).copied().unwrap_or(0);
+                self.shown.sort_by_key(|i| std::cmp::Reverse(size(i)));
+            }
+        }
         self.sel = self.sel.min(self.shown.len().saturating_sub(1));
     }
 
@@ -706,6 +737,54 @@ impl Files {
             self.sel = 0;
             self.reload();
         }
+    }
+
+    /// Turn the disk usage view on or off.
+    pub fn toggle_usage(&mut self) {
+        let keep = self.selected().map(|e| e.name.clone());
+        if self.usage.take().is_some() {
+            self.usage_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        } else {
+            self.start_usage();
+        }
+        self.refilter();
+        if let Some(name) = keep {
+            self.select_name(&name);
+        }
+    }
+
+    /// Measure every entry of the folder, biggest files first known.
+    fn start_usage(&mut self) {
+        use std::sync::atomic::Ordering;
+        let gen = self.usage_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let usage = Arc::new(Mutex::new(Usage { dir: self.dir.clone(), ..Default::default() }));
+        self.usage = Some(usage.clone());
+        let live = self.usage_gen.clone();
+        let dir = self.dir.clone();
+        let entries: Vec<(String, bool, u64)> = self.entries.iter().map(|e| (e.name.clone(), e.dir && !e.link, e.size)).collect();
+        {
+            // files are known at once
+            let mut u = usage.lock().unwrap();
+            for (name, is_dir, size) in &entries {
+                if !is_dir {
+                    u.sizes.insert(name.clone(), *size);
+                }
+            }
+        }
+        std::thread::spawn(move || {
+            for (name, _, _) in entries.iter().filter(|e| e.1) {
+                if live.load(Ordering::SeqCst) != gen {
+                    return;
+                }
+                let n = tree_size(&dir.join(name));
+                let mut u = usage.lock().unwrap();
+                u.sizes.insert(name.clone(), n);
+                u.changed = true;
+            }
+            let mut u = usage.lock().unwrap();
+            u.done = true;
+            u.changed = true;
+        });
     }
 
     pub fn go(&mut self, dir: PathBuf) {
@@ -1532,6 +1611,7 @@ impl Nan {
                     f.refilter();
                 }
                 Some('/') => f.input = Some((Input::Filter, f.filter.clone())),
+                Some('s') | Some('S') => f.toggle_usage(),
                 Some('f') | Some('F') => f.input = Some((Input::Find, f.find.clone().unwrap_or_default())),
                 Some('~') => f.go(home()),
                 Some('-') => f.back(),
@@ -1718,6 +1798,14 @@ impl Nan {
             if std::mem::take(&mut *f.stale.lock().unwrap()) {
                 f.reload();
             }
+            let resort = f.usage.as_ref().is_some_and(|u| std::mem::take(&mut u.lock().unwrap().changed));
+            if resort {
+                let keep = f.selected().map(|e| e.name.clone());
+                f.refilter();
+                if let Some(name) = keep {
+                    f.select_name(&name);
+                }
+            }
         }
     }
 }
@@ -1879,5 +1967,30 @@ mod tests {
     fn sizes() {
         assert_eq!(human(512), "512B");
         assert_eq!(human(1536), "1.5K");
+    }
+
+    #[test]
+    fn usage_sorts_by_size() {
+        let dir = std::env::temp_dir().join(format!("nande-usage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("big/inner")).unwrap();
+        std::fs::write(dir.join("big/inner/a"), vec![0u8; 50_000]).unwrap();
+        std::fs::write(dir.join("small"), vec![0u8; 10]).unwrap();
+        std::fs::write(dir.join("mid"), vec![0u8; 1000]).unwrap();
+        let mut f = Files::open(Some(dir.clone()));
+        f.toggle_usage();
+        for _ in 0..200 {
+            if f.usage.as_ref().unwrap().lock().unwrap().done {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        f.refilter();
+        let names: Vec<&str> = f.shown.iter().map(|i| f.entries[*i].name.as_str()).collect();
+        assert_eq!(names, ["big", "mid", "small"]);
+        assert_eq!(f.usage.as_ref().unwrap().lock().unwrap().total(), 51_010);
+        f.toggle_usage();
+        assert!(f.usage.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
