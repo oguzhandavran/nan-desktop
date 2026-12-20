@@ -1226,6 +1226,15 @@ impl Nan {
                         }
                     }
                 }
+                // the full path(s) to the clipboard
+                Some('Y') => {
+                    let paths: Vec<String> = f.targets().iter().map(|p| p.to_string_lossy().into_owned()).collect();
+                    if !paths.is_empty() {
+                        let text = paths.join("\n");
+                        f.say(if paths.len() == 1 { format!("copied {text}") } else { format!("{} paths copied", paths.len()) }, false);
+                        self.spawn(&["wl-copy".into(), "--".into(), text]);
+                    }
+                }
                 // bookmark this folder (shared with GTK file dialogs)
                 Some('b') | Some('B') => {
                     let dir = f.dir.clone();

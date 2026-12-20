@@ -62,7 +62,7 @@ what is done and what is next is in [ROADMAP.md](ROADMAP.md).
 | `ctrl+Print` | start / stop screen recording (wf-recorder, desktop audio) |
 | `mod+-`, `mod+=` (`mod+*` on tr), `mod+0` | smaller, bigger, default font |
 | `mod+s` | settings: touchpad, keyboard, idle, look, night light (written to config.toml) |
-| `mod+e` | files: browse, open, view (i), edit (e), open with (o), pack into zip / extract archive (a), bookmark folder (b, shared with GTK), copy/cut/paste, trash (in the trash: r restores, d deletes for good), rename, new folder, filter (/), find below (f), terminal here, eject (u) |
+| `mod+e` | files: browse, open, view (i), edit (e), open with (o), pack into zip / extract archive (a), bookmark folder (b, shared with GTK), copy/cut/paste, copy path (Y), trash (in the trash: r restores, d deletes for good), rename, new folder, filter (/), find below (f), terminal here, eject (u) |
 | `ctrl+shift+esc` | tasks: running programs by cpu or memory, filter, end one |
 | `mod+shift+x` | color picker: click a pixel, its `#rrggbb` is copied |
 | `mod+p` | displays: resolution, rotation, placement, on/off (reverts in 15 s unless kept) |
