@@ -51,6 +51,8 @@ pub enum Action {
     Edit(Option<String>),
     /// the files panel at a folder, or with a file selected (`files <path>`)
     FilesAt(String),
+    /// pin / unpin the desktop folder
+    DeskPin,
     /// a picture in the viewer (`view <path>`)
     View(String),
     /// A key for the picture viewer.
@@ -480,6 +482,8 @@ impl Nan {
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.bar_click(event.button_code()) => {}
             InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.desk_click(event.button_code()) => {}
+            InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.lock.is_none() && self.toast_click() => {}
             InputEvent::PointerButton { event, .. } => {
                 // a release ends a drag and is still forwarded, so a client's implicit grab ends too
@@ -551,7 +555,7 @@ impl Nan {
             InputEvent::PointerAxis { event, .. } => {
                 // over the bar: the wheel turns the volume or walks the workspaces
                 let v = event.amount_v120(Axis::Vertical).map(|v| v * 15.0 / 120.0).or_else(|| event.amount(Axis::Vertical)).unwrap_or(0.0);
-                if self.bar_scroll(v) || (v != 0.0 && (self.image_wheel(v, self.seat.get_keyboard().is_some_and(|k| k.modifier_state().ctrl)) || self.editor_wheel(v) || self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v))) {
+                if self.bar_scroll(v) || (v != 0.0 && (self.image_wheel(v, self.seat.get_keyboard().is_some_and(|k| k.modifier_state().ctrl)) || self.editor_wheel(v) || self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v) || self.desk_wheel(v))) {
                     return;
                 }
                 let source = event.source();
@@ -1007,6 +1011,10 @@ impl Nan {
             }
             Action::Edit(path) => {
                 self.open_editor(path.map(|p| crate::config::path_arg(&p)));
+                return;
+            }
+            Action::DeskPin => {
+                self.toggle_desk_pin();
                 return;
             }
             Action::FilesAt(path) => {

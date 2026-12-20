@@ -149,6 +149,10 @@ pub struct General {
     pub language: Option<String>,
     /// Variable refresh rate: "off" (default), "on", or "games" (fullscreen windows).
     pub vrr: Option<String>,
+    /// The desktop folder at the left edge: "tree" (default), "graph" or "off".
+    pub desk: Option<String>,
+    /// Keep windows off it (else they cover it).
+    pub desk_pin: bool,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -605,6 +609,7 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "zoom_out" => Action::Zoom(-1),
         "zoom_reset" => Action::Zoom(0),
         "settings" => Action::Settings,
+        "desk_pin" => Action::DeskPin,
         "files" => match name.split_once(char::is_whitespace).map(|(_, p)| p.trim()).filter(|p| !p.is_empty()) {
             Some(p) => Action::FilesAt(p.to_string()),
             None => Action::Files,

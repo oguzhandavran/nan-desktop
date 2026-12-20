@@ -45,11 +45,19 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         }
     }
 
+    // the desktop folder at the left edge (under the windows unless pinned)
+    let desk = state.desk_rect(si);
+    if let (Some((r, view)), Some(d)) = (desk, state.desk.as_ref()) {
+        d.draw(&mut g, r, view);
+    }
+
     bar(&mut g, state, si);
 
-    // the clock panel steps aside while a centered panel is open
+    // the clock panel steps aside while a centered panel is open; it centres
+    // in the room right of the desktop folder
     if screen.tiles.is_empty() && !(si == state.active && state.modal_open()) {
-        empty_workspace(&mut g, state, screen.workspace);
+        let left = desk.map(|(r, _)| r.x + r.w + 1).unwrap_or(0);
+        empty_workspace(&mut g, state, screen.workspace, left);
     }
 
     for t in screen.tiles.iter().filter(|t| !t.floating && !t.fullscreen) {
@@ -362,7 +370,7 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
 
 // ── empty workspace: a big ASCII clock in a panel ──
 
-fn empty_workspace(g: &mut Grid, state: &Nan, ws: usize) {
+fn empty_workspace(g: &mut Grid, state: &Nan, ws: usize, left: i32) {
     let clock = crate::segclock::SMALL;
     let now = crate::clock::now();
     let blink = now.timestamp_subsec_millis() < 500;
@@ -374,7 +382,11 @@ fn empty_workspace(g: &mut Grid, state: &Nan, ws: usize) {
     }
     let tw = clock.width(&time);
     let (w, h) = ((tw + 10).max(hint.chars().count() as i32 + 6), clock.height() + 9);
-    let x0 = (g.cols - w) / 2;
+    // beside the desktop folder, or not at all when it does not fit there
+    if left > 0 && g.cols - left < w + 2 {
+        return;
+    }
+    let x0 = if left > 0 { left + (g.cols - left - w) / 2 } else { (g.cols - w) / 2 };
     let y0 = (g.rows - h) / 2;
     if x0 < 1 || y0 < 3 {
         return;

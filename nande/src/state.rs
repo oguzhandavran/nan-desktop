@@ -144,6 +144,8 @@ pub struct Nan {
     pub notify_conn: Option<zbus::blocking::Connection>,
     /// FileManager1 and the FileChooser portal (xdg.rs)
     pub xdg_conns: Vec<zbus::blocking::Connection>,
+    /// The desktop folder at the left edge (desk.rs)
+    pub desk: Option<crate::desk::Desk>,
     pub stats: Stats,
     pub osd: crate::media::OsdSlot,
     pub lock: Option<crate::lock::Lock>,
@@ -405,6 +407,7 @@ impl Nan {
             notifications: Vec::new(),
             notify_conn: None,
             xdg_conns: Vec::new(),
+            desk: None,
             stats: Stats::new(),
             osd: Default::default(),
             lock: None,
@@ -749,6 +752,11 @@ impl Nan {
                 if let Some(tl) = t.window.toplevel() {
                     crate::protocols::prefer_scale(tl.wl_surface(), scale);
                 }
+            }
+            // a pinned desktop folder keeps windows off the left edge
+            let desk = self.desk_reserve(si);
+            if desk > 0 {
+                self.screens[si].reserved[3] = self.screens[si].reserved[3].max(desk);
             }
             // windows make room for the on-screen keyboard
             if self.osk.as_ref().is_some_and(|o| o.screen == si) {

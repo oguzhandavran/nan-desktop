@@ -165,6 +165,15 @@ nande msg view ~/a.png        # the picture viewer
 nande msg press Return        # a key for the open files panel
 ```
 
+### The desktop folder
+
+The desktop folder (`XDG_DESKTOP_DIR`) shows at the left edge of the first screen, as an
+ASCII tree (`general.desk = "tree"`) or a graph of nodes and links (`"graph"`; open folders
+fan out beside their node). Click a folder to open or close it, double click opens a file with
+its default app or a folder in the files panel, right click shows it in the files panel, drag
+carries it into an app, the wheel scrolls. Windows cover it unless `desk_pin = true` (or the
+`desk_pin` action) keeps them off. It follows the folder as files come and go.
+
 ### Default apps and file dialogs
 
 In a NaNDE session the built-in tools are the default apps: `nande-files.desktop`

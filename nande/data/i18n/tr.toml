@@ -637,3 +637,5 @@
 "enter: choose   space: mark several   esc: cancel" = "enter: seç   boşluk: birden çok işaretle   esc: iptal"
 "enter: choose   esc: cancel" = "enter: seç   esc: iptal"
 "← up  n folder  / filter  f find  . hidden  tab places" = "← yukarı  n klasör  / süz  f bul  . gizli  tab yerler"
+"desktop folder" = "masaüstü klasörü"
+"keep windows off it" = "pencereler üstüne binmesin"
