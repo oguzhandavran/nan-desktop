@@ -213,6 +213,7 @@ pub struct Nan {
     /// wheel travel over the bar not yet turned into a step
     pub bar_scroll_acc: f64,
     pub printing: std::sync::Arc<std::sync::Mutex<crate::printers::Printing>>,
+    pub updates: std::sync::Arc<std::sync::Mutex<crate::updates::Updates>>,
     /// Printers already reported as stopped.
     pub printers_told: Vec<String>,
     pub gamma: crate::gamma::Gamma,
@@ -290,6 +291,8 @@ pub enum BarHit {
     Record,
     /// The weather: opens the weather panel.
     Weather,
+    /// "upd N": opens a terminal that upgrades.
+    Updates,
 }
 
 impl Nan {
@@ -409,6 +412,7 @@ impl Nan {
             dash_hits: Default::default(),
             sticky: Vec::new(),
             printing: Default::default(),
+            updates: Default::default(),
             printers_told: Vec::new(),
             gamma: Default::default(),
             profiles: Default::default(),

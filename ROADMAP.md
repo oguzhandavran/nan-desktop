@@ -41,7 +41,7 @@ uygulamaların olgunlaşması.
 
 - [x] **P1** Türkçe arayüz: bütün paneller, ipuçları ve bildirimler için `tr` / `en` dil dosyaları,
   `LANG`'a göre seçilsin
-- [ ] **P2** Güncelleme bildirimi: `checkupdates` ile barda `upd N`, tıklayınca terminalde
+- [x] **P2** Güncelleme bildirimi: `checkupdates` ile barda `upd N`, tıklayınca terminalde
   `sudo pacman -Syu` (ya da `paru`)
 - [ ] **P2** Ekran görüntüsü düzenleme: bölge seçtikten sonra ok, kutu, yazı, bulanıklaştırma
 - [ ] **P2** Kısayol düzenleyici: ayarlarda kısayolları görme ve yeniden atama, çakışma uyarısı

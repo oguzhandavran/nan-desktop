@@ -243,6 +243,12 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
         parts.push(("awake".into(), ACCENT, 5, Some(BarHit::Caffeine)));
     }
     {
+        let n = state.updates.lock().unwrap().total();
+        if n > 0 {
+            parts.push((format!("upd {n}"), SUBTLE, 3, Some(BarHit::Updates)));
+        }
+    }
+    {
         let jobs = state.printing.lock().unwrap().jobs;
         if jobs > 0 {
             parts.push((format!("print {jobs}"), SUBTLE, 3, None));

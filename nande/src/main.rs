@@ -64,6 +64,7 @@ mod render;
 mod state;
 mod stats;
 mod udev;
+mod updates;
 mod winit;
 mod xwayland;
 
@@ -316,6 +317,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?;
     }
     printers::start(state.printing.clone());
+    if !nested {
+        updates::start(state.updates.clone());
+    }
     // removable disks: mount and tell
     if state.config.general.automount.unwrap_or(true) && (!nested || std::env::var_os("NANDE_DISKS").is_some()) {
         let (tx, rx) = channel::channel::<disks::Event>();

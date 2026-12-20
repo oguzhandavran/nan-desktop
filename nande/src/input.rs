@@ -1545,6 +1545,7 @@ impl Nan {
             BarHit::Workspace(i) => self.view(i),
             BarHit::Minimized => self.restore(),
             BarHit::Clock => self.run(Action::Calendar),
+            BarHit::Updates => self.run_updates(),
             BarHit::Net(section) => self.run(Action::Net(section)),
             BarHit::Layout => self.next_layout(),
             BarHit::Media => {
