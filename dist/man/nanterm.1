@@ -60,7 +60,10 @@ focus the pane in that direction
 move the nearest divider
 .TP
 .B ctrl+shift+w
-close the pane; the window closes with its last pane
+close the pane; the window closes with its last pane. When a program is
+still running in it (a build, ssh, an editor) the first press only warns;
+press again to close, any other key keeps it. The same goes for a middle
+click on a tab and for closing the window.
 .PP
 Selecting with the mouse copies to the primary selection; a double click
 selects a word, a triple click a line.

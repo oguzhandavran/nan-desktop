@@ -231,6 +231,15 @@ impl Pane {
     fn cwd(&self) -> Option<std::path::PathBuf> {
         self.shell_pid.and_then(|p| std::fs::read_link(format!("/proc/{p}/cwd")).ok())
     }
+
+    /// A program the shell is running (its name), if any: closing would end it.
+    fn running(&self) -> Option<String> {
+        let pid = self.shell_pid?;
+        let kids = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")).ok()?;
+        let kid = kids.split_whitespace().next()?;
+        let name = std::fs::read_to_string(format!("/proc/{kid}/comm")).ok()?;
+        Some(name.trim().to_string())
+    }
 }
 
 struct Tab {
@@ -289,6 +298,9 @@ struct App {
     focused: bool,
     /// Searching the focused pane's scrollback (ctrl+shift+f).
     search: Option<Search>,
+    /// Closing panes with programs running waits for a second request:
+    /// the panes, and the line shown meanwhile.
+    confirm: Option<(Vec<usize>, String)>,
 }
 
 struct Search {
@@ -473,6 +485,23 @@ impl App {
             tab.root.split(at, id, side);
             tab.focus = id;
         });
+    }
+
+    /// Close panes the user asked to close. A program still running in one
+    /// (a build, ssh, an editor) asks first: the same request again closes.
+    fn request_close(&mut self, ids: Vec<usize>, again: &str) {
+        let busy: Vec<String> = ids.iter().filter_map(|id| self.panes.get(id)?.running()).collect();
+        let confirmed = self.confirm.as_ref().is_some_and(|(c, _)| *c == ids);
+        if busy.is_empty() || confirmed {
+            self.confirm = None;
+            for id in ids {
+                self.close_pane(id);
+            }
+            return;
+        }
+        let what = if busy.len() == 1 { busy[0].clone() } else { format!("{} programs", busy.len()) };
+        self.confirm = Some((ids, format!(" {what} running: {again} again closes, other keys keep it ")));
+        self.request_redraw();
     }
 
     /// A pane is gone (its shell exited, or ctrl+shift+w): its sibling or
@@ -700,6 +729,18 @@ impl App {
                 CursorShape::Beam => l.deco |= 8,
                 CursorShape::Underline => l.deco |= 16,
                 CursorShape::Hidden => {}
+            }
+        }
+        // a close waiting for confirmation, over the pane's last row
+        if let (Some((_, text)), true) = (&self.confirm, focused) {
+            let row = r.lines - 1;
+            let line: Vec<char> = text.chars().collect();
+            for col in 0..r.cols {
+                if !fits(row, col) {
+                    break;
+                }
+                let c = line.get(col).copied().unwrap_or(' ');
+                out[at(row, col)] = Look { c, fg: pal().bg, bg: pal().ansi[3], deco: 0 };
             }
         }
         // the search line over the pane's last row
@@ -1026,7 +1067,7 @@ impl App {
         match sym {
             Keysym::ISO_Left_Tab | Keysym::Tab => self.step_tab(-1),
             Keysym::T | Keysym::t => self.new_tab(),
-            Keysym::W | Keysym::w => self.close_pane(self.focus_id()),
+            Keysym::W | Keysym::w => self.request_close(vec![self.focus_id()], "ctrl+shift+w"),
             Keysym::E | Keysym::e => self.split(true),
             Keysym::O | Keysym::o => self.split(false),
             _ => return false,
@@ -1039,6 +1080,15 @@ impl App {
         let sym = ev.keysym;
         if self.search.is_some() {
             return self.search_key(&ev);
+        }
+        // a close waiting for its second request: any other key calls it off
+        let close_key = m.ctrl && m.shift && matches!(sym, Keysym::W | Keysym::w);
+        if self.confirm.is_some() && !close_key {
+            if !matches!(sym, Keysym::Shift_L | Keysym::Shift_R | Keysym::Control_L | Keysym::Control_R | Keysym::Alt_L | Keysym::Super_L) {
+                self.confirm = None;
+                self.request_redraw();
+            }
+            return;
         }
         if self.layout_key(sym) {
             return;
@@ -1253,9 +1303,7 @@ impl App {
                         if button == BTN_MIDDLE {
                             let mut ids = Vec::new();
                             self.tabs[i].root.leaves(&mut ids);
-                            for id in ids {
-                                self.close_pane(id);
-                            }
+                            self.request_close(ids, "a middle click");
                         } else {
                             self.go_tab(i);
                         }
@@ -1499,7 +1547,9 @@ impl OutputHandler for App {
 
 impl WindowHandler for App {
     fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {
-        self.exit = true;
+        // the window's close (mod+q): every pane, asking first if programs run
+        let ids: Vec<usize> = self.panes.keys().copied().collect();
+        self.request_close(ids, "closing");
     }
 
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window, configure: WindowConfigure, _: u32) {
@@ -1798,6 +1848,7 @@ fn main() {
         scroll_acc: 0.0,
         focused: false,
         search: None,
+        confirm: None,
     };
     let _ = &app.compositor;
 
