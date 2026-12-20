@@ -152,6 +152,10 @@ pub struct Nan {
     pub tab_hits: std::cell::RefCell<Vec<(usize, i32, i32, i32, usize)>>,
     /// Workspace overview click targets, drawn this frame: (cells, workspace, window row).
     pub overview_hits: std::cell::RefCell<Vec<(crate::grid::CellRect, usize, Option<usize>)>>,
+    /// where the overview shows windows live: (cells, window)
+    pub overview_thumbs: std::cell::RefCell<Vec<(crate::grid::CellRect, Window)>>,
+    /// a press on a window in the overview: (workspace, window), for dragging it elsewhere
+    pub overview_press: Option<(usize, usize)>,
     /// Mouse move/resize of a floating window in progress.
     pub drag: Option<Drag>,
     /// Exit code 75 tells nande-session to start the new binary.
@@ -393,6 +397,8 @@ impl Nan {
             bar_hits: Default::default(),
             tab_hits: Default::default(),
             overview_hits: Default::default(),
+            overview_thumbs: Default::default(),
+            overview_press: None,
             drag: None,
             restart: false,
             zoom: 1.0,

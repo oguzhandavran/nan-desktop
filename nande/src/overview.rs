@@ -45,8 +45,13 @@ impl Nan {
         // rows first (they sit inside boxes), then boxes, then the panel
         let hit = hits.iter().filter(|h| h.2.is_some()).find(|h| inside(&h.0)).or_else(|| hits.iter().filter(|h| h.2.is_none() && h.1 != usize::MAX).find(|h| inside(&h.0)));
         match hit {
-            Some(&(_, ws, win)) => {
-                let win = win.unwrap_or(self.workspaces[ws].focus);
+            // a window: going there or dragging it waits for the release
+            Some(&(_, ws, Some(win))) => {
+                self.overview = Some(Overview { ws, win });
+                self.overview_press = Some((ws, win));
+            }
+            Some(&(_, ws, None)) => {
+                let win = self.workspaces[ws].focus;
                 self.overview = Some(Overview { ws, win });
                 self.overview_key(Keysym::Return, None, false);
             }
@@ -54,6 +59,36 @@ impl Nan {
             None => {}
         }
         true
+    }
+
+    /// The release after a press on a window: dropped on another box, the
+    /// window moves to that workspace; else go to it.
+    pub fn overview_release(&mut self) {
+        let Some((from, win)) = self.overview_press.take() else { return };
+        if self.overview.is_none() {
+            return;
+        }
+        let Some(s) = self.screens.get(self.active) else { return };
+        let local = self.pointer_loc - s.origin.to_f64();
+        let (col, row) = ((local.x / self.cell_w as f64) as i32, (local.y / self.cell_h as f64) as i32);
+        let target = self
+            .overview_hits
+            .borrow()
+            .iter()
+            .filter(|h| h.2.is_none() && h.1 != usize::MAX)
+            .find(|h| col >= h.0.x && col < h.0.x + h.0.w && row >= h.0.y && row < h.0.y + h.0.h)
+            .map(|h| h.1);
+        match target {
+            Some(to) if to != from => {
+                let Some(w) = self.workspaces[from].windows.get(win).cloned() else { return };
+                self.focus_window(&w);
+                self.run(crate::input::Action::MoveTo(to));
+                let win = self.workspaces[to].windows.iter().position(|x| *x == w).unwrap_or(0);
+                // the overview stays, now on the window's new home
+                self.overview = Some(Overview { ws: to, win });
+            }
+            _ => self.overview_key(Keysym::Return, None, false),
+        }
     }
 
     pub fn overview_key(&mut self, sym: Keysym, ch: Option<char>, shift: bool) {

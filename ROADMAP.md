@@ -34,8 +34,9 @@ uygulamaların olgunlaşması.
   bu üç yerde ayrılması gerekiyor
 - [x] **P2** `linux-drm-syncobj` (açık senkronizasyon): NVIDIA ve yeni Mesa sürümlerinde titremesiz çizim. Çekirdek destekliyorsa açılır (`NANDE_NO_SYNCOBJ=1` kapatır); dmabuf'lar hazır olana dek commit bekletilir
 - [x] **P2** `tearing-control` ve VRR: oyunlarda düşük gecikme. `general.vrr = off|on|games`; tearing ipucu alınır ve VRR'yi açar. Gerçek yırtılma (async page flip) smithay'e gelince eklenecek
-- [ ] **P3** Genel görünümde (`mod+g`) ve `alt+tab`'da pencere küçük resimleri, fareyle sürükleyip
-  başka alana taşıma
+- [x] **P3** Genel görünümde (`mod+g`) ve `alt+tab`'da pencere küçük resimleri, fareyle sürükleyip
+  başka alana taşıma: genel görünümde her alanda 3'e kadar canlı pencere, sürükle-bırak taşır;
+  `alt+tab` geniş ekranda seçili pencerenin canlı önizlemesini gösterir
 - [x] **P3** `drm-lease` (VR gözlükleri): "non-desktop" bağlantılar ekran yapılmaz, kiralanmaya sunulur (Monado/SteamVR)
 
 ## 3. Günlük araçlar

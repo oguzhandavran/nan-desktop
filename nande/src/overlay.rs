@@ -1286,9 +1286,23 @@ fn polkit_dialog(g: &mut Grid, d: &crate::polkit::Dialog) {
 
 fn switcher(g: &mut Grid, state: &Nan, sw: &crate::switcher::Switcher) {
     let rows = sw.items.len().min(14) as i32;
-    let Some(r) = crate::ui::open(g, 72, rows + 4, 36, 6, "windows", ACCENT) else {
+    // a live preview of the picked window sits right of the list when there is room
+    let wide = g.cols >= 112 && g.rows >= 20;
+    let (w, h) = if wide { (112, (rows + 4).max(16)) } else { (72, rows + 4) };
+    let Some(r) = crate::ui::open(g, w, h, 36, 6, "windows", ACCENT) else {
         return;
     };
+    let mut thumbs = state.overview_thumbs.borrow_mut();
+    thumbs.clear();
+    if wide {
+        let p = CellRect::new(r.x + 71, r.y + 1, r.w - 72, r.h - 2);
+        g.frame(p, Line::Single, MID);
+        if let Some(w) = sw.items.get(sw.sel) {
+            thumbs.push((CellRect::new(p.x + 1, p.y + 1, p.w - 2, p.h - 2), w.clone()));
+        }
+    }
+    drop(thumbs);
+    let r = CellRect::new(r.x, r.y, r.w.min(72), r.h);
     // keep the selection in view
     let first = sw.sel.saturating_sub(rows as usize - 1);
     for (row, (i, w)) in sw.items.iter().enumerate().skip(first).take(rows as usize).enumerate() {
@@ -1319,6 +1333,8 @@ fn overview(g: &mut Grid, state: &Nan, o: &crate::overview::Overview) {
     let mut hits = state.overview_hits.borrow_mut();
     hits.clear();
     hits.push((r, usize::MAX, None));
+    let mut thumbs = state.overview_thumbs.borrow_mut();
+    thumbs.clear();
     let (bw, bh) = ((r.w - 4) / 3, (r.h - 4) / 3);
     for ws in 0..crate::layout::WORKSPACES {
         let bx = r.x + 2 + (ws % 3) as i32 * bw;
@@ -1341,30 +1357,40 @@ fn overview(g: &mut Grid, state: &Nan, o: &crate::overview::Overview) {
             g.text(bx + 3, by + 2, crate::i18n::t("empty"), DIM, None, bx + bw - 2);
             continue;
         }
-        let room = (bh - 3).max(1) as usize;
-        let first = if picked { o.win.saturating_sub(room - 1) } else { 0 };
-        for (row, (i, win)) in w.windows.iter().enumerate().skip(first).take(room).enumerate() {
-            let y = by + 1 + row as i32;
-            let app = crate::state::window_app_id(win);
-            let app: String = app.rsplit('.').next().unwrap_or("").chars().take(10).collect();
-            let title = crate::state::window_title(win);
+        // up to three windows side by side, each live in its slot
+        let per = w.windows.len().clamp(1, 3);
+        let sw = (bw - 2) / per as i32;
+        let first = if picked { o.win.saturating_sub(per - 1) } else { 0 };
+        for (k, (i, win)) in w.windows.iter().enumerate().skip(first).take(per).enumerate() {
+            let slot = CellRect::new(bx + 1 + k as i32 * sw, by + 1, sw - 1, bh - 3);
             let sel = picked && i == o.win;
-            hits.push((CellRect::new(bx + 1, y, bw - 3, 1), ws, Some(i)));
-            let bg = sel.then_some(ACCENT);
-            if sel {
-                g.fill(CellRect::new(bx + 1, y, bw - 3, 1), ' ', BG, ACCENT);
+            hits.push((slot, ws, Some(i)));
+            g.frame(slot, Line::Single, if sel { ACCENT } else if i == w.focus { MID } else { DIM });
+            let app = crate::state::window_app_id(win);
+            let app: String = app.rsplit('.').next().unwrap_or("").to_string();
+            let label = if app.is_empty() { crate::state::window_title(win) } else { app };
+            g.text(slot.x + 1, slot.y, &format!(" {label} "), if sel { BG } else { FG }, Some(if sel { ACCENT } else { BG }), slot.x + slot.w - 1);
+            let inner = CellRect::new(slot.x + 1, slot.y + 1, slot.w - 2, slot.h - 2);
+            if state.minimized.contains(win) {
+                g.text(inner.x + 1, inner.y, crate::i18n::t("(minimized)"), DIM, None, inner.x + inner.w);
             }
-            let focused = i == w.focus;
-            let mark = if state.minimized.contains(win) { "_" } else if focused { ">" } else { " " };
-            g.text(bx + 1, y, mark, if sel { BG } else { MID }, bg, bx + 2);
-            g.text(bx + 2, y, &app, if sel { BG } else { ACCENT }, bg, bx + 13);
-            g.text(bx + 13, y, &title, if sel { BG } else { FG }, bg, bx + bw - 2);
+            if inner.w > 2 && inner.h > 1 {
+                thumbs.push((inner, win.clone()));
+            }
         }
-        if w.windows.len() > first + room {
-            g.text(bx + bw - 6, by + bh - 2, " … ", MID, Some(BG), bx + bw - 1);
+        if w.windows.len() > first + per {
+            g.text(bx + bw - 7, by + bh - 2, &format!(" +{} ", w.windows.len() - first - per), MID, Some(BG), bx + bw - 1);
         }
     }
-    crate::ui::hint(g, r, " arrows pick  tab window  enter go  shift+arrows carry window  1-9  esc ");
+    // a window dragged out of its box: its name follows the pointer
+    if let Some((ws, win)) = state.overview_press {
+        if let (Some(w), Some(s)) = (state.workspaces.get(ws).and_then(|w| w.windows.get(win)), state.screens.get(state.active)) {
+            let p = state.pointer_loc - s.origin.to_f64();
+            let (x, y) = ((p.x / state.cell_w as f64) as i32 + 2, (p.y / state.cell_h as f64) as i32 + 1);
+            g.text(x, y, &format!(" {} ", crate::state::window_title(w)), BG, Some(ACCENT), g.cols);
+        }
+    }
+    crate::ui::hint(g, r, " arrows pick  tab window  enter go  drag or shift+arrows carry window  1-9  esc ");
 }
 
 // ── screenshot region selection ──

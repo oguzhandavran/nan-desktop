@@ -1,6 +1,6 @@
 //! alt+tab: every window on every workspace, most recently focused first.
-//! Hold alt and press tab to walk the list, let go to switch. A title list,
-//! not previews: it fits the character grid and reads at a glance.
+//! Hold alt and press tab to walk the list, let go to switch. A title list
+//! with a live preview of the picked window beside it when the screen is wide.
 
 use smithay::desktop::Window;
 use smithay::input::keyboard::Keysym;

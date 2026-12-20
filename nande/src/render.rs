@@ -205,6 +205,11 @@ fn scene(
         }
     }
 
+    // the overview's (and alt+tab's) live windows sit in front of its panel
+    if (state.overview.is_some() || state.switcher.is_some()) && si == state.active && state.lock.is_none() {
+        out.extend(thumbnails(state, renderer));
+    }
+
     if let Some(o) = overlay {
         match MemoryRenderBufferRenderElement::from_buffer(renderer, (0.0, 0.0), &o.buffer, None, None, None, Kind::Unspecified) {
             Ok(e) => out.push(NanElement::Memory(e)),
@@ -298,11 +303,46 @@ fn scene(
     out
 }
 
+/// Each window of the overview, scaled into its slot (aspect kept, centred).
+fn thumbnails(state: &Nan, renderer: &mut GlesRenderer) -> Vec<NanElement> {
+    let mut out = Vec::new();
+    let (cw, ch) = (state.cell_w, state.cell_h);
+    for (cell, win) in state.overview_thumbs.borrow().iter() {
+        let Some(tl) = win.toplevel() else { continue };
+        let geo = win.geometry();
+        if geo.size.w <= 0 || geo.size.h <= 0 {
+            continue;
+        }
+        let (tx, ty, tw, th) = (cell.x * cw, cell.y * ch, cell.w * cw, cell.h * ch);
+        let s = (tw as f64 / geo.size.w as f64).min(th as f64 / geo.size.h as f64).min(1.0);
+        let (dw, dh) = (geo.size.w as f64 * s, geo.size.h as f64 * s);
+        let at: Point<i32, Physical> = (tx + ((tw as f64 - dw) / 2.0) as i32, ty + ((th as f64 - dh) / 2.0) as i32).into();
+        // the surface's (0,0) so its content starts at `at`, cropped to the content
+        let render_loc = at - geo.loc.to_physical(1);
+        let crop: Rectangle<i32, Physical> = Rectangle::new(at, geo.size.to_physical(1));
+        let elems: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+            render_elements_from_surface_tree(renderer, tl.wl_surface(), render_loc, Scale::from(1.0), 1.0, Kind::Unspecified);
+        out.extend(
+            elems
+                .into_iter()
+                .filter_map(|e| CropRenderElement::from_element(e, Scale::from(1.0), crop))
+                .map(|e| NanElement::ZCropped(RescaleRenderElement::from_element(e, at, Scale::from(s)))),
+        );
+    }
+    out
+}
+
 /// Frame callbacks for everything shown on screen `si`.
 pub fn send_frames(state: &Nan, si: usize, output: &Output) {
     let now = state.start_time.elapsed();
     for t in &state.screens[si].tiles {
         t.window.send_frame(output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));
+    }
+    // windows shown live in the overview keep drawing too
+    if (state.overview.is_some() || state.switcher.is_some()) && si == state.active {
+        for (_, w) in state.overview_thumbs.borrow().iter() {
+            w.send_frame(output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));
+        }
     }
     crate::layers::send_layer_frames(output, now);
     if let CursorImageStatus::Surface(s) = &state.cursor_status {

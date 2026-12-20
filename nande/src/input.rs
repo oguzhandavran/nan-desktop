@@ -676,6 +676,9 @@ impl Nan {
                 // a release ends a drag and is still forwarded, so a client's implicit grab ends too
                 if event.state() == ButtonState::Released {
                     self.files_press = None;
+                    if self.overview_press.is_some() {
+                        self.overview_release();
+                    }
                     if let Some(d) = self.drag.take() {
                         self.remember_float(&d.window);
                         self.relayout();
