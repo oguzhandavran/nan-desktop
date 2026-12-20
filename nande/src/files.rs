@@ -35,6 +35,8 @@ pub enum Input {
     Confirm,
     /// find in this folder and below
     Find,
+    /// in the trash: "delete N for good? y/n"
+    Purge,
 }
 
 /// A text file read whole, shown in place of the folder (i).
@@ -597,7 +599,14 @@ impl Files {
                 return lines.clone();
             }
         }
-        let lines = preview(&path, max);
+        let mut lines = preview(&path, max);
+        // in the trash, say where it came from
+        if in_trash(&self.dir) {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if let (Some(from), Some(slot)) = (trashed_from(&name), lines.get_mut(1)) {
+                *slot = format!("from {}", from.display());
+            }
+        }
         *self.preview.borrow_mut() = Some((path, lines.clone()));
         lines
     }
@@ -758,7 +767,8 @@ fn trash(path: &Path) -> std::io::Result<()> {
     let dest_name = dest.file_name().unwrap().to_string_lossy().into_owned();
     let abs = std::fs::canonicalize(path)?;
     let date = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S");
-    std::fs::write(info.join(format!("{dest_name}.trashinfo")), format!("[Trash Info]\nPath={}\nDeletionDate={date}\n", abs.display()))?;
+    // the spec wants Path URL-escaped
+    std::fs::write(info.join(format!("{dest_name}.trashinfo")), format!("[Trash Info]\nPath={}\nDeletionDate={date}\n", percent_encode(&abs.to_string_lossy())))?;
     if std::fs::rename(path, &dest).is_err() {
         // another filesystem: copy, then remove
         copy_tree(path, &dest)?;
@@ -768,6 +778,53 @@ fn trash(path: &Path) -> std::io::Result<()> {
             std::fs::remove_file(path)?;
         }
     }
+    Ok(())
+}
+
+fn trash_dir() -> PathBuf {
+    home().join(".local/share/Trash")
+}
+
+/// Is this the trash's files/ folder?
+pub fn in_trash(dir: &Path) -> bool {
+    dir == trash_dir().join("files")
+}
+
+/// Where a trashed file came from, by its .trashinfo record.
+pub fn trashed_from(name: &str) -> Option<PathBuf> {
+    let info = std::fs::read_to_string(trash_dir().join("info").join(format!("{name}.trashinfo"))).ok()?;
+    let path = info.lines().find_map(|l| l.strip_prefix("Path="))?;
+    Some(PathBuf::from(percent_decode(path)))
+}
+
+/// Put a trashed file back where it was (beside it, renamed, if the place is taken).
+fn restore(path: &Path) -> std::io::Result<PathBuf> {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let from = trashed_from(&name).ok_or_else(|| std::io::Error::other(format!("{name}: no trash record")))?;
+    let parent = from.parent().map(Path::to_path_buf).unwrap_or_else(home);
+    std::fs::create_dir_all(&parent)?;
+    let to = if from.exists() { free_name(&parent, &from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name.clone())) } else { from };
+    if std::fs::rename(path, &to).is_err() {
+        copy_tree(path, &to)?;
+        if path.is_dir() {
+            std::fs::remove_dir_all(path)?;
+        } else {
+            std::fs::remove_file(path)?;
+        }
+    }
+    let _ = std::fs::remove_file(trash_dir().join("info").join(format!("{name}.trashinfo")));
+    Ok(to)
+}
+
+/// Delete a trashed file for good, with its record.
+fn purge(path: &Path) -> std::io::Result<()> {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if path.is_dir() && !path.is_symlink() {
+        std::fs::remove_dir_all(path)?;
+    } else {
+        std::fs::remove_file(path)?;
+    }
+    let _ = std::fs::remove_file(trash_dir().join("info").join(format!("{name}.trashinfo")));
     Ok(())
 }
 
@@ -886,7 +943,7 @@ impl Nan {
                                 }
                             }
                         }
-                        Input::Confirm => {}
+                        Input::Confirm | Input::Purge => {}
                     }
                 }
                 Keysym::BackSpace => {
@@ -894,6 +951,20 @@ impl Nan {
                     if kind == Input::Filter {
                         f.filter = text.clone();
                         f.refilter();
+                    }
+                }
+                _ if kind == Input::Purge => {
+                    let yes = matches!(ch, Some('y') | Some('Y') | Some('e') | Some('E'));
+                    f.input = None;
+                    if yes {
+                        let targets = f.targets();
+                        f.marked.clear();
+                        self.files_worker("deleting", move || {
+                            for p in &targets {
+                                purge(p).map_err(|e| format!("{}: {e}", p.display()))?;
+                            }
+                            Ok(format!("{} deleted for good", targets.len()))
+                        });
                     }
                 }
                 _ if kind == Input::Confirm => {
@@ -1039,7 +1110,26 @@ impl Nan {
                 Some('d') | Some('D') => {
                     let n = f.targets().len();
                     if n > 0 {
-                        f.input = Some((Input::Confirm, String::new()));
+                        // in the trash, d deletes for good
+                        let kind = if in_trash(&f.dir) { Input::Purge } else { Input::Confirm };
+                        f.input = Some((kind, String::new()));
+                    }
+                }
+                // in the trash, r puts things back
+                Some('r') | Some('R') if in_trash(&f.dir) => {
+                    let targets = f.targets();
+                    f.marked.clear();
+                    if !targets.is_empty() {
+                        self.files_worker("restoring", move || {
+                            let mut last = PathBuf::new();
+                            for p in &targets {
+                                last = restore(p).map_err(|e| format!("{}: {e}", p.display()))?;
+                            }
+                            Ok(match targets.len() {
+                                1 => format!("restored to {}", last.display()),
+                                n => format!("{n} restored"),
+                            })
+                        });
                     }
                 }
                 Some('r') | Some('R') => {
@@ -1121,6 +1211,33 @@ impl Nan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trash_and_restore() {
+        // a private HOME: trash() and restore() work under it
+        let h = std::env::temp_dir().join(format!("nande-trash-{}", std::process::id()));
+        let old = std::env::var_os("HOME");
+        std::env::set_var("HOME", &h);
+        let docs = h.join("my docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        let file = docs.join("ç a.txt");
+        std::fs::write(&file, "hi").unwrap();
+        trash(&file).unwrap();
+        assert!(!file.exists());
+        let trashed = h.join(".local/share/Trash/files/ç a.txt");
+        assert!(trashed.exists());
+        assert_eq!(trashed_from("ç a.txt"), Some(file.clone()));
+        // the place is taken: restored beside it
+        std::fs::write(&file, "new").unwrap();
+        let to = restore(&trashed).unwrap();
+        assert_eq!(to, docs.join("ç a (2).txt"));
+        assert!(!h.join(".local/share/Trash/info/ç a.txt.trashinfo").exists());
+        match old {
+            Some(v) => std::env::set_var("HOME", v),
+            None => std::env::remove_var("HOME"),
+        }
+        std::fs::remove_dir_all(&h).unwrap();
+    }
 
     #[test]
     fn percent() {

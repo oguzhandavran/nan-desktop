@@ -193,7 +193,7 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
 - [x] Ekranlar (`mod+p`): çözünürlük, döndürme, yerleşim, aç/kapat; 15 sn içinde onaylanmazsa geri alır,
   onaylanınca `[[output]]` olarak config.toml'a yazar
 - [x] Ayarlar (`mod+s`): touchpad, klavye, boşta kalma, görünüm, gece ışığı; config.toml'a yazar
-- [x] Dosya yöneticisi (`mod+e`): yerler, önizleme, kopyala/kes/yapıştır, çöp kutusu, yeniden adlandır, filtre, alt klasörlerde arama (`f`), birlikte aç (`o`, `d` varsayılan yapar), yer imleri (`b`, GTK ile ortak); resimler
+- [x] Dosya yöneticisi (`mod+e`): yerler, önizleme, kopyala/kes/yapıştır, çöp kutusu (geri yükle `r`, kalıcı sil `d`), yeniden adlandır, filtre, alt klasörlerde arama (`f`), birlikte aç (`o`, `d` varsayılan yapar), yer imleri (`b`, GTK ile ortak); resimler
   (png/jpg) yarım blok karakterlerle renkli önizlenir
 - [x] Terminal `nanterm` (NaNDE fontu ve paleti, alacritty_terminal çekirdeği, kutu çizimi, CJK, fare, OSC 52, scrollback).
   Varsayılan terminal kitty kalır; `terminal = "nanterm"` ile seçilir

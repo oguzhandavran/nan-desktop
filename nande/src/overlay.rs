@@ -460,6 +460,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         let label = match kind {
             Input::Filter => "filter: ".to_string(),
             Input::Find => "find below this folder: ".to_string(),
+            Input::Purge => format!("delete {} for good? y/n ", if f.marked.is_empty() { 1 } else { f.marked.len() }),
             Input::Rename => "rename to: ".to_string(),
             Input::NewFolder => "new folder: ".to_string(),
             Input::Confirm => format!("move {} to the trash? y/n ", if f.marked.is_empty() { 1 } else { f.marked.len() }),
@@ -480,6 +481,8 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     }
     if f.open_with.is_some() {
         crate::ui::hint(g, r, "enter open  d open and make default  esc back");
+    } else if f.pane == Pane::List && crate::files::in_trash(&f.dir) {
+        crate::ui::hint(g, r, "r restore  d delete for good  space mark  enter open  ← up  esc close");
     } else if f.pane == Pane::Places {
         crate::ui::hint(g, r, "enter open  u eject disk  tab back to the folder  esc close");
     } else {
