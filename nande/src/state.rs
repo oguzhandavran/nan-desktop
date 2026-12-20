@@ -146,6 +146,8 @@ pub struct Nan {
     pub drag: Option<Drag>,
     /// Exit code 75 tells nande-session to start the new binary.
     pub restart: bool,
+    /// Windows of a restored session still to appear.
+    pub session_pending: Vec<crate::session::Pending>,
     pub wallpaper: Option<crate::wallpaper::Wallpaper>,
     pub weather: crate::weather::Slot,
     pub weather_panel: bool,
@@ -367,6 +369,7 @@ impl Nan {
             overview_hits: Default::default(),
             drag: None,
             restart: false,
+            session_pending: Vec::new(),
             weather: Default::default(),
             weather_panel: false,
             power: None,

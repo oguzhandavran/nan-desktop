@@ -38,6 +38,7 @@ mod shot;
 mod desktop;
 mod figlet;
 mod segclock;
+mod session;
 mod settings;
 mod switcher;
 mod weather;
@@ -374,7 +375,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
 
     // a new build installed over our binary: restart at once if nothing is open,
-    // otherwise say so (mod+shift+r restarts; open windows close)
+    // otherwise say so (mod+shift+r restarts; programs start again where they were)
     let exe = std::env::current_exe().ok();
     let built = exe.as_ref().and_then(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
     let mut announced = false;
@@ -419,7 +420,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         id: u32::MAX - 1,
                         app: "nande".into(),
                         summary: "new build installed".into(),
-                        body: format!("{m}+shift+r restarts NaNDE (open windows will close)"),
+                        body: format!("{m}+shift+r restarts NaNDE (programs reopen where they were; save your work first)"),
                         critical: false,
                         created: std::time::Instant::now(),
                         expires: None,
@@ -697,8 +698,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // after a restart: the programs that were open come back
+    if let Some(saved) = session::take() {
+        state.restore_session(saved);
+    }
+
     event_loop.run(None, &mut state, |state| state.close_failed_panels())?;
     if state.restart {
+        state.save_session();
         tracing::info!("restarting into the installed binary");
         std::process::exit(75);
     }

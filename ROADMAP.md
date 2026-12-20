@@ -15,7 +15,7 @@ uygulamaların olgunlaşması.
 
 - [x] **P1** Bir panelde ya da yerleşik uygulamada çıkan hata oturumu düşürmesin: panel kodu
   `catch_unwind` ile sarılsın, panel kapanıp bildirim gösterilsin, oturum sürsün
-- [ ] **P1** Yeniden başlatmada (`mod+shift+r`, güncelleme) açık uygulamalar kaybolmasın: oturum kaydı
+- [x] **P1** Yeniden başlatmada (`mod+shift+r`, güncelleme) açık uygulamalar kaybolmasın: oturum kaydı
   (hangi uygulama, hangi çalışma alanı, yüzen konumu) tutulsun, açılışta yeniden başlatılsın
 - [ ] **P1** Düzenleyicide kaydedilmemiş metin için kurtarma dosyası: kapanma ya da çökmede
   `~/.local/state/nande/recover/` altına yazılsın, düzenleyici açılınca sorsun
