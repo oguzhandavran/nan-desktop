@@ -270,12 +270,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state.notification(m);
         }
     })?;
-    match notify::start(tx) {
-        Ok(conn) => {
-            tracing::info!("notification daemon on the session bus");
-            state.notify_conn = Some(conn);
+    // a nested session leaves the session bus names to the real one
+    // (NANDE_DBUS=1 with dbus-run-session for tests)
+    let own_bus = !nested || std::env::var_os("NANDE_DBUS").is_some();
+    if own_bus {
+        match notify::start(tx) {
+            Ok(conn) => state.notify_conn = Some(conn),
+            Err(e) => tracing::warn!("notifications disabled: {e}"),
         }
-        Err(e) => tracing::warn!("notifications disabled: {e}"),
     }
 
     // clipboard history: text read from clients on worker threads
@@ -332,7 +334,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state.tray_menu_loaded(key, root);
         }
     })?;
-    {
+    if own_bus {
         let slot = state.tray.clone();
         std::thread::spawn(move || tray::start(slot, tray_tx));
     }
@@ -414,6 +416,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         expires: None,
                         actions: Vec::new(),
                         desktop_entry: None,
+                        value: None,
                     }));
                 }
             }

@@ -31,6 +31,8 @@ pub struct Notification {
     pub actions: Vec<(String, String)>,
     /// desktop-entry hint: which app to bring forward on click.
     pub desktop_entry: Option<String>,
+    /// "value" hint: progress 0..100, drawn as a bar.
+    pub value: Option<u8>,
 }
 
 pub enum Msg {
@@ -55,6 +57,7 @@ struct Server {
 impl Server {
     fn get_capabilities(&self) -> Vec<String> {
         vec!["body".into(), "persistence".into(), "actions".into()]
+        // "value" (progress) is a hint, not a capability: drawn when sent
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -80,6 +83,14 @@ impl Server {
             _ => None,
         });
         let actions = actions.chunks_exact(2).map(|p| (p[0].clone(), p[1].clone())).collect();
+        let value = hints.get("value").and_then(|v| match &**v {
+            Value::I32(n) => Some(*n as i64),
+            Value::U32(n) => Some(*n as i64),
+            Value::I64(n) => Some(*n),
+            Value::U8(n) => Some(*n as i64),
+            _ => None,
+        });
+        let value = value.map(|n| n.clamp(0, 100) as u8);
         let now = Instant::now();
         let expires = match expire_timeout {
             0 => None,
@@ -97,6 +108,7 @@ impl Server {
             expires,
             actions,
             desktop_entry,
+            value,
         }));
         id
     }
@@ -117,10 +129,25 @@ pub fn start(tx: Sender<Msg>) -> zbus::Result<zbus::blocking::Connection> {
         tx,
         next: Arc::new(AtomicU32::new(1)),
     };
-    zbus::blocking::connection::Builder::session()?
-        .name(IFACE)?
-        .serve_at(PATH, server)?
-        .build()
+    let conn = zbus::blocking::connection::Builder::session()?.serve_at(PATH, server)?.build()?;
+    claim(&conn, IFACE);
+    // D-Bus starts mako or dunst by itself when a notification comes while
+    // nobody has the name (say, between two NaNDE runs); they never let go.
+    // In our own session they are only stand-ins: stop them so we get it.
+    if let Some(pid) = owner_pid(&conn, IFACE).filter(|&p| p != std::process::id()) {
+        let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+        if matches!(comm.trim(), "mako" | "dunst") {
+            tracing::warn!("{IFACE}: held by {} (pid {pid}), started by D-Bus; stopping it", comm.trim());
+            let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+        }
+    }
+    Ok(conn)
+}
+
+fn owner_pid(conn: &zbus::blocking::Connection, name: &'static str) -> Option<u32> {
+    let dbus = zbus::blocking::fdo::DBusProxy::new(conn).ok()?;
+    let name = zbus::names::BusName::try_from(name).ok()?;
+    dbus.get_connection_unix_process_id(name).ok()
 }
 
 pub fn emit_closed(conn: &zbus::blocking::Connection, id: u32, reason: Reason) {
@@ -152,4 +179,20 @@ fn strip_markup(s: &str) -> String {
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&apos;", "'")
+}
+
+/// Ask the bus for a well-known name, queueing behind another owner: if one
+/// holds it (another daemon, or a test session that was running when this
+/// one started), the bus hands it over the moment that owner leaves.
+/// zbus's builder would ask with DoNotQueue, and a taken name then fails silently.
+pub fn claim(conn: &zbus::blocking::Connection, name: &'static str) {
+    use zbus::fdo::RequestNameReply;
+    // empty flags, not Default: zbus's default is AllowReplacement | ReplaceExisting | DoNotQueue,
+    // which let any later instance (a nested test session) take the name and drop it
+    match conn.request_name_with_flags(name, enumflags2::BitFlags::empty()) {
+        Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner) => tracing::info!("{name}: ours"),
+        Ok(RequestNameReply::InQueue) => tracing::warn!("{name}: taken by another program; ours when it leaves"),
+        Ok(RequestNameReply::Exists) => tracing::warn!("{name}: taken"),
+        Err(e) => tracing::warn!("{name}: {e}"),
+    }
 }

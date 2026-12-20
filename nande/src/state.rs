@@ -231,6 +231,8 @@ pub struct Nan {
     pub clip_tx: Option<smithay::reexports::calloop::channel::Sender<String>>,
     /// Toast rectangles from the last overlay draw: (screen, rect, id).
     pub toast_hits: std::cell::RefCell<Vec<(usize, CellRect, u32)>>,
+    /// Action buttons on toasts: (screen, cells, notification, action key). Checked before the toast.
+    pub toast_buttons: std::cell::RefCell<Vec<(usize, CellRect, u32, String)>>,
     pub captures: crate::capture::Captures,
     pub shot_select: Option<crate::shot::Select>,
     /// Waiting for a click to read a pixel's color.
@@ -409,6 +411,7 @@ impl Nan {
             drop_hits: Default::default(),
             clip_tx: None,
             toast_hits: Default::default(),
+            toast_buttons: Default::default(),
             captures: Default::default(),
             shot_select: None,
             color_pick: false,

@@ -97,7 +97,6 @@ pub fn start(slot: Slot) {
     std::thread::spawn(move || {
         let build = || -> zbus::Result<zbus::blocking::Connection> {
             zbus::blocking::connection::Builder::session()?
-                .name("org.freedesktop.ScreenSaver")?
                 .serve_at("/org/freedesktop/ScreenSaver", ScreenSaver { slot: slot.clone() })?
                 .serve_at("/ScreenSaver", ScreenSaver { slot: slot.clone() })?
                 .build()
@@ -109,9 +108,10 @@ pub fn start(slot: Slot) {
                 return;
             }
         };
+        crate::notify::claim(&conn, "org.freedesktop.ScreenSaver");
         // PowerManagement is a second name on the same connection
-        let pm_ok = conn.request_name("org.freedesktop.PowerManagement").is_ok()
-            && conn
+        crate::notify::claim(&conn, "org.freedesktop.PowerManagement");
+        let pm_ok = conn
                 .object_server()
                 .at("/org/freedesktop/PowerManagement/Inhibit", PowerManagement { slot: slot.clone() })
                 .is_ok();

@@ -828,6 +828,8 @@ fn wrap(text: &str, width: usize, max_lines: usize) -> Vec<String> {
 fn toasts(g: &mut Grid, state: &Nan) {
     let mut hits = state.toast_hits.borrow_mut();
     hits.clear();
+    let mut buttons = state.toast_buttons.borrow_mut();
+    buttons.clear();
     let w = 46.min(g.cols - 4);
     if w < 16 {
         return;
@@ -836,7 +838,9 @@ fn toasts(g: &mut Grid, state: &Nan) {
     let mut y = 2;
     for n in state.notifications.iter().rev().take(5) {
         let body = wrap(&n.body, (w - 4) as usize, 4);
-        let h = 3 + body.len() as i32;
+        // the actions besides the click-anywhere default become buttons
+        let extra: Vec<&(String, String)> = n.actions.iter().filter(|a| a.0 != "default" && !a.1.is_empty()).take(3).collect();
+        let h = 3 + body.len() as i32 + n.value.is_some() as i32 + !extra.is_empty() as i32;
         if y + h > g.rows - 1 {
             break;
         }
@@ -854,6 +858,29 @@ fn toasts(g: &mut Grid, state: &Nan) {
         g.text(x + 2, y + 1, &n.summary, ACCENT, None, x + w - 2);
         for (i, l) in body.iter().enumerate() {
             g.text(x + 2, y + 2 + i as i32, l, FG, None, x + w - 2);
+        }
+        let mut ly = y + 2 + body.len() as i32;
+        if let Some(v) = n.value {
+            let bw = w - 10;
+            let on = (v as i32 * bw + 50) / 100;
+            for i in 0..bw {
+                g.put(x + 2 + i, ly, if i < on { '█' } else { '░' }, if i < on { ACCENT } else { DIM });
+            }
+            g.text(x + 3 + bw, ly, &format!("{v:>3}%"), MID, None, x + w - 1);
+            ly += 1;
+        }
+        if !extra.is_empty() {
+            let mut bx = x + 2;
+            for (key, label) in extra {
+                let text = format!("[ {label} ]");
+                let bw = text.chars().count() as i32;
+                if bx + bw > x + w - 2 {
+                    break;
+                }
+                g.text(bx, ly, &text, ACCENT, None, x + w - 2);
+                buttons.push((state.active, CellRect::new(bx, ly, bw, 1), n.id, key.clone()));
+                bx += bw + 1;
+            }
         }
         y += h;
     }

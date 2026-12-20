@@ -226,6 +226,7 @@ impl Nan {
             expires: Some(std::time::Instant::now() + std::time::Duration::from_secs(if critical { 12 } else { 5 })),
             actions: Vec::new(),
             desktop_entry: None,
+            value: None,
         }));
     }
 }

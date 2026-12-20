@@ -115,6 +115,20 @@ impl Nan {
         let Some(si) = self.screen_at(pos) else { return false };
         let local = pos - self.screens[si].origin.to_f64();
         let (cx, cy) = ((local.x / self.cell_w as f64) as i32, (local.y / self.cell_h as f64) as i32);
+        // an action button: that action, then the toast goes
+        let button = self
+            .toast_buttons
+            .borrow()
+            .iter()
+            .find(|(s, r, ..)| *s == si && cx >= r.x && cx < r.x + r.w && cy == r.y)
+            .map(|b| (b.2, b.3.clone()));
+        if let Some((id, key)) = button {
+            if let Some(conn) = &self.notify_conn {
+                notify::emit_action(conn, id, &key);
+            }
+            self.drop_notification(id, Reason::Dismissed);
+            return true;
+        }
         let hit = self
             .toast_hits
             .borrow()

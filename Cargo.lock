@@ -1428,6 +1428,7 @@ name = "nande"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "enumflags2",
  "fontdue",
  "image",
  "serde",

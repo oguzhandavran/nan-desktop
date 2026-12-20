@@ -213,7 +213,6 @@ impl Watcher {
 pub fn start(slot: Slot, menus: Sender<(String, MenuNode)>) {
     let watcher = Watcher { slot: slot.clone() };
     let conn = zbus::blocking::connection::Builder::session()
-        .and_then(|b| b.name(WATCHER))
         .and_then(|b| b.serve_at(WATCHER_PATH, watcher))
         .and_then(|b| b.build());
     let conn = match conn {
@@ -223,6 +222,7 @@ pub fn start(slot: Slot, menus: Sender<(String, MenuNode)>) {
             return;
         }
     };
+    crate::notify::claim(&conn, WATCHER);
     // we are the host too
     let host = format!("org.kde.StatusNotifierHost-{}", std::process::id());
     let _ = conn.request_name(host.as_str());
