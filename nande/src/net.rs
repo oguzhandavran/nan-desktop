@@ -74,6 +74,8 @@ pub struct Net {
     pub has_audio: bool,
     /// Outputs first, then inputs.
     pub audio: Vec<AudioDev>,
+    /// Apps recording from a microphone right now (not from a monitor).
+    pub mic_users: Vec<String>,
 }
 
 impl Net {
@@ -280,6 +282,39 @@ fn read_audio() -> Vec<AudioDev> {
     out
 }
 
+/// Apps with a recording stream on a real source (monitors are playback
+/// taps, e.g. the visualizer, and do not count).
+fn read_mic_users() -> Vec<String> {
+    let json = |args: &[&str]| -> serde_json::Value {
+        let mut a = vec!["-f", "json"];
+        a.extend_from_slice(args);
+        run("pactl", &a).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    };
+    let sources = json(&["list", "sources"]);
+    let monitor: Vec<u64> = sources
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| s["name"].as_str().is_some_and(|n| n.ends_with(".monitor")) || !s["monitor_of_sink"].is_null() && s["monitor_of_sink"].as_str() != Some("n/a"))
+        .filter_map(|s| s["index"].as_u64())
+        .collect();
+    let mut users: Vec<String> = json(&["list", "source-outputs"])
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|o| o["source"].as_u64().is_some_and(|i| !monitor.contains(&i)))
+        // peak meters (pavucontrol) are not recording
+        .filter(|o| o["properties"]["media.name"].as_str() != Some("Peak detect"))
+        .map(|o| {
+            let p = &o["properties"];
+            p["application.name"].as_str().or(p["application.process.binary"].as_str()).unwrap_or("app").to_string()
+        })
+        .collect();
+    users.sort();
+    users.dedup();
+    users
+}
+
 /// Refresh the status in the background (no-op if one is already running).
 pub fn poll(slot: Slot) {
     {
@@ -300,7 +335,9 @@ pub fn poll(slot: Slot) {
         };
         let (wifi_on, aps, bt_on, bt) = read_status(has_nm, has_bt);
         let audio = read_audio();
+        let mic = read_mic_users();
         let mut n = slot.lock().unwrap();
+        n.mic_users = mic;
         n.has_audio = !audio.is_empty();
         n.audio = audio;
         n.wifi_on = wifi_on;

@@ -192,6 +192,15 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
     if state.caffeine {
         parts.push(("awake".into(), ACCENT, 5, Some(BarHit::Caffeine)));
     }
+    // a microphone is recording: always shown, never dropped
+    {
+        let n = state.net.lock().unwrap();
+        if let Some(app) = n.mic_users.first() {
+            let more = if n.mic_users.len() > 1 { format!(" +{}", n.mic_users.len() - 1) } else { String::new() };
+            let app: String = app.to_lowercase().chars().take(12).collect();
+            parts.push((format!("mic {app}{more}"), RED, 6, Some(BarHit::Net(2))));
+        }
+    }
     if state.gamma.night {
         parts.push(("night".into(), ORANGE, 5, Some(BarHit::NightLight)));
     }
