@@ -603,6 +603,69 @@ fn system_keyboard() -> (String, String, Option<String>) {
 mod tests {
     use super::*;
 
+    const SHIPPED: &str = include_str!("../data/config.toml");
+
+    #[test]
+    fn shipped_config_builds() {
+        let file: File = toml::from_str(SHIPPED).expect("data/config.toml parses");
+        Config::build(&file, false).expect("data/config.toml builds");
+    }
+
+    #[test]
+    fn documented_actions_parse() {
+        let block: String = SHIPPED
+            .lines()
+            .skip_while(|l| !l.starts_with("# Actions:"))
+            .take_while(|l| l.starts_with('#') && !l.trim_start_matches('#').trim().is_empty())
+            .map(|l| l.trim_start_matches("# Actions:").trim_start_matches('#').to_string() + " ")
+            .collect();
+        // quoted actions take a number
+        let mut names: Vec<String> = Vec::new();
+        let mut rest = block.as_str();
+        while let Some(i) = rest.find('"') {
+            names.extend(rest[..i].split_whitespace().map(String::from));
+            let end = rest[i + 1..].find('"').map(|j| i + 1 + j).unwrap();
+            names.push(rest[i + 1..end].replace('N', "3"));
+            rest = &rest[end + 1..];
+        }
+        names.extend(rest.split_whitespace().map(String::from));
+        assert!(names.len() > 40, "found {names:?}");
+        for n in names {
+            assert!(parse_action(&n).is_some(), "documented action '{n}' does not parse");
+        }
+    }
+
+    #[test]
+    fn every_uncommented_example_is_valid() {
+        // each commented "key = value" line, uncommented on its own, still builds
+        let mut table = String::from("general");
+        for line in SHIPPED.lines() {
+            let l = line.trim_start_matches('#').trim();
+            if l.starts_with("[[") {
+                break;
+            }
+            if l.starts_with('[') && l.ends_with(']') {
+                table = l.trim_matches(|c| c == '[' || c == ']').to_string();
+                continue;
+            }
+            let Some((k, v)) = l.split_once('=') else { continue };
+            let k = k.trim();
+            if k.is_empty() || k.contains(' ') || !line.starts_with('#') {
+                continue;
+            }
+            let v = v.split(" #").next().unwrap().trim();
+            // autostart is a top-level key, written below other sections' comments
+            let doc = if k == "autostart" { format!("{k} = {v}\n") } else { format!("[{table}]\n{k} = {v}\n") };
+            let file: File = match toml::from_str(&doc) {
+                Ok(f) => f,
+                Err(e) => panic!("example '{k} = {v}' in [{table}] does not parse: {e}"),
+            };
+            if let Err(e) = Config::build(&file, false) {
+                panic!("example '{k} = {v}' in [{table}]: {e}");
+            }
+        }
+    }
+
     #[test]
     fn output_modes() {
         let o = |m: &str| OutputConf { name: "x".into(), mode: Some(m.into()), ..Default::default() };

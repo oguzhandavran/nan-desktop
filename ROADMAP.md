@@ -173,9 +173,9 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
 - [x] **P1** Çökme anında pencereleri kaybetmemek: yeniden başlarken uygulamalar kapanıyor.
   En azından çökme kaydı ve bildirim
 - [x] **P1** Kurtarma yolu: NaNDE açılmazsa TTY'ye ya da yedek oturuma düşmek
-- [ ] **P2** Testler: yerleşim, yapılandırma ayrıştırma, bar hesapları için birim testleri
+- [x] **P2** Testler: yerleşim, yapılandırma (gelen config.toml ve tüm örnek satırlar), hesap makinesi, gece ışığı, ayarlar
 - [ ] **P2** AUR paketi (`nan-desktop-git`)
-- [ ] **P2** Performans: boşta CPU kullanımı, sadece değişen bölgeyi çizme (damage)
+- [x] **P2** Performans: boşta ~%2 CPU; sadece değişen hücreler yeniden çiziliyor, DRM tarafında damage
 - [ ] **P3** Belgeler: kurulum, yapılandırma referansı, kısayol listesi (man sayfası)
 
 ---

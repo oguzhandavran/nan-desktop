@@ -58,6 +58,9 @@
 #   dashboard calendar weather wifi bluetooth sound help power lock restart quit
 #   layout_next screenshot screenshot_region screenshot_window clipboard
 #   notifications do_not_disturb dismiss "workspace N" "move_to N"
+#   cycle_layout scratchpad caffeine focus_urgent master_more master_less grow shrink
+#   focus_left focus_right focus_up focus_down workspace_back night_light switcher
+#   record font_bigger font_smaller font_reset settings
 #
 # [[bind]]
 # keys = "mod+shift+b"
