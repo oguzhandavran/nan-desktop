@@ -60,6 +60,17 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
         WinitEvent::Input(event) => state.process_input_event(event),
         WinitEvent::Redraw => {
             let Some(si) = state.screen_of(&output) else { return };
+            if let Some(px) = state.font_change.take() {
+                match (Raster::load(px), Raster::load(px)) {
+                    (Ok(a), Ok(b)) => {
+                        let (cw, ch) = (a.cell_w, a.cell_h);
+                        layer = GridLayer::new(a);
+                        overlay = GridLayer::new(b);
+                        state.set_cell_size(px, cw, ch);
+                    }
+                    (Err(e), _) | (_, Err(e)) => tracing::warn!("font {px}: {e}"),
+                }
+            }
             let size = backend.window_size();
             layer.update(state, si);
             let show_overlay = overlay.update_overlay(state, si);

@@ -185,6 +185,10 @@ pub struct Nan {
     pub outman: crate::outman::OutputManagement,
     /// A layer surface given the keyboard by a click (on-demand interactivity).
     pub layer_focus: Option<WlSurface>,
+    /// Font size in pixels now, the configured one, and a change the backend applies.
+    pub font_px: f32,
+    pub font_px_default: f32,
+    pub font_change: Option<f32>,
     pub gamma: crate::gamma::Gamma,
     pub profiles: crate::profiles::Slot,
     /// Windows by last focus, newest first (alt+tab order).
@@ -355,6 +359,9 @@ impl Nan {
             outputs_changed: false,
             outman: Default::default(),
             layer_focus: None,
+            font_px: 16.0,
+            font_px_default: 16.0,
+            font_change: None,
             gamma: Default::default(),
             profiles: Default::default(),
             mru: Vec::new(),
@@ -433,6 +440,32 @@ impl Nan {
                 .as_ref()
                 .map(|wp| wp.render(w / self.cell_w, h / self.cell_h, self.cell_w, self.cell_h)),
         });
+        self.relayout();
+    }
+
+    /// mod+minus / mod+plus / mod+0: the backend reloads the font.
+    pub fn font_zoom(&mut self, step: i32) {
+        let px = if step == 0 { self.font_px_default } else { (self.font_px + step as f32 * 2.0).clamp(8.0, 48.0) };
+        if px != self.font_px {
+            self.font_change = Some(px);
+            self.osd_text(&format!("font {px:.0}px"));
+        }
+    }
+
+    /// The backend loaded a new font: new cell size, every grid re-measured.
+    pub fn set_cell_size(&mut self, px: f32, cw: i32, ch: i32) {
+        self.font_px = px;
+        self.cell_w = cw;
+        self.cell_h = ch;
+        for s in &mut self.screens {
+            let (w, h) = s.size;
+            s.cols = w / cw;
+            s.rows = h / ch;
+            s.brain.resize(s.cols, s.rows);
+            if let Some(wp) = &self.wallpaper {
+                s.wall = Some(wp.render(s.cols, s.rows, cw, ch));
+            }
+        }
         self.relayout();
     }
 

@@ -159,6 +159,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut event_loop: EventLoop<Nan> = EventLoop::try_new()?;
     let display: Display<Nan> = Display::new()?;
     let mut state = Nan::new(&mut event_loop, display, config);
+    state.font_px = font_px;
+    state.font_px_default = font_px;
 
     if nested {
         winit::init(&mut event_loop, &mut state, font_px)?;

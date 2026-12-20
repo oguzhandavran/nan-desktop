@@ -428,6 +428,23 @@ fn render_all(b: &mut Backend, state: &mut Nan) {
     if std::mem::take(&mut state.outputs_changed) {
         reconfigure(b, state);
     }
+    if let Some(px) = state.font_change.take() {
+        let mut cell = None;
+        for s in b.surfaces.values_mut() {
+            match (Raster::load(px), Raster::load(px)) {
+                (Ok(a), Ok(o)) => {
+                    cell = Some((a.cell_w, a.cell_h));
+                    s.layer = GridLayer::new(a);
+                    s.overlay = GridLayer::new(o);
+                }
+                (Err(e), _) | (_, Err(e)) => tracing::warn!("font {px}: {e}"),
+            }
+        }
+        if let Some((cw, ch)) = cell {
+            b.font_px = px;
+            state.set_cell_size(px, cw, ch);
+        }
+    }
     if std::mem::take(&mut state.gamma.dirty) {
         for (crtc, s) in &b.surfaces {
             if let Some(r) = state.gamma_for(&s.output.name()) {

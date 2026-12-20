@@ -149,7 +149,7 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
   liste, seçim ve ipucu kodunu kullansın
 - [ ] **P2** GTK ve Qt temalarını palete uydurma (koyu tema, vurgu rengi). İmleç teması yapıldı: her yerde aynı `nande` imleci
 - [ ] **P2** Açılış/kapanış için hafif geçişler (karakter tabanlı, abartısız)
-- [ ] **P2** Font boyutunu kısayolla büyütme/küçültme
+- [x] **P2** Font boyutunu kısayolla büyütme/küçültme (`mod+-`, `mod+*`/`mod+=`, `mod+0`)
 - [ ] **P3** Açık tema
 
 ---

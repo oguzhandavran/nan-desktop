@@ -37,6 +37,8 @@ pub enum Action {
     Switcher(bool),
     Record,
     PolkitKey(Keysym, Option<char>),
+    /// +1 bigger, -1 smaller, 0 back to the configured size
+    FontZoom(i32),
     SwitcherKey(Keysym),
     SwitcherCommit,
     /// Keep the screen awake (no blanking, locking or suspend while idle).
@@ -162,6 +164,9 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (false, Keysym::grave) | (false, Keysym::quotedbl) => Action::Scratchpad,
         (false, Keysym::u) => Action::FocusUrgent,
         (false, Keysym::BackSpace) => Action::WorkspaceBack,
+        (_, Keysym::minus) | (_, Keysym::KP_Subtract) => Action::FontZoom(-1),
+        (_, Keysym::equal) | (_, Keysym::plus) | (_, Keysym::asterisk) | (_, Keysym::KP_Add) => Action::FontZoom(1),
+        (false, Keysym::_0) => Action::FontZoom(0),
         (true, Keysym::c) | (true, Keysym::C) => Action::Caffeine,
         (false, Keysym::comma) => Action::Masters(-1),
         (false, Keysym::period) => Action::Masters(1),
@@ -670,6 +675,10 @@ impl Nan {
             Action::Workspace(i) => self.view(i),
             Action::ReleaseShortcuts => self.release_shortcuts(),
             Action::NightLight => self.toggle_night_light(),
+            Action::FontZoom(step) => {
+                self.font_zoom(step);
+                return;
+            }
             Action::PolkitKey(sym, ch) => {
                 self.polkit_key(sym, ch);
                 return;
