@@ -360,7 +360,7 @@ fn parse(path: &PathBuf, id: String, lang: &str) -> Option<App> {
     })
 }
 
-fn strip_field_codes(s: &str) -> String {
+pub fn strip_field_codes(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars();
     while let Some(c) = chars.next() {

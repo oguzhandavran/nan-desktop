@@ -30,6 +30,7 @@ mod idle;
 mod protocols;
 mod apply;
 mod apptheme;
+mod autostart;
 mod shot;
 mod desktop;
 mod figlet;
@@ -77,6 +78,7 @@ nande - NaN desktop environment
 
 usage: nande [-c COMMAND]...
        nande msg REQUEST   (nande msg help)
+       nande autostart [user|all]   list XDG autostart entries (starts nothing)
 
   -c COMMAND   run COMMAND at startup (repeatable)
   -h, --help   show this help
@@ -105,6 +107,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match a.as_str() {
             // nande msg <request>: talk to the running session
             "msg" => ipc::client(args.collect()),
+            // nande autostart [user|all]: list what XDG autostart would start, start nothing
+            "autostart" => {
+                let mode = args.next().unwrap_or_else(|| "user".into());
+                for (name, cmd) in autostart::commands(&mode) {
+                    println!("{name:40} {cmd}");
+                }
+                return Ok(());
+            }
             "-c" | "--command" => autostart.extend(args.next()),
             // nande --preview-wallpaper out.ppm [WxH]: render the ASCII wallpaper without a session
             "--preview-wallpaper" => {
@@ -524,6 +534,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     for cmd in autostart {
         state.spawn(&["/bin/sh".into(), "-c".into(), cmd]);
+    }
+    // XDG autostart (~/.config/autostart, and /etc/xdg/autostart with "all")
+    let mode = state.config.general.xdg_autostart.clone().unwrap_or_else(|| "off".into());
+    if mode != "off" && !nested {
+        for (name, cmd) in autostart::commands(&mode) {
+            tracing::info!("autostart {name}: {cmd}");
+            state.spawn(&["/bin/sh".into(), "-c".into(), cmd]);
+        }
     }
 
     event_loop.run(None, &mut state, |_| {})?;

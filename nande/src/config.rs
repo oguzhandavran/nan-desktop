@@ -141,6 +141,8 @@ pub struct General {
     pub automount: Option<bool>,
     /// A built-in theme (nan light amber ice mono) or a theme file.
     pub theme: Option<String>,
+    /// XDG autostart entries to start: "off" (default), "user" or "all".
+    pub xdg_autostart: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]

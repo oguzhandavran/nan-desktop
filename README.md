@@ -102,6 +102,15 @@ Arch Linux packages: `rust greetd xwayland-satellite` (plus `wpctl`, `brightness
 ./install.sh
 ```
 
+## Autostart
+
+Commands in `autostart = [...]` start with the session. NaNDE can also start
+the freedesktop autostart entries other desktops use: set
+`xdg_autostart = "user"` (only `~/.config/autostart`) or `"all"` (also
+`/etc/xdg/autostart`) in `[general]`. Entries hidden, limited to other desktops
+(`OnlyShowIn`), tied to a GNOME setting (`AutostartCondition`) or whose program
+is missing are skipped. `nande autostart all` lists what would start.
+
 ## Themes
 
 `theme = "light"` under `[general]` (or in the settings panel) recolors the whole desktop:
