@@ -85,7 +85,7 @@ uygulamaların olgunlaşması.
 
 ## 5. NaNDM ve kilit ekranı
 
-- [ ] **P1** Desen kilidini ayarlamak: `sudo nandm --set-pattern` (senin yapman gerekiyor: deseni sen çizmelisin)
+- [x] **P1** Desen kilidini ayarlamak: `sudo nandm --set-pattern`
 - [ ] **P2** Parmak izi (`fprintd`): kilit ekranı ve giriş için
 - [ ] **P3** Kilit ekranında medya kontrolü ve okunmamış bildirim sayısı
 - [ ] **P3** Çoklu ekranda giriş ekranı her ekranda
