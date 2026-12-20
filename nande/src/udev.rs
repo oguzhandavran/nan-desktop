@@ -398,6 +398,8 @@ fn add_output(
     if vrr_ok {
         tracing::info!("output {name} supports variable refresh");
     }
+    let scale = state.screens.last().map(|s| s.scale).unwrap_or(1.0);
+    let layers = crate::render::grid_layers(b.font_px, scale)?;
     b.surfaces.insert(
         crtc,
         Surface {
@@ -406,8 +408,8 @@ fn add_output(
             compositor,
             output,
             global,
-            layer: GridLayer::new(Raster::load(b.font_px)?),
-            overlay: GridLayer::new(Raster::load(b.font_px)?),
+            layer: layers.0,
+            overlay: layers.1,
             pending: false,
         },
     );
@@ -487,6 +489,8 @@ fn reconfigure(b: &mut Backend, state: &mut Nan) {
         state.move_screen(&output, at);
         tracing::info!("output {name} now {}x{}@{} at {at:?} {transform:?}", wl_mode.size.w, wl_mode.size.h, wl_mode.refresh);
     }
+    // a changed scale: new logical sizes, the grid rasterized anew (font_change)
+    state.rescale();
     scan(b, state);
 }
 
@@ -498,15 +502,21 @@ fn render_all(b: &mut Backend, state: &mut Nan) {
         reconfigure(b, state);
     }
     if let Some(px) = state.font_change.take() {
-        let mut cell = None;
-        for s in b.surfaces.values_mut() {
-            match (Raster::load(px), Raster::load(px)) {
-                (Ok(a), Ok(o)) => {
-                    cell = Some((a.cell_w, a.cell_h));
-                    s.layer = GridLayer::new(a);
-                    s.overlay = GridLayer::new(o);
+        let cell = match Raster::load(px) {
+            Ok(probe) => Some((probe.cell_w, probe.cell_h)),
+            Err(e) => {
+                tracing::warn!("font {px}: {e}");
+                None
+            }
+        };
+        for s in b.surfaces.values_mut().filter(|_| cell.is_some()) {
+            let scale = state.screen_of(&s.output).map(|si| state.screens[si].scale).unwrap_or(1.0);
+            match crate::render::grid_layers(px, scale) {
+                Ok((a, o)) => {
+                    s.layer = a;
+                    s.overlay = o;
                 }
-                (Err(e), _) | (_, Err(e)) => tracing::warn!("font {px}: {e}"),
+                Err(e) => tracing::warn!("font {px}: {e}"),
             }
         }
         if let Some((cw, ch)) = cell {

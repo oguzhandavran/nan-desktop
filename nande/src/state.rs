@@ -23,7 +23,7 @@ use smithay::{
             Display, DisplayHandle,
         },
     },
-    utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
+    utils::{Logical, Physical, Point, Rectangle, SERIAL_COUNTER},
     wayland::{
         compositor::{with_states, CompositorClientState, CompositorState},
         dmabuf::{DmabufFeedbackBuilder, DmabufGlobal, DmabufState},
@@ -69,9 +69,25 @@ pub struct Screen {
     pub wall: Option<crate::wallpaper::Cells>,
     /// Cells taken by layer-shell exclusive zones: top, right, bottom, left.
     pub reserved: [i32; 4],
+    /// Physical pixels per logical one; `size` and the cell grid are logical.
+    pub scale: f64,
 }
 
 impl Screen {
+    /// The screen in physical pixels.
+    pub fn physical(&self) -> (i32, i32) {
+        ((self.size.0 as f64 * self.scale).round() as i32, (self.size.1 as f64 * self.scale).round() as i32)
+    }
+
+    /// A logical rectangle on this screen in physical pixels.
+    pub fn to_phys(&self, r: Rectangle<i32, Physical>) -> Rectangle<i32, Physical> {
+        let s = self.scale;
+        let (x0, y0) = ((r.loc.x as f64 * s).round() as i32, (r.loc.y as f64 * s).round() as i32);
+        let (x1, y1) = (((r.loc.x + r.size.w) as f64 * s).round() as i32, ((r.loc.y + r.size.h) as f64 * s).round() as i32);
+        let (pw, ph) = self.physical();
+        Rectangle::new((x0.min(pw), y0.min(ph)).into(), ((x1.min(pw) - x0).max(0), (y1.min(ph) - y0).max(0)).into())
+    }
+
     pub fn rect(&self) -> Rectangle<i32, Logical> {
         Rectangle::new(self.origin, self.size.into())
     }
@@ -510,7 +526,17 @@ impl Nan {
 
     // ── screens ──
 
+    /// The scale for an output: NANDE_SCALE, else its `[[output]] scale`, else 1.
+    pub fn scale_for(&self, name: &str) -> f64 {
+        let env = std::env::var("NANDE_SCALE").ok().and_then(|v| v.parse::<f64>().ok());
+        env.or_else(|| self.output_conf(name).and_then(|o| o.scale)).filter(|s| s.is_finite()).unwrap_or(1.0).clamp(0.5, 4.0)
+    }
+
+    /// Add a screen of `w` x `h` physical pixels.
     pub fn add_screen(&mut self, output: Output, w: i32, h: i32, at: (i32, i32)) {
+        let scale = self.scale_for(&output.name());
+        output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(scale)), None);
+        let (w, h) = ((w as f64 / scale).round() as i32, (h as f64 / scale).round() as i32);
         let (x, y) = at;
         let shown: Vec<usize> = self.screens.iter().map(|s| s.workspace).collect();
         let workspace = (0..WORKSPACES).find(|i| !shown.contains(i)).unwrap_or(0);
@@ -528,6 +554,7 @@ impl Nan {
             tiles: Vec::new(),
             brain: crate::brain::Brain::new(w / self.cell_w, h / self.cell_h),
             reserved: [0; 4],
+            scale,
             wall: self
                 .wallpaper
                 .as_ref()
@@ -589,8 +616,10 @@ impl Nan {
         }
     }
 
+    /// The screen's mode changed: `w` x `h` physical pixels.
     pub fn resize_screen(&mut self, output: &Output, w: i32, h: i32) {
         if let Some(s) = self.screens.iter_mut().find(|s| s.output == *output) {
+            let (w, h) = ((w as f64 / s.scale).round() as i32, (h as f64 / s.scale).round() as i32);
             if s.size != (w, h) {
                 s.size = (w, h);
                 s.cols = w / self.cell_w;
@@ -601,6 +630,34 @@ impl Nan {
                 }
                 self.relayout();
             }
+        }
+    }
+
+    /// `[[output]] scale` changed: new logical sizes, and the backend
+    /// rasterizes the grid again at the new resolution.
+    pub fn rescale(&mut self) {
+        let mut changed = false;
+        for si in 0..self.screens.len() {
+            let want = self.scale_for(&self.screens[si].output.name());
+            let s = &mut self.screens[si];
+            if (want - s.scale).abs() < 1e-6 {
+                continue;
+            }
+            let (pw, ph) = s.physical();
+            s.scale = want;
+            s.output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(want)), None);
+            s.size = ((pw as f64 / want).round() as i32, (ph as f64 / want).round() as i32);
+            s.cols = s.size.0 / self.cell_w;
+            s.rows = s.size.1 / self.cell_h;
+            s.brain.resize(s.cols, s.rows);
+            if let Some(wp) = &self.wallpaper {
+                s.wall = Some(wp.render(s.cols, s.rows, self.cell_w, self.cell_h));
+            }
+            changed = true;
+        }
+        if changed {
+            self.font_change = Some(self.font_px);
+            self.relayout();
         }
     }
 
@@ -683,6 +740,13 @@ impl Nan {
         self.carry_sticky();
         for si in 0..self.screens.len() {
             self.screens[si].reserved = self.layer_reserved(si);
+            // clients draw at the screen's scale (wp_fractional_scale, else wl_surface's integer one)
+            let scale = self.screens[si].scale;
+            for t in &self.screens[si].tiles {
+                if let Some(tl) = t.window.toplevel() {
+                    crate::protocols::prefer_scale(tl.wl_surface(), scale);
+                }
+            }
             // windows make room for the on-screen keyboard
             if self.osk.as_ref().is_some_and(|o| o.screen == si) {
                 self.screens[si].reserved[2] = self.screens[si].reserved[2].max(crate::osk::HEIGHT);

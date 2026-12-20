@@ -111,9 +111,10 @@ impl Dispatch<ZwlrScreencopyManagerV1, ()> for Nan {
             f.failed();
             return;
         };
-        let (w, h) = state.screens[si].size;
+        // the buffer is in physical pixels; a region request is in logical ones
+        let (w, h) = state.screens[si].physical();
         let full = Rectangle::<i32, Physical>::from_size((w, h).into());
-        let region = region.and_then(|r| r.intersection(full)).unwrap_or(full);
+        let region = region.map(|r| state.screens[si].to_phys(r)).and_then(|r| r.intersection(full)).unwrap_or(full);
         let f = init.init(frame, FrameData { output, region, used: AtomicBool::new(false) });
         let (rw, rh) = (region.size.w as u32, region.size.h as u32);
         f.buffer(wl_shm::Format::Argb8888, rw, rh, rw * 4);
@@ -191,7 +192,7 @@ pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements
     if mine.iter().any(|c| matches!(c.target, Target::Client { damage: true, .. })) {
         state.captures.last_stream = Some(now);
     }
-    let (w, h) = state.screens[si].size;
+    let (w, h) = state.screens[si].physical();
     // clients get the output's buffer orientation (they undo its transform);
     // our own screenshots are always upright
     let out_tf = output.current_transform();
@@ -202,7 +203,7 @@ pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements
         let tf = if matches!(c.target, Target::Save | Target::Pick) { Transform::Normal } else { out_tf };
         let slot = if tf == Transform::Normal { &mut upright } else { &mut buffer_space };
         if slot.is_none() {
-            match read_screen(renderer, elements, (w, h).into(), tf) {
+            match read_screen(renderer, elements, (w, h).into(), tf, state.screens[si].scale) {
                 Ok(p) => *slot = Some(p),
                 Err(e) => {
                     tracing::warn!("capture failed: {e}");
@@ -256,6 +257,7 @@ fn read_screen(
     elements: &[NanElement],
     size: Size<i32, Physical>,
     transform: Transform,
+    scale: f64,
 ) -> Result<Vec<u8>, String> {
     let buf_size = size.to_logical(1).to_buffer(1, Transform::Normal);
     let mut tex: GlesTexture = renderer.create_buffer(Fourcc::Argb8888, buf_size).map_err(|e| format!("{e:?}"))?;
@@ -264,7 +266,7 @@ fn read_screen(
         let damage = [Rectangle::from_size(size)];
         let mut frame = renderer.render(&mut fb, size, transform).map_err(|e| format!("{e:?}"))?;
         frame.clear(crate::theme::clear_color().into(), &damage).map_err(|e| format!("{e:?}"))?;
-        draw_render_elements::<GlesRenderer, _, _>(&mut frame, 1.0, elements, &damage).map_err(|e| format!("{e:?}"))?;
+        draw_render_elements::<GlesRenderer, _, _>(&mut frame, scale, elements, &damage).map_err(|e| format!("{e:?}"))?;
         let _ = frame.finish().map_err(|e| format!("{e:?}"))?;
     }
     let mapping = renderer

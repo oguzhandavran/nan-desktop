@@ -66,6 +66,7 @@ pub fn layer_elements(
     output: &Output,
     layers: &[Layer],
     renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
+    scale: f64,
 ) -> Vec<smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement<smithay::backend::renderer::gles::GlesRenderer>> {
     use smithay::backend::renderer::element::{surface::render_elements_from_surface_tree, Kind};
     use smithay::desktop::PopupManager;
@@ -75,12 +76,12 @@ pub fn layer_elements(
         // later in the list is higher up: walk it backwards for front-first
         for l in map.layers_on(layer).rev() {
             let Some(geo) = map.layer_geometry(l) else { continue };
-            let loc = geo.loc.to_physical(1);
+            let loc = geo.loc.to_physical_precise_round(scale);
             for (popup, offset) in PopupManager::popups_for_surface(l.wl_surface()) {
-                let off = (offset - popup.geometry().loc).to_physical(1);
-                out.extend(render_elements_from_surface_tree(renderer, popup.wl_surface(), loc + off, 1.0, 1.0, Kind::Unspecified));
+                let off = (offset - popup.geometry().loc).to_physical_precise_round(scale);
+                out.extend(render_elements_from_surface_tree(renderer, popup.wl_surface(), loc + off, scale, 1.0, Kind::Unspecified));
             }
-            out.extend(render_elements_from_surface_tree(renderer, l.wl_surface(), loc, 1.0, 1.0, Kind::Unspecified));
+            out.extend(render_elements_from_surface_tree(renderer, l.wl_surface(), loc, scale, 1.0, Kind::Unspecified));
         }
     }
     out

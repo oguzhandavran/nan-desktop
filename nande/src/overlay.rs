@@ -210,7 +210,7 @@ fn viewer(g: &mut Grid, r: CellRect, v: &crate::files::Viewer) {
 // ── displays (mod+p) ──
 
 fn displays_panel(g: &mut Grid, d: &crate::displays::Displays) {
-    use crate::displays::{mode_label, FIELDS, PLACES, REVERT_SECS, ROTATIONS};
+    use crate::displays::{mode_label, FIELDS, PLACES, REVERT_SECS, ROTATIONS, SCALES};
     let want = d.rows.len() as i32 * (FIELDS.len() as i32 + 3) + 6;
     let Some(r) = crate::ui::open(g, 62, want, 44, 10, "displays", LINE_C) else {
         return;
@@ -225,8 +225,9 @@ fn displays_panel(g: &mut Grid, d: &crate::displays::Displays) {
             let sel = d.sel == (ri, fi) && d.pending.is_none();
             let val = match fi {
                 0 => row.modes.get(row.mode).map(|m| mode_label(*m)).unwrap_or_else(|| "-".into()),
-                1 => ROTATIONS[row.rotation].to_string(),
-                2 => crate::i18n::t(PLACES[row.place]).to_string(),
+                1 => format!("{}×", SCALES[row.scale]),
+                2 => ROTATIONS[row.rotation].to_string(),
+                3 => crate::i18n::t(PLACES[row.place]).to_string(),
                 _ => crate::i18n::t(if row.on { "on" } else { "off" }).into(),
             };
             let x = g.text(left + 2, y, crate::i18n::t(field), if sel { FG } else { MID }, None, right);

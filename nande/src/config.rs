@@ -75,6 +75,8 @@ pub struct OutputConf {
     pub transform: Option<String>,
     /// false turns the monitor off.
     pub enabled: Option<bool>,
+    /// Fractional scale for high-DPI screens: 1, 1.25, 1.5, 2...
+    pub scale: Option<f64>,
 }
 
 impl OutputConf {

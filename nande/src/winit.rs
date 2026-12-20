@@ -12,7 +12,7 @@ use smithay::{
 };
 
 use crate::grid::Raster;
-use crate::render::{self, GridLayer};
+use crate::render;
 use crate::state::Nan;
 
 pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> Result<(), Box<dyn std::error::Error>> {
@@ -33,9 +33,10 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
     output.set_preferred(mode);
 
     state.init_dmabuf(backend.renderer());
-    let raster = Raster::load(font_px)?;
-    state.cell_w = raster.cell_w;
-    state.cell_h = raster.cell_h;
+    // the cell grid in logical pixels; the layers draw it at the screen's scale
+    let probe = Raster::load(font_px)?;
+    state.cell_w = probe.cell_w;
+    state.cell_h = probe.cell_h;
     state.add_screen(output.clone(), size.w, size.h, (0, 0));
     state.outman.known = vec![crate::outman::OutputInfo {
         name: output.name(),
@@ -45,8 +46,8 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
         modes: vec![(mode.size.w, mode.size.h, mode.refresh, true)],
     }];
 
-    let mut overlay = GridLayer::new(Raster::load(font_px)?);
-    let mut layer = GridLayer::new(raster);
+    let scale = state.screens.last().map(|s| s.scale).unwrap_or(1.0);
+    let (mut layer, mut overlay) = render::grid_layers(font_px, scale)?;
     let mut damage_tracker = OutputDamageTracker::from_output(&output);
     // dev aid: NANDE_SHOT=/path.ppm dumps one frame ~3s after start
     let mut shot = std::env::var("NANDE_SHOT").ok();
@@ -60,13 +61,17 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
         WinitEvent::Input(event) => state.process_input_event(event),
         WinitEvent::Redraw => {
             let Some(si) = state.screen_of(&output) else { return };
+            if std::mem::take(&mut state.outputs_changed) {
+                state.rescale();
+            }
             if let Some(px) = state.font_change.take() {
-                match (Raster::load(px), Raster::load(px)) {
-                    (Ok(a), Ok(b)) => {
-                        let (cw, ch) = (a.cell_w, a.cell_h);
-                        layer = GridLayer::new(a);
-                        overlay = GridLayer::new(b);
-                        state.set_cell_size(px, cw, ch);
+                match (Raster::load(px), render::grid_layers(px, state.screens[si].scale)) {
+                    (Ok(probe), Ok((a, b))) => {
+                        layer = a;
+                        overlay = b;
+                        state.set_cell_size(px, probe.cell_w, probe.cell_h);
+                        // a new scale changes what the damage tracker remembers
+                        damage_tracker = OutputDamageTracker::from_output(&output);
                     }
                     (Err(e), _) | (_, Err(e)) => tracing::warn!("font {px}: {e}"),
                 }

@@ -29,9 +29,11 @@ uygulamaların olgunlaşması.
 
 ## 2. Pencere yöneticisi
 
-- [ ] **P2** Kesirli ölçekleme (1.25×, 1.5×), yüksek DPI ekranlar için. NaNDE her yerde
-  mantıksal piksel = fiziksel piksel varsayıyor (hücre ızgarası, yakalama, imleç); önce ölçeğin
-  bu üç yerde ayrılması gerekiyor
+- [x] **P2** Kesirli ölçekleme (1.25×, 1.5×), yüksek DPI ekranlar için: `[[output]] scale`, ekranlar
+  paneli (`mod+p`) ve wlr-output-management (kanshi, wlr-randr). Hücre ızgarası mantıksal pikselde kalır,
+  her ekranın yazı tipi kendi ölçeğinde rasterize edilir (keskin metin); istemcilere
+  `wp_fractional_scale` ile tam, eskilere yukarı yuvarlanmış tamsayı ölçek gider; ekran görüntüsü ve
+  screencopy fiziksel çözünürlükte
 - [x] **P2** `linux-drm-syncobj` (açık senkronizasyon): NVIDIA ve yeni Mesa sürümlerinde titremesiz çizim. Çekirdek destekliyorsa açılır (`NANDE_NO_SYNCOBJ=1` kapatır); dmabuf'lar hazır olana dek commit bekletilir
 - [x] **P2** `tearing-control` ve VRR: oyunlarda düşük gecikme. `general.vrr = off|on|games`; tearing ipucu alınır ve VRR'yi açar. Gerçek yırtılma (async page flip) smithay'e gelince eklenecek
 - [x] **P3** Genel görünümde (`mod+g`) ve `alt+tab`'da pencere küçük resimleri, fareyle sürükleyip
@@ -122,6 +124,7 @@ Kodda var, gerçek oturumda henüz denenmedi. Sorun çıkanları bildir, düzelt
 - [ ] VRR (`vrr = "games"`): tam ekran oyunda monitörün değişken yenilemeye geçmesi
 - [ ] Çoklu ekranda NaNDM giriş ekranı
 - [ ] Dokunmatik ekran: dokunarak pencere seçme, ekran klavyesiyle yazma
+- [ ] Yüksek DPI ekranda `scale = 1.5`: metin keskin mi, imleç ve tıklamalar doğru yerde mi
 - [ ] Dosyalar → `c` ile gerçek bir sftp/smb sunucusuna bağlanma (gvfs-backends ve gvfs-fuse kurulu olmalı)
 - [ ] Girişte gnome-keyring açılması, polkit şifre penceresi, gece ışığı (gamma)
 - [ ] Panodaki hızlı ayarlarla wifi ve bluetooth aç/kapat

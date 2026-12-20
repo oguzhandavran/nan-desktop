@@ -13,7 +13,8 @@ use crate::state::Nan;
 
 pub const ROTATIONS: [&str; 4] = ["normal", "90", "180", "270"];
 pub const PLACES: [&str; 5] = ["auto", "right of", "left of", "above", "below"];
-pub const FIELDS: [&str; 4] = ["mode", "rotation", "place", "on"];
+pub const FIELDS: [&str; 5] = ["mode", "scale", "rotation", "place", "on"];
+pub const SCALES: [f64; 7] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 pub const REVERT_SECS: u64 = 15;
 
 #[derive(Clone)]
@@ -23,6 +24,8 @@ pub struct Row {
     /// (w, h, refresh mHz)
     pub modes: Vec<(i32, i32, i32)>,
     pub mode: usize,
+    /// index into SCALES
+    pub scale: usize,
     pub rotation: usize,
     pub place: usize,
     pub on: bool,
@@ -46,6 +49,9 @@ impl Row {
         let (w, h, r) = self.modes.get(self.mode).copied().unwrap_or((0, 0, 0));
         // placement next to the first other monitor that is on
         let size = if self.rotation % 2 == 1 { (h, w) } else { (w, h) };
+        // the layout is in logical pixels
+        let sc = SCALES[self.scale];
+        let size = ((size.0 as f64 / sc).round() as i32, (size.1 as f64 / sc).round() as i32);
         let position = match (self.place, anchor) {
             (0, _) | (_, None) => None,
             (p, Some((_, at, other))) => Some(match p {
@@ -61,6 +67,7 @@ impl Row {
             position,
             transform: Some(ROTATIONS[self.rotation].to_string()),
             enabled: Some(self.on),
+            scale: Some(SCALES[self.scale]),
         }
     }
 }
@@ -89,7 +96,9 @@ impl Displays {
                     })
                     .unwrap_or(0);
                 let desc = format!("{} {}", info.make, info.model).trim().to_string();
-                Row { name: info.name.clone(), desc, modes, mode, rotation, place: 0, on: screen.is_some() }
+                let now = screen.map(|s| s.scale).unwrap_or(1.0);
+                let scale = SCALES.iter().position(|v| (v - now).abs() < 0.01).unwrap_or(0);
+                Row { name: info.name.clone(), desc, modes, mode, scale, rotation, place: 0, on: screen.is_some() }
             })
             .collect();
         Displays { rows, sel: (0, 0), pending: None, status: None }
@@ -102,8 +111,9 @@ impl Displays {
         let step = |v: usize, n: usize| ((v as i32 + d).rem_euclid(n.max(1) as i32)) as usize;
         match f {
             0 => row.mode = step(row.mode, row.modes.len()),
-            1 => row.rotation = step(row.rotation, ROTATIONS.len()),
-            2 => row.place = step(row.place, PLACES.len()),
+            1 => row.scale = step(row.scale, SCALES.len()),
+            2 => row.rotation = step(row.rotation, ROTATIONS.len()),
+            3 => row.place = step(row.place, PLACES.len()),
             _ => {
                 // the last monitor that is on stays on
                 if row.on && on_count <= 1 {
@@ -153,6 +163,14 @@ fn persist(confs: &[OutputConf]) -> Result<(), String> {
         }
         if let Some(tf) = &c.transform {
             t.insert("transform", value(tf.clone()));
+        }
+        match c.scale {
+            Some(s) if (s - 1.0).abs() > 1e-6 => {
+                t.insert("scale", value(s));
+            }
+            _ => {
+                t.remove("scale");
+            }
         }
         t.insert("enabled", value(c.enabled.unwrap_or(true)));
     }

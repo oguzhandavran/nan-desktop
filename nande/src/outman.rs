@@ -64,6 +64,7 @@ struct HeadConf {
     mode: Option<(i32, i32, i32)>,
     position: Option<(i32, i32)>,
     transform: Option<Transform>,
+    scale: Option<f64>,
 }
 
 #[derive(Default)]
@@ -187,7 +188,7 @@ impl Nan {
             if let Some(s) = screen {
                 head.position(s.origin.x, s.origin.y);
                 head.transform(wl_transform(s.output.current_transform()));
-                head.scale(1.0);
+                head.scale(s.scale);
             }
             if head.version() >= 2 {
                 head.make(info.make.clone());
@@ -231,6 +232,13 @@ impl Nan {
                     }
                     if let Some(t) = s.transform {
                         o.transform = Some(transform_name(t).to_string());
+                    }
+                    if let Some(sc) = s.scale {
+                        if !(0.5..=4.0).contains(&sc) {
+                            conf.failed();
+                            return;
+                        }
+                        o.scale = Some(sc);
                     }
                 }
             }
@@ -353,8 +361,7 @@ impl Dispatch<ZwlrOutputConfigurationHeadV1, ConfHeadData> for Nan {
                     s.transform = Some(from_wl(t));
                 }
             }
-            // integer pixels only for now: scale stays 1
-            R::SetScale { .. } => {}
+            R::SetScale { scale } => s.scale = Some(scale),
             _ => {}
         }
     }

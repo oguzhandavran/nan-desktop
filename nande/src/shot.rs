@@ -50,6 +50,8 @@ impl Nan {
             return;
         }
         let output = self.screens[si].output.clone();
+        // captures are in physical pixels: a scaled screen saves at full resolution
+        let region = self.screens[si].to_phys(region);
         self.captures.queue.push(Capture { output, region, target: Target::Save });
     }
 
@@ -113,7 +115,9 @@ impl Nan {
         let local = p - s.origin.to_f64();
         let (x, y) = ((local.x as i32).clamp(0, s.size.0 - 1), (local.y as i32).clamp(0, s.size.1 - 1));
         let output = s.output.clone();
-        self.captures.queue.push(Capture { output, region: Rectangle::new((x, y).into(), (1, 1).into()), target: Target::Pick });
+        let at = self.screens[si].to_phys(Rectangle::new((x, y).into(), (1, 1).into()));
+        let region = Rectangle::new(at.loc, (1, 1).into());
+        self.captures.queue.push(Capture { output, region, target: Target::Pick });
     }
 
     /// Selection rectangle in cells, for the overlay.

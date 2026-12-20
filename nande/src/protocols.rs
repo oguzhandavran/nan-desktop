@@ -3,7 +3,7 @@
 //! control (clipboard managers), pointer constraints + relative pointer
 //! (games, Blender, VMs), text-input + input-method (fcitx5 and friends),
 //! keyboard-shortcuts-inhibit (VMs, remote desktops), ext-foreign-toplevel-list
-//! (window lists), fractional-scale (clients learn the scale is 1),
+//! (window lists), fractional-scale (clients learn their screen's scale),
 //! xdg-foreign (portal dialogs over their parent), single-pixel-buffer,
 //! xdg-system-bell, virtual-keyboard (wtype, on-screen keyboards).
 
@@ -298,11 +298,21 @@ impl ForeignToplevelListHandler for Nan {
 }
 smithay::delegate_foreign_toplevel_list!(Nan);
 
-// ── fractional-scale: integer pixels, scale 1 ──
+// ── fractional-scale: clients draw at their screen's scale ──
+
+/// Tell a surface the scale to draw at: exactly (wp_fractional_scale), and
+/// rounded up for those that only know wl_surface.preferred_buffer_scale.
+pub fn prefer_scale(surface: &WlSurface, scale: f64) {
+    with_states(surface, |states| {
+        with_fractional_scale(states, |fs| fs.set_preferred_scale(scale));
+        smithay::wayland::compositor::send_surface_state(surface, states, scale.ceil() as i32, smithay::utils::Transform::Normal);
+    });
+}
 
 impl FractionalScaleHandler for Nan {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
-        with_states(&surface, |states| with_fractional_scale(states, |fs| fs.set_preferred_scale(1.0)));
+        let scale = self.screens.get(self.active).map(|s| s.scale).unwrap_or(1.0);
+        prefer_scale(&surface, scale);
     }
 }
 smithay::delegate_fractional_scale!(Nan);

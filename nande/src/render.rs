@@ -20,7 +20,7 @@ use smithay::{
     input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData},
     output::Output,
     render_elements,
-    utils::{IsAlive, Physical, Point, Rectangle, Scale, Transform},
+    utils::{IsAlive, Logical, Physical, Point, Rectangle, Scale, Transform},
     wayland::compositor::with_states,
 };
 
@@ -45,6 +45,16 @@ pub struct GridLayer {
     buffer: MemoryRenderBuffer,
     prev: Option<Grid>,
     size: (i32, i32),
+    /// The grid's size in logical pixels: the buffer (rasterized at the
+    /// screen's scale) is drawn stretched to it.
+    logical: (i32, i32),
+}
+
+/// The two grid layers of a screen: the font at the screen's scale, so the
+/// text stays sharp. The cell grid itself stays in logical pixels (`state.cell_w`).
+pub fn grid_layers(px: f32, scale: f64) -> Result<(GridLayer, GridLayer), String> {
+    let px = px * scale as f32;
+    Ok((GridLayer::new(Raster::load(px)?), GridLayer::new(Raster::load(px)?)))
 }
 
 impl GridLayer {
@@ -54,6 +64,7 @@ impl GridLayer {
             buffer: MemoryRenderBuffer::new(Fourcc::Argb8888, (1, 1), 1, Transform::Normal, None),
             prev: None,
             size: (0, 0),
+            logical: (1, 1),
         }
     }
 
@@ -64,6 +75,11 @@ impl GridLayer {
             self.prev = None;
             self.size = size;
         }
+    }
+
+    /// The whole buffer: drawn stretched over `logical`.
+    fn src(&self) -> Rectangle<f64, Logical> {
+        Rectangle::from_size((self.size.0.max(1) as f64, self.size.1.max(1) as f64).into())
     }
 
     /// Force a full redraw (e.g. after a VT switch).
@@ -87,6 +103,7 @@ impl GridLayer {
     fn update_with(&mut self, state: &Nan, si: usize, grid: Grid) {
         let s = &state.screens[si];
         self.resize(s.cols, s.rows);
+        self.logical = (s.cols.max(1) * state.cell_w, s.rows.max(1) * state.cell_h);
         if self.prev.as_ref() == Some(&grid) {
             return;
         }
@@ -131,7 +148,7 @@ impl Pointers {
     }
 }
 
-fn pointer_elements(state: &Nan, renderer: &mut GlesRenderer, pointers: &Pointers, pos: Point<i32, Physical>) -> Vec<NanElement> {
+fn pointer_elements(state: &Nan, renderer: &mut GlesRenderer, pointers: &Pointers, pos: Point<i32, Physical>, scale: f64) -> Vec<NanElement> {
     let mut out = Vec::new();
     let named = |icon: CursorIcon| pointers.get(icon);
     let (buf, hot) = match &state.cursor_status {
@@ -143,14 +160,14 @@ fn pointer_elements(state: &Nan, renderer: &mut GlesRenderer, pointers: &Pointer
                     .map(|d| d.lock().unwrap().hotspot)
                     .unwrap_or_default()
             });
-            let at = pos - Point::from((hotspot.x, hotspot.y));
-            out.extend(render_elements_from_surface_tree(renderer, s, at, 1.0, 1.0, Kind::Cursor));
+            let at = pos - Point::from(((hotspot.x as f64 * scale).round() as i32, (hotspot.y as f64 * scale).round() as i32));
+            out.extend(render_elements_from_surface_tree(renderer, s, at, scale, 1.0, Kind::Cursor));
             return out;
         }
         CursorImageStatus::Named(icon) => named(*icon),
         CursorImageStatus::Surface(_) => named(CursorIcon::Default),
     };
-    let at = (pos - hot).to_f64();
+    let at = pos.to_f64() - hot.to_f64().upscale(scale);
     match MemoryRenderBufferRenderElement::from_buffer(renderer, at, buf, None, None, None, Kind::Cursor) {
         Ok(e) => out.push(NanElement::Memory(e)),
         Err(e) => tracing::warn!("pointer upload failed: {e:?}"),
@@ -173,7 +190,7 @@ pub fn elements(
     if state.zoom <= 1.0 || state.lock.is_some() || state.screen_at(state.pointer_loc) != Some(si) {
         return out;
     }
-    let at: Point<i32, Physical> = (state.pointer_loc - state.screens[si].origin.to_f64()).to_physical(1.0).to_i32_round();
+    let at: Point<i32, Physical> = (state.pointer_loc - state.screens[si].origin.to_f64()).to_physical(state.screens[si].scale).to_i32_round();
     let scale = Scale::from(state.zoom);
     out.into_iter()
         .map(|e| match e {
@@ -193,7 +210,7 @@ fn scene(
     overlay: Option<&GridLayer>,
     pointers: Option<&Pointers>,
 ) -> Vec<NanElement> {
-    let scale = Scale::from(1.0);
+    let scale = Scale::from(state.screens[si].scale);
     let screen = &state.screens[si];
     let origin = screen.origin;
     let mut out: Vec<NanElement> = Vec::new();
@@ -201,7 +218,7 @@ fn scene(
     if let Some(p) = pointers {
         if state.screen_at(state.pointer_loc) == Some(si) {
             let pos = (state.pointer_loc - origin.to_f64()).to_physical(scale).to_i32_round();
-            out.extend(pointer_elements(state, renderer, p, pos));
+            out.extend(pointer_elements(state, renderer, p, pos, screen.scale));
         }
     }
 
@@ -211,7 +228,7 @@ fn scene(
     }
 
     if let Some(o) = overlay {
-        match MemoryRenderBufferRenderElement::from_buffer(renderer, (0.0, 0.0), &o.buffer, None, None, None, Kind::Unspecified) {
+        match MemoryRenderBufferRenderElement::from_buffer(renderer, (0.0, 0.0), &o.buffer, None, Some(o.src()), Some(o.logical.into()), Kind::Unspecified) {
             Ok(e) => out.push(NanElement::Memory(e)),
             Err(e) => tracing::warn!("overlay upload failed: {e:?}"),
         }
@@ -228,7 +245,8 @@ fn scene(
             if let Some(l) = &v.loaded {
                 // the whole texture, stretched to the placement
                 let src = Rectangle::from_size((l.size.0 as f64, l.size.1 as f64).into());
-                match MemoryRenderBufferRenderElement::from_buffer(renderer, (x, y), &l.buffer, None, Some(src), Some((w, h).into()), Kind::Unspecified) {
+                let at = (x * screen.scale, y * screen.scale);
+                match MemoryRenderBufferRenderElement::from_buffer(renderer, at, &l.buffer, None, Some(src), Some((w, h).into()), Kind::Unspecified) {
                     Ok(e) => out.push(NanElement::Memory(e)),
                     Err(e) => tracing::warn!("picture upload failed: {e:?}"),
                 }
@@ -264,8 +282,8 @@ fn scene(
         }
 
         let crop: Rectangle<i32, Physical> = Rectangle::new(
-            (t.area.loc - origin).to_physical(1),
-            t.area.size.to_physical(1),
+            (t.area.loc - origin).to_physical_precise_round(scale),
+            t.area.size.to_physical_precise_round(scale),
         );
         let elems: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
             render_elements_from_surface_tree(renderer, surface, render_loc, scale, 1.0, Kind::Unspecified);
@@ -277,11 +295,11 @@ fn scene(
         );
     }
     use smithay::wayland::shell::wlr_layer::Layer;
-    let front = crate::layers::layer_elements(&screen.output, &[Layer::Overlay, Layer::Top], renderer);
+    let front = crate::layers::layer_elements(&screen.output, &[Layer::Overlay, Layer::Top], renderer, screen.scale);
     out.extend(front.into_iter().map(NanElement::Surface));
     out.extend(popups.into_iter().map(NanElement::Surface));
     out.extend(windows);
-    let back = crate::layers::layer_elements(&screen.output, &[Layer::Bottom, Layer::Background], renderer);
+    let back = crate::layers::layer_elements(&screen.output, &[Layer::Bottom, Layer::Background], renderer, screen.scale);
     out.extend(back.into_iter().map(NanElement::Surface));
     // a fullscreen window hides the desktop entirely (also behind translucent terminals)
     if screen.tiles.iter().any(|t| t.fullscreen) {
@@ -293,8 +311,8 @@ fn scene(
         (0.0, 0.0),
         &layer.buffer,
         None,
-        None,
-        None,
+        Some(layer.src()),
+        Some(layer.logical.into()),
         Kind::Unspecified,
     ) {
         Ok(e) => out.push(NanElement::Memory(e)),
@@ -313,19 +331,23 @@ fn thumbnails(state: &Nan, renderer: &mut GlesRenderer) -> Vec<NanElement> {
         if geo.size.w <= 0 || geo.size.h <= 0 {
             continue;
         }
-        let (tx, ty, tw, th) = (cell.x * cw, cell.y * ch, cell.w * cw, cell.h * ch);
-        let s = (tw as f64 / geo.size.w as f64).min(th as f64 / geo.size.h as f64).min(1.0);
-        let (dw, dh) = (geo.size.w as f64 * s, geo.size.h as f64 * s);
+        // physical pixels on the active screen
+        let k = state.screens.get(state.active).map(|s| s.scale).unwrap_or(1.0);
+        let px = |v: i32| (v as f64 * k).round() as i32;
+        let (tx, ty, tw, th) = (px(cell.x * cw), px(cell.y * ch), px(cell.w * cw), px(cell.h * ch));
+        let full = geo.size.to_physical_precise_round(k);
+        let s = (tw as f64 / full.w as f64).min(th as f64 / full.h as f64).min(1.0);
+        let (dw, dh) = (full.w as f64 * s, full.h as f64 * s);
         let at: Point<i32, Physical> = (tx + ((tw as f64 - dw) / 2.0) as i32, ty + ((th as f64 - dh) / 2.0) as i32).into();
         // the surface's (0,0) so its content starts at `at`, cropped to the content
-        let render_loc = at - geo.loc.to_physical(1);
-        let crop: Rectangle<i32, Physical> = Rectangle::new(at, geo.size.to_physical(1));
+        let render_loc = at - geo.loc.to_physical_precise_round(k);
+        let crop: Rectangle<i32, Physical> = Rectangle::new(at, full);
         let elems: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
-            render_elements_from_surface_tree(renderer, tl.wl_surface(), render_loc, Scale::from(1.0), 1.0, Kind::Unspecified);
+            render_elements_from_surface_tree(renderer, tl.wl_surface(), render_loc, Scale::from(k), 1.0, Kind::Unspecified);
         out.extend(
             elems
                 .into_iter()
-                .filter_map(|e| CropRenderElement::from_element(e, Scale::from(1.0), crop))
+                .filter_map(|e| CropRenderElement::from_element(e, Scale::from(k), crop))
                 .map(|e| NanElement::ZCropped(RescaleRenderElement::from_element(e, at, Scale::from(s)))),
         );
     }
