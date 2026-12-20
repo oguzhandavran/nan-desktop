@@ -18,7 +18,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends pkg-config libudev-dev libinput-dev \
             libgbm-dev libxkbcommon-dev libseat-dev libpam0g-dev libdrm-dev libdbus-1-dev \
             libwayland-dev libarchive-tools
-      - uses: dtolnay/rust-toolchain@stable
+      # pinned so new clippy lints arrive with a deliberate bump, not a random push
+      - uses: dtolnay/rust-toolchain@1.97.0
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
