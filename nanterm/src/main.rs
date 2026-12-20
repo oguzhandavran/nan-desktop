@@ -569,11 +569,11 @@ impl App {
         } else {
             out.extend_from_slice(text.replace("\r\n", "\r").replace('\n', "\r").as_bytes());
         }
-        self.to_bottom();
+        self.scroll_to_bottom();
         self.send(out);
     }
 
-    fn to_bottom(&mut self) {
+    fn scroll_to_bottom(&mut self) {
         let mut t = self.term.lock();
         if t.grid().display_offset() != 0 {
             t.scroll_display(Scroll::Bottom);
@@ -641,7 +641,7 @@ impl App {
                 let mut t = self.term.lock();
                 t.selection = None;
             }
-            self.to_bottom();
+            self.scroll_to_bottom();
             self.send(bytes);
             self.request_redraw();
         }

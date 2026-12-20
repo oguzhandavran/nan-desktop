@@ -948,7 +948,7 @@ fn calendar_panel(g: &mut Grid, c: &crate::calendar::Calendar) {
     }
     for (i, d) in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].iter().enumerate() {
         let d = if cw >= 7 { &d[..] } else { &d[..2] };
-        g.text(ox + gx + i as i32 * cw + if cw >= 7 { 2 } else { 2 }, oy + 3, d, if i > 4 { W_GRAY } else { W_DIM }, None, right);
+        g.text(ox + gx + i as i32 * cw + 2, oy + 3, d, if i > 4 { W_GRAY } else { W_DIM }, None, right);
     }
     // grid lines
     for row in 0..=weeks {
