@@ -889,7 +889,7 @@ fn bsdtar(args: &[std::ffi::OsString]) -> Result<(), String> {
 /// itself, several go into a folder named after the archive.
 fn extract(file: &Path, dir: &Path, stem: &str) -> Result<PathBuf, String> {
     let stem = stem.to_string();
-    let tmp = free_name(&dir, &format!(".{stem}.extracting"));
+    let tmp = free_name(dir, &format!(".{stem}.extracting"));
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     if let Err(e) = bsdtar(&["-xf".into(), file.as_os_str().to_os_string(), "-C".into(), tmp.clone().into_os_string()]) {
         let _ = std::fs::remove_dir_all(&tmp);
@@ -899,13 +899,13 @@ fn extract(file: &Path, dir: &Path, stem: &str) -> Result<PathBuf, String> {
     let to = match inside.as_slice() {
         [one] => {
             let name = one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(stem);
-            let to = free_name(&dir, &name);
+            let to = free_name(dir, &name);
             std::fs::rename(one, &to).map_err(|e| e.to_string())?;
             std::fs::remove_dir(&tmp).map_err(|e| e.to_string())?;
             to
         }
         _ => {
-            let to = free_name(&dir, &stem);
+            let to = free_name(dir, &stem);
             std::fs::rename(&tmp, &to).map_err(|e| e.to_string())?;
             to
         }
