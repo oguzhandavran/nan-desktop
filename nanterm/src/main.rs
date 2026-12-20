@@ -662,6 +662,15 @@ impl App {
         Point::new(Line(row as i32 - offset), Column(col))
     }
 
+    /// The http(s) link under a cell, if any.
+    fn url_at(&self, col: usize, row: usize) -> Option<String> {
+        let term = self.term.lock();
+        let line = Line(row as i32 - term.grid().display_offset() as i32);
+        let text: Vec<char> = (0..self.cols).map(|c| term.grid()[line][Column(c)].c).collect();
+        drop(term);
+        find_url(&text, col)
+    }
+
     fn mouse_mode(&self) -> Option<TermMode> {
         let mode = *self.term.lock().mode();
         (mode.intersects(TermMode::MOUSE_MODE) && !self.mods.shift).then_some(mode)
@@ -739,6 +748,14 @@ impl App {
                     return;
                 }
                 match button {
+                    // ctrl+click opens a link
+                    BTN_LEFT if self.mods.ctrl => {
+                        if let Some(url) = self.url_at(col, row) {
+                            let _ = std::process::Command::new("xdg-open").arg(url).spawn().map(|mut c| {
+                                std::thread::spawn(move || c.wait());
+                            });
+                        }
+                    }
                     BTN_LEFT => {
                         let p = self.grid_point(col, row);
                         // double click selects a word, triple a line
@@ -867,6 +884,42 @@ impl App {
             TermEvent::ChildExit(_) | TermEvent::Exit => self.exit = true,
             _ => {}
         }
+    }
+}
+
+/// The link around `col` in a line of cells: starts at "http://" or "https://",
+/// ends at a space or a quote; trailing punctuation is left out.
+fn find_url(text: &[char], col: usize) -> Option<String> {
+    let stop = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`' | '\0');
+    if col >= text.len() || stop(text[col]) {
+        return None;
+    }
+    let mut a = col;
+    while a > 0 && !stop(text[a - 1]) {
+        a -= 1;
+    }
+    let mut b = col;
+    while b + 1 < text.len() && !stop(text[b + 1]) {
+        b += 1;
+    }
+    let word: String = text[a..=b].iter().collect();
+    let start = word.find("https://").or_else(|| word.find("http://"))?;
+    // the click must be on the link part of the word
+    if a + word[..start].chars().count() > col {
+        return None;
+    }
+    let url = word[start..].trim_end_matches(['.', ',', ';', ':', ')', ']', '}', '!', '?']);
+    (url.len() > "https://".len()).then(|| url.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn urls() {
+        let t: Vec<char> = "see (https://example.com/a?b=1). ok".chars().collect();
+        assert_eq!(super::find_url(&t, 10).as_deref(), Some("https://example.com/a?b=1"));
+        assert_eq!(super::find_url(&t, 1), None);
+        assert_eq!(super::find_url(&t, 33), None);
     }
 }
 

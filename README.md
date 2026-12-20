@@ -120,6 +120,7 @@ NaNDE's own terminal, in the desktop's font and palette. Set `terminal = "nanter
 | `shift+insert`, middle click | paste the selection |
 | `shift+pgup` / `shift+pgdn` | scroll back |
 | `ctrl+plus` / `ctrl+minus` / `ctrl+0` | font size |
+| `ctrl+click` | open the link under the pointer |
 
 Selecting with the mouse copies to the primary selection; double click selects a word,
 triple click a line. `nanterm -d DIR -e COMMAND ARGS...` starts in a folder or runs a command.
