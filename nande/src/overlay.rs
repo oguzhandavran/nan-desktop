@@ -1084,6 +1084,78 @@ fn settings_sub(g: &mut Grid, r: CellRect, left: i32, right: i32, sub: &crate::s
             };
             crate::ui::hint(g, r, hint);
         }
+        Sub::Printers { sel, q, adding } => {
+            let q = q.lock().unwrap();
+            g.text(left, r.y + 2, t(if adding.is_some() { "add a printer" } else { "printers & jobs" }), ACCENT, None, right);
+            if let Some((msg, bad)) = &q.note {
+                g.text(left, r.y + r.h - 2, msg, if *bad { crate::desktop::ORANGE } else { MID }, None, right);
+            }
+            let line = |g: &mut Grid, hits: &mut Vec<(CellRect, usize, bool)>, k: usize, y: i32, on: bool| {
+                hits.push((CellRect::new(left - 1, y, right - left + 2, 1), k, false));
+                if on {
+                    g.fill(CellRect::new(left - 1, y, right - left + 2, 1), ' ', BG, FG);
+                }
+            };
+            if let Some(pick) = adding {
+                match &q.devices {
+                    None => {
+                        g.text(left, top, t("looking for printers.."), MID, None, right);
+                    }
+                    Some(d) if d.is_empty() => {
+                        g.text(left, top, t("no printers found (is it on, and on this network?)"), MID, None, right);
+                    }
+                    Some(d) => {
+                        let first = crate::ui::scroll(d.len(), rows, *pick);
+                        for (k, dev) in d.iter().enumerate().skip(first).take(rows) {
+                            let y = top + (k - first) as i32;
+                            let on = k == *pick;
+                            line(g, hits, k, y, on);
+                            let bg = if on { Some(FG) } else { None };
+                            g.text(left, y, t(&dev.class), if on { BG } else { MID }, bg, left + 10);
+                            g.text(left + 10, y, &dev.uri, if on { BG } else { FG }, bg, right);
+                        }
+                    }
+                }
+                crate::ui::hint(g, r, "enter add  esc back");
+                return;
+            }
+            if q.missing {
+                g.text(left, top, t("CUPS is not installed (install cups and start cups.service)"), crate::desktop::ORANGE, None, right);
+            } else if !q.loaded {
+                g.text(left, top, t("loading.."), MID, None, right);
+            } else if q.printers.is_empty() {
+                g.text(left, top, t("no printers yet: a adds one"), MID, None, right);
+            }
+            let mut y = top;
+            for (k, p) in q.printers.iter().enumerate() {
+                let on = k == *sel;
+                line(g, hits, k, y, on);
+                let bg = if on { Some(FG) } else { None };
+                let mark = if p.default { "● " } else { "  " };
+                let x = g.text(left, y, mark, if on { BG } else { ACCENT }, bg, right);
+                let x = g.text(x, y, &p.name, if on { BG } else { FG }, bg, left + 26);
+                let state_c = if on { BG } else if p.state == "stopped" { crate::desktop::ORANGE } else { MID };
+                let x = g.text(x.max(left + 26), y, t(&p.state), state_c, bg, right);
+                let extra = if p.reason.is_empty() { p.uri.clone() } else { p.reason.clone() };
+                g.text(x + 2, y, &extra, if on { BG } else { DIM }, bg, right);
+                y += 1;
+            }
+            if !q.jobs.is_empty() {
+                y += 1;
+                g.text(left, y, t("jobs"), MID, None, right);
+                y += 1;
+                for (j, job) in q.jobs.iter().enumerate() {
+                    let k = q.printers.len() + j;
+                    let on = k == *sel;
+                    line(g, hits, k, y, on);
+                    let bg = if on { Some(FG) } else { None };
+                    let x = g.text(left + 2, y, &job.id, if on { BG } else { FG }, bg, left + 26);
+                    g.text(x.max(left + 26), y, &format!("{}  {}", job.user, job.size), if on { BG } else { MID }, bg, right);
+                    y += 1;
+                }
+            }
+            crate::ui::hint(g, r, "enter default  t test page  e resume  d remove/cancel  a add  esc back");
+        }
         Sub::Autostart { sel, rows: list, input, xdg } => {
             let x = g.text(left, r.y + 2, t("startup apps"), ACCENT, None, right);
             if xdg == "off" && list.iter().any(|r| matches!(r, AutoRow::Xdg(_))) {

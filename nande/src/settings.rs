@@ -40,6 +40,8 @@ pub enum Sub {
     Keys { sel: usize, rows: Vec<crate::shortcuts::Row>, capture: bool, pending: Option<String> },
     /// xdg: general.xdg_autostart, off / user / all
     Autostart { sel: usize, rows: Vec<AutoRow>, input: Option<String>, xdg: String },
+    /// CUPS: printers, then jobs; `adding` picks a device to add
+    Printers { sel: usize, q: crate::printers::SharedQueue, adding: Option<usize> },
 }
 
 pub enum AutoRow {
@@ -53,12 +55,17 @@ impl Sub {
         match self {
             Sub::Keys { rows, .. } => rows.len(),
             Sub::Autostart { rows, .. } => rows.len(),
+            Sub::Printers { q, adding: None, .. } => {
+                let q = q.lock().unwrap();
+                q.printers.len() + q.jobs.len()
+            }
+            Sub::Printers { q, adding: Some(_), .. } => q.lock().unwrap().devices.as_ref().map_or(0, |d| d.len()),
         }
     }
 
     pub fn sel(&mut self) -> &mut usize {
         match self {
-            Sub::Keys { sel, .. } | Sub::Autostart { sel, .. } => sel,
+            Sub::Keys { sel, .. } | Sub::Autostart { sel, .. } | Sub::Printers { sel, .. } => sel,
         }
     }
 }
@@ -126,6 +133,7 @@ pub const ITEMS: &[Item] = &[
     it("date & region", "time zone", "", Kind::Sys("timezone"), ""),
     it("date & region", "set time automatically", "", Kind::Sys("ntp"), ""),
     it("date & region", "system language", "", Kind::Sys("locale"), ""),
+    it("printers", "printers & jobs", "", Kind::Sub("printers"), ""),
     it("apps", "terminal", "general.terminal", Kind::Choice(&["kitty", "alacritty", "foot", "nanterm", "wezterm"], 0), ""),
     it("apps", "mount usb disks", "general.automount", Kind::Bool(true), ""),
     it("apps", "screenshot folder", "general.screenshot_dir", Kind::Text(""), ""),
@@ -200,6 +208,11 @@ impl Settings {
     pub fn open_sub(&mut self, name: &str, modkey: crate::state::ModKey) {
         self.sub = Some(match name {
             "keys" => Sub::Keys { sel: 0, rows: crate::shortcuts::rows(&self.doc, modkey), capture: false, pending: None },
+            "printers" => {
+                let q = crate::printers::SharedQueue::default();
+                crate::printers::refresh(q.clone());
+                Sub::Printers { sel: 0, q, adding: None }
+            }
             _ => Sub::Autostart {
                 sel: 0,
                 rows: self.auto_rows(),
@@ -285,6 +298,76 @@ impl Settings {
                         *rows = crate::shortcuts::rows(&self.doc, modkey);
                         return true;
                     }
+                    _ => {}
+                }
+                false
+            }
+            Sub::Printers { sel, q, adding } => {
+                use crate::printers::{run, scan};
+                let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+                if let Some(pick) = adding.as_mut() {
+                    match sym {
+                        K::Escape | K::q => *adding = None,
+                        K::Up | K::k => *pick = pick.saturating_sub(1),
+                        K::Down | K::j => *pick = (*pick + 1).min(n.saturating_sub(1)),
+                        K::Return | K::KP_Enter => {
+                            let dev = q.lock().unwrap().devices.as_ref().and_then(|d| d.get(*pick).cloned());
+                            if let Some(d) = dev {
+                                let name = crate::printers::name_for(&d.uri);
+                                // driverless (IPP Everywhere) over IPP: what most printers since 2013
+                                // speak; others get the generic PostScript driver
+                                let model = crate::printers::model_for(&d.uri);
+                                run(q.clone(), s(&["lpadmin", "-p", &name, "-E", "-v", &d.uri, "-m", model]), true, "printer added");
+                                *adding = None;
+                            }
+                        }
+                        _ => {}
+                    }
+                    return false;
+                }
+                let (printer, job) = {
+                    let g = q.lock().unwrap();
+                    let np = g.printers.len();
+                    (g.printers.get(*sel).cloned(), if *sel >= np { g.jobs.get(*sel - np).cloned() } else { None })
+                };
+                match (sym, ch) {
+                    (K::Escape, _) | (_, Some('q')) => self.sub = None,
+                    (K::Up, _) | (_, Some('k')) => *sel = (*sel + n.max(1) - 1) % n.max(1),
+                    (K::Down, _) | (_, Some('j')) => *sel = (*sel + 1) % n.max(1),
+                    (K::Return | K::KP_Enter | K::space, _) => {
+                        if let Some(p) = printer {
+                            run(q.clone(), s(&["lpoptions", "-d", &p.name]), false, "default printer set");
+                        }
+                    }
+                    (_, Some('t')) => {
+                        if let Some(p) = printer {
+                            let page = ["/usr/share/cups/data/testprint", "/usr/share/cups/data/default-testpage.pdf"]
+                                .into_iter()
+                                .find(|f| std::path::Path::new(f).exists());
+                            match page {
+                                Some(f) => run(q.clone(), s(&["lp", "-d", &p.name, f]), false, "test page sent"),
+                                None => q.lock().unwrap().note = Some((crate::i18n::t("no test page found").into(), true)),
+                            }
+                        }
+                    }
+                    (_, Some('e')) => {
+                        if let Some(p) = printer {
+                            run(q.clone(), s(&["cupsenable", &p.name]), true, "printer resumed");
+                        }
+                    }
+                    (K::Delete, _) | (_, Some('d')) => {
+                        if let Some(j) = job {
+                            run(q.clone(), s(&["cancel", &j.id]), true, "job cancelled");
+                        } else if let Some(p) = printer {
+                            run(q.clone(), s(&["lpadmin", "-x", &p.name]), true, "printer removed");
+                            *sel = sel.saturating_sub(1);
+                        }
+                    }
+                    (_, Some('a')) => {
+                        scan(q.clone());
+                        *adding = Some(0);
+                    }
+                    (_, Some('r')) => crate::printers::refresh(q.clone()),
                     _ => {}
                 }
                 false

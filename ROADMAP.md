@@ -80,7 +80,7 @@ uygulamaların olgunlaşması.
 - [ ] **P3** Terminalde resim gösterme (sixel / kitty grafik protokolü)
 
 ### Ayarlar
-- [ ] **P2** Yazıcılar: ekleme, varsayılan yapma, kuyruk (CUPS)
+- [x] **P2** Yazıcılar: ekleme, varsayılan yapma, kuyruk (CUPS): ayarlar → yazıcılar
 - [x] **P2** Başlangıç uygulamaları düzenleyicisi (`autostart` listesi)
 - [ ] **P3** Kullanıcı hesabı: ad, parola değiştirme, profil resmi (NaNDM'de de görünsün)
 
