@@ -71,6 +71,9 @@ pub struct Settings {
     /// Editing a text item: the text so far.
     pub input: Option<String>,
     pub error: Option<String>,
+    /// Click targets drawn this frame: (row, item, the value part?).
+    pub hits: std::cell::RefCell<Vec<(crate::grid::CellRect, usize, bool)>>,
+    wheel: f64,
 }
 
 fn split(key: &str) -> (&str, &str) {
@@ -84,7 +87,7 @@ impl Settings {
             Ok(d) => (d, None),
             Err(e) => (DocumentMut::new(), Some(format!("config.toml does not parse: {e}"))),
         };
-        Settings { sel: 0, doc, input: None, error }
+        Settings { sel: 0, doc, input: None, error, hits: Default::default(), wheel: 0.0 }
     }
 
     fn get(&self, key: &str) -> Option<&TomlItem> {
@@ -205,6 +208,43 @@ impl Nan {
         };
     }
 
+    /// A click in settings: a row picks it, a click on its value changes it
+    /// (right button: the other way); outside the panel closes it.
+    pub fn settings_click(&mut self, button: u32) -> bool {
+        use smithay::input::keyboard::Keysym as K;
+        let Some(s) = self.settings.as_ref() else { return false };
+        let Some(scr) = self.screens.get(self.active) else { return false };
+        let local = self.pointer_loc - scr.origin.to_f64();
+        let (col, row) = ((local.x / self.cell_w as f64) as i32, (local.y / self.cell_h as f64) as i32);
+        let hits = s.hits.borrow().clone();
+        let inside = |r: &crate::grid::CellRect| col >= r.x && col < r.x + r.w && row >= r.y && row < r.y + r.h;
+        match hits.iter().skip(1).find(|h| inside(&h.0)) {
+            Some(&(_, item, on_value)) => {
+                if let Some(s) = self.settings.as_mut() {
+                    s.input = None;
+                    s.sel = item;
+                }
+                if on_value {
+                    self.settings_key(if button == 0x111 { K::Left } else { K::Right }, None);
+                }
+            }
+            None if !hits.first().is_some_and(|h| inside(&h.0)) => self.settings = None,
+            None => {}
+        }
+        true
+    }
+
+    pub fn settings_wheel(&mut self, amount: f64) -> bool {
+        let Some(s) = self.settings.as_mut() else { return false };
+        s.wheel += amount;
+        while s.wheel.abs() >= 15.0 {
+            let down = s.wheel > 0.0;
+            s.wheel -= 15.0_f64.copysign(s.wheel);
+            s.sel = if down { (s.sel + 1).min(ITEMS.len() - 1) } else { s.sel.saturating_sub(1) };
+        }
+        true
+    }
+
     pub fn settings_key(&mut self, sym: smithay::input::keyboard::Keysym, ch: Option<char>) {
         use smithay::input::keyboard::Keysym as K;
         let Some(s) = self.settings.as_mut() else { return };
@@ -265,7 +305,7 @@ mod tests {
 
     #[test]
     fn edits_keep_comments() {
-        let mut s = Settings { sel: 0, doc: "# mine\n[touchpad]\ntap = true # keep\n".parse().unwrap(), input: None, error: None };
+        let mut s = Settings { sel: 0, doc: "# mine\n[touchpad]\ntap = true # keep\n".parse().unwrap(), input: None, error: None, hits: Default::default(), wheel: 0.0 };
         assert!(s.step(1));
         let out = s.doc.to_string();
         assert!(out.contains("# mine") && out.contains("tap = false"));

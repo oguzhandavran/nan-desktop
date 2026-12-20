@@ -47,6 +47,9 @@ pub struct Tasks {
     last_at: Option<Instant>,
     users: HashMap<u32, String>,
     my_uid: u32,
+    /// Click targets drawn this frame: (row, index into shown()); the panel first.
+    pub hits: std::cell::RefCell<Vec<(crate::grid::CellRect, usize)>>,
+    wheel: f64,
 }
 
 const SIGTERM: i32 = 15;
@@ -102,6 +105,8 @@ impl Tasks {
             history: Default::default(),
             users: users(),
             my_uid,
+            hits: Default::default(),
+            wheel: 0.0,
         };
         t.sample();
         t
@@ -225,6 +230,38 @@ impl Nan {
                 t.sample();
             }
         }
+    }
+
+    /// A click in the task manager picks a row; outside the panel closes it.
+    pub fn tasks_click(&mut self, _button: u32) -> bool {
+        let Some(t) = self.tasks.as_ref() else { return false };
+        let Some(scr) = self.screens.get(self.active) else { return false };
+        let local = self.pointer_loc - scr.origin.to_f64();
+        let (col, row) = ((local.x / self.cell_w as f64) as i32, (local.y / self.cell_h as f64) as i32);
+        let hits = t.hits.borrow().clone();
+        let inside = |r: &crate::grid::CellRect| col >= r.x && col < r.x + r.w && row >= r.y && row < r.y + r.h;
+        match hits.iter().skip(1).find(|h| inside(&h.0)) {
+            Some(&(_, i)) => {
+                if let Some(t) = self.tasks.as_mut() {
+                    t.sel = i;
+                }
+            }
+            None if !hits.first().is_some_and(|h| inside(&h.0)) => self.tasks = None,
+            None => {}
+        }
+        true
+    }
+
+    pub fn tasks_wheel(&mut self, amount: f64) -> bool {
+        let Some(t) = self.tasks.as_mut() else { return false };
+        t.wheel += amount;
+        let n = t.shown().len();
+        while t.wheel.abs() >= 15.0 {
+            let down = t.wheel > 0.0;
+            t.wheel -= 15.0_f64.copysign(t.wheel);
+            t.sel = if down { (t.sel + 3).min(n.saturating_sub(1)) } else { t.sel.saturating_sub(3) };
+        }
+        true
     }
 
     pub fn tasks_key(&mut self, sym: Keysym, ch: Option<char>) {

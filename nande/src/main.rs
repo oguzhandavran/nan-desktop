@@ -510,6 +510,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 smithay::reexports::calloop::timer::TimeoutAction::Drop
             });
         }
+        if v.contains("setclick") {
+            // click the value of the first setting: tap to click flips
+            let t = smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_secs(3));
+            let _ = event_loop.handle().insert_source(t, |_, _, state: &mut Nan| {
+                let hit = state.settings.as_ref().and_then(|s| s.hits.borrow().iter().find(|h| h.1 == 0 && h.2).map(|h| h.0));
+                if let Some(r) = hit {
+                    state.pointer_loc = ((r.x as f64 + 1.5) * state.cell_w as f64, (r.y as f64 + 0.5) * state.cell_h as f64).into();
+                    state.settings_click(0x110);
+                }
+                smithay::reexports::calloop::timer::TimeoutAction::Drop
+            });
+        }
         if v.contains("overclick") {
             // click the first window row of workspace 3 in the overview
             let t = smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_secs(6));

@@ -563,6 +563,10 @@ impl Nan {
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.files_click(event.button_code()) => {}
             InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.settings_click(event.button_code()) => {}
+            InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.tasks_click(event.button_code()) => {}
+            InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.tray_menu_click() => {}
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.drop_click() => {}
@@ -636,7 +640,7 @@ impl Nan {
             InputEvent::PointerAxis { event, .. } => {
                 // over the bar: the wheel turns the volume or walks the workspaces
                 let v = event.amount_v120(Axis::Vertical).map(|v| v * 15.0 / 120.0).or_else(|| event.amount(Axis::Vertical)).unwrap_or(0.0);
-                if self.bar_scroll(v) || (v != 0.0 && self.files_wheel(v)) {
+                if self.bar_scroll(v) || (v != 0.0 && (self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v))) {
                     return;
                 }
                 let source = event.source();

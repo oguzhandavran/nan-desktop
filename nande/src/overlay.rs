@@ -298,8 +298,12 @@ fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
     let shown = t.shown();
     let rows = (r.h - 8).max(1) as usize;
     let first = t.sel.saturating_sub(rows.saturating_sub(1));
+    let mut hits = t.hits.borrow_mut();
+    hits.clear();
+    hits.push((r, usize::MAX));
     for (i, p) in shown.iter().enumerate().skip(first).take(rows) {
         let y = y0 + 1 + (i - first) as i32;
+        hits.push((CellRect::new(r.x + 1, y, r.w - 2, 1), i));
         let sel = i == t.sel;
         let bg = sel.then_some(FG);
         if sel {
@@ -524,6 +528,9 @@ fn settings_panel(g: &mut Grid, s: &crate::settings::Settings) {
         return;
     };
     let (left, right) = (r.x + 3, r.x + r.w - 3);
+    let mut hits = s.hits.borrow_mut();
+    hits.clear();
+    hits.push((r, usize::MAX, false));
     // lines: section headers and items; scroll so the selection shows
     let mut lines: Vec<Option<usize>> = Vec::new();
     let mut last = "";
@@ -555,6 +562,8 @@ fn settings_panel(g: &mut Grid, s: &crate::settings::Settings) {
             Some(i) => {
                 let item = &ITEMS[i];
                 let sel = i == s.sel;
+                hits.push((CellRect::new(r.x + 1, y, left + 22 - r.x, 1), i, false));
+                hits.push((CellRect::new(left + 23, y, right - left - 23, 1), i, true));
                 let (fg, bg) = if sel { (BG, Some(FG)) } else { (FG, None) };
                 if sel {
                     g.fill(CellRect::new(r.x + 1, y, r.w - 2, 1), ' ', BG, FG);
