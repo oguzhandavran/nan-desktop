@@ -67,6 +67,8 @@ pub struct Screen {
     pub tiles: Vec<Tile>,
     pub brain: crate::brain::Brain,
     pub wall: Option<crate::wallpaper::Cells>,
+    /// Cells taken by layer-shell exclusive zones: top, right, bottom, left.
+    pub reserved: [i32; 4],
 }
 
 impl Screen {
@@ -75,7 +77,11 @@ impl Screen {
     }
     /// Where windows may go: below the bar, above the hint line, 1-cell margin.
     pub fn work_area(&self) -> CellRect {
-        CellRect::new(1, 2, self.cols - 2, self.rows - 3)
+        // a layer bar's strip comes off the edge it sits on
+        let [t, r, b, l] = self.reserved;
+        let top = 2.max(t);
+        let left = 1.max(l);
+        CellRect::new(left, top, self.cols - left - 1.max(r), self.rows - top - 1.max(b))
     }
 }
 
@@ -177,6 +183,8 @@ pub struct Nan {
     pub outputs_changed: bool,
     /// wlr-output-management: known monitors, client overrides, managers.
     pub outman: crate::outman::OutputManagement,
+    /// A layer surface given the keyboard by a click (on-demand interactivity).
+    pub layer_focus: Option<WlSurface>,
     pub gamma: crate::gamma::Gamma,
     pub profiles: crate::profiles::Slot,
     /// Windows by last focus, newest first (alt+tab order).
@@ -346,6 +354,7 @@ impl Nan {
             prev_ws: None,
             outputs_changed: false,
             outman: Default::default(),
+            layer_focus: None,
             gamma: Default::default(),
             profiles: Default::default(),
             mru: Vec::new(),
@@ -418,6 +427,7 @@ impl Nan {
             workspace,
             tiles: Vec::new(),
             brain: crate::brain::Brain::new(w / self.cell_w, h / self.cell_h),
+            reserved: [0; 4],
             wall: self
                 .wallpaper
                 .as_ref()
@@ -525,6 +535,9 @@ impl Nan {
     /// Recompute tiles on every screen, configure + place windows, update focus.
     pub fn relayout(&mut self) {
         self.settle_urgent();
+        for si in 0..self.screens.len() {
+            self.screens[si].reserved = self.layer_reserved(si);
+        }
         self.note_focus();
         let (cw, ch) = (self.cell_w, self.cell_h);
         let visible: Vec<usize> = self.screens.iter().map(|s| s.workspace).collect();
@@ -630,7 +643,8 @@ impl Nan {
         let focus = if self.lock.is_some() {
             None
         } else {
-            self.ws().focused().and_then(|w| w.toplevel()).map(|t| t.wl_surface().clone())
+            self.layer_keyboard_focus()
+                .or_else(|| self.ws().focused().and_then(|w| w.toplevel()).map(|t| t.wl_surface().clone()))
         };
         let keyboard = self.seat.get_keyboard().unwrap();
         if keyboard.current_focus() != focus {
@@ -667,11 +681,17 @@ impl Nan {
     }
 
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
-        self.space.element_under(pos).and_then(|(window, location)| {
-            window
-                .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
-                .map(|(s, p)| (s, (p + location).to_f64()))
-        })
+        use smithay::wayland::shell::wlr_layer::Layer;
+        // overlay/top layers, windows, bottom/background layers
+        self.layer_surface_under(pos, &[Layer::Overlay, Layer::Top])
+            .or_else(|| {
+                self.space.element_under(pos).and_then(|(window, location)| {
+                    window
+                        .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
+                        .map(|(s, p)| (s, (p + location).to_f64()))
+                })
+            })
+            .or_else(|| self.layer_surface_under(pos, &[Layer::Bottom, Layer::Background]))
     }
 
     pub fn spawn(&self, cmd: &[String]) {

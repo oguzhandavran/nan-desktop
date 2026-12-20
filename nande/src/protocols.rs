@@ -61,6 +61,7 @@ pub struct Protocols {
     pub single_pixel: SinglePixelBufferState,
     pub bell: XdgSystemBellState,
     pub virtual_keyboard: VirtualKeyboardManagerState,
+    pub layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState,
 }
 
 impl Protocols {
@@ -88,6 +89,7 @@ impl Protocols {
             bell: XdgSystemBellState::new::<Nan>(dh),
             // only clients NaNDE started (the session) may type for others
             virtual_keyboard: VirtualKeyboardManagerState::new::<Nan, _>(dh, |_| true),
+            layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState::new::<Nan>(dh),
         }
     }
 }

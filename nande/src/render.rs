@@ -222,8 +222,13 @@ pub fn elements(
                 .map(NanElement::Cropped),
         );
     }
+    use smithay::wayland::shell::wlr_layer::Layer;
+    let front = crate::layers::layer_elements(&screen.output, &[Layer::Overlay, Layer::Top], renderer);
+    out.extend(front.into_iter().map(NanElement::Surface));
     out.extend(popups.into_iter().map(NanElement::Surface));
     out.extend(windows);
+    let back = crate::layers::layer_elements(&screen.output, &[Layer::Bottom, Layer::Background], renderer);
+    out.extend(back.into_iter().map(NanElement::Surface));
     // a fullscreen window hides the desktop entirely (also behind translucent terminals)
     if screen.tiles.iter().any(|t| t.fullscreen) {
         return out;
@@ -250,6 +255,7 @@ pub fn send_frames(state: &Nan, si: usize, output: &Output) {
     for t in &state.screens[si].tiles {
         t.window.send_frame(output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));
     }
+    crate::layers::send_layer_frames(output, now);
     if let CursorImageStatus::Surface(s) = &state.cursor_status {
         if state.screen_at(state.pointer_loc) == Some(si) {
             send_frames_surface_tree(s, output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));

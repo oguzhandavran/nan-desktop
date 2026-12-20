@@ -33,6 +33,7 @@ mod grid;
 mod handlers;
 mod input;
 mod launcher;
+mod layers;
 mod layout;
 mod lock;
 mod media;

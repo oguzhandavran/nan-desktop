@@ -99,7 +99,7 @@ data-device, primary-selection.
 - [x] **P1** `wlr-data-control`: pano yöneticileri (`cliphist`, `wl-paste --watch`)
 - [x] **P1** `pointer-constraints` + `relative-pointer`: oyunlar, Blender, sanal makineler
 - [x] **P1** `text-input` / `input-method`: emoji ve çok dilli giriş (fcitx5)
-- [ ] **P2** `wlr-layer-shell`: harici bar, başlatıcı, duvar kağıdı programları (waybar,
+- [x] **P2** `wlr-layer-shell` (waybar ve fuzzel ile denendi): harici bar, başlatıcı, duvar kağıdı programları (waybar,
   fuzzel, swaybg) isteyenler için
 - [ ] **P2** `presentation-time` (`cursor-shape` ve `fractional-scale` yapıldı; ölçek şimdilik 1)
 - [x] **P2** `keyboard-shortcuts-inhibit` (`mod+shift+Escape` geri alır): sanal makine ve uzak masaüstü kısayolları yutmasın

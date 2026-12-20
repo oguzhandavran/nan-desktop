@@ -139,6 +139,8 @@ impl CompositorHandler for Nan {
             }
         }
 
+        self.layer_commit(surface);
+
         self.popups.commit(surface);
         if let Some(PopupKind::Xdg(xdg)) = self.popups.find_popup(surface) {
             if !xdg.is_initial_configure_sent() {

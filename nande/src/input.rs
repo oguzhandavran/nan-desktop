@@ -505,10 +505,31 @@ impl Nan {
                             self.relayout();
                         }
                     }
-                    let hit = self
-                        .space
-                        .element_under(pointer.current_location())
-                        .map(|(w, _)| w.clone());
+                    let pos = pointer.current_location();
+                    use smithay::wayland::shell::wlr_layer::Layer;
+                    let front = self.layer_surface_under(pos, &[Layer::Overlay, Layer::Top]);
+                    let hit = if front.is_some() {
+                        None
+                    } else {
+                        self.space.element_under(pos).map(|(w, _)| w.clone())
+                    };
+                    let layer_hit = front.or_else(|| {
+                        if hit.is_some() {
+                            None
+                        } else {
+                            self.layer_surface_under(pos, &[Layer::Bottom, Layer::Background])
+                        }
+                    });
+                    match layer_hit {
+                        Some((s, _)) => {
+                            self.layer_clicked(&s);
+                        }
+                        None if self.layer_focus.is_some() => {
+                            self.layer_focus = None;
+                            self.relayout();
+                        }
+                        None => {}
+                    }
                     if let Some(w) = hit {
                         let ws = self.ws_mut();
                         if let Some(i) = ws.windows.iter().position(|x| *x == w) {
