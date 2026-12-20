@@ -610,6 +610,21 @@ impl Files {
     }
 }
 
+/// "rwxr-xr-x ozi", as ls shows it.
+fn owner_and_mode(meta: &std::fs::Metadata) -> String {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let m = meta.permissions().mode();
+    let mut s = String::new();
+    for shift in [6, 3, 0] {
+        let b = (m >> shift) & 7;
+        s.push(if b & 4 != 0 { 'r' } else { '-' });
+        s.push(if b & 2 != 0 { 'w' } else { '-' });
+        s.push(if b & 1 != 0 { 'x' } else { '-' });
+    }
+    let user = crate::tasks::users().remove(&meta.uid()).unwrap_or_else(|| meta.uid().to_string());
+    format!("{s} {user}")
+}
+
 fn preview(path: &Path, max: usize) -> Vec<String> {
     let Ok(meta) = std::fs::metadata(path) else { return vec!["(unreadable)".into()] };
     if meta.is_dir() {
@@ -619,12 +634,12 @@ fn preview(path: &Path, max: usize) -> Vec<String> {
         };
         v.sort_by_key(|n| n.to_lowercase());
         let n = v.len();
-        let mut out = vec![format!("{n} items")];
+        let mut out = vec![format!("{n} items   {}", owner_and_mode(&meta))];
         out.push(String::new());
         out.extend(v.into_iter().take(max.saturating_sub(2)));
         return out;
     }
-    let mut out = vec![human(meta.len()), String::new()];
+    let mut out = vec![format!("{}   {}   {}", human(meta.len()), owner_and_mode(&meta), when(meta.modified().ok())), String::new()];
     // text: the first lines; anything with NUL bytes is binary
     let mut buf = vec![0u8; 8192];
     let n = std::fs::File::open(path).and_then(|mut f| std::io::Read::read(&mut f, &mut buf)).unwrap_or(0);

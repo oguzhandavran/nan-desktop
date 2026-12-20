@@ -59,7 +59,7 @@ fn read(p: &str) -> Option<String> {
     std::fs::read_to_string(p).ok()
 }
 
-fn users() -> HashMap<u32, String> {
+pub fn users() -> HashMap<u32, String> {
     read("/etc/passwd")
         .unwrap_or_default()
         .lines()
