@@ -21,10 +21,8 @@ fn user_pixel_font() -> Option<String> {
 
 /// The size NaNDE would pick: NANDE_FONT_SIZE, else 24 px for VT323, 16 for vector fonts.
 pub fn default_px() -> f32 {
-    if let Some(px) = ["NANTERM_FONT_SIZE", "NANDE_FONT_SIZE"]
-        .iter()
-        .find_map(|k| std::env::var(k).ok()?.parse::<f32>().ok())
-    {
+    let env = |k: &str| std::env::var(k).ok()?.parse::<f32>().ok();
+    if let Some(px) = env("NANTERM_FONT_SIZE").or(crate::config::get().font_size).or_else(|| env("NANDE_FONT_SIZE")) {
         return px.clamp(6.0, 96.0);
     }
     let path = font_path().unwrap_or_default().to_lowercase();
@@ -36,9 +34,11 @@ pub fn default_px() -> f32 {
 }
 
 pub fn font_path() -> Option<String> {
-    ["NANTERM_FONT", "NANDE_FONT"]
-        .iter()
-        .filter_map(|k| std::env::var(k).ok())
+    std::env::var("NANTERM_FONT")
+        .ok()
+        .into_iter()
+        .chain(crate::config::get().font.as_deref().map(crate::config::expand))
+        .chain(std::env::var("NANDE_FONT").ok())
         .chain(user_pixel_font())
         .chain(CANDIDATES.iter().map(|s| s.to_string()))
         .find(|p| std::path::Path::new(p).exists())

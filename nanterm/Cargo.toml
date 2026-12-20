@@ -9,6 +9,8 @@ license = "MIT"
 alacritty_terminal = "0.26"
 smithay-client-toolkit = { version = "0.19", default-features = false, features = ["calloop", "xkbcommon"] }
 fontdue = "0.9"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
 
 [lints]
 workspace = true

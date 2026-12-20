@@ -73,9 +73,9 @@ uygulamaların olgunlaşması.
 - [x] **P3** Hareketli GIF, slayt gösterisi
 
 ### nanterm
-- [ ] **P2** Yapılandırma dosyası: font, renkler, geçmiş uzunluğu, kısayollar. Böylece
+- [x] **P2** Yapılandırma dosyası: font, renkler, geçmiş uzunluğu, kısayollar. Böylece
   `ctrl+tab` ve `ctrl+shift+ok` istenirse içerideki programa (vim, micro) bırakılabilir
-- [ ] **P2** Yeniden açılınca sekmeleri ve klasörleri geri getirme
+- [x] **P2** Yeniden açılınca sekmeleri ve klasörleri geri getirme
 - [ ] **P3** Terminalde resim gösterme (sixel / kitty grafik protokolü)
 
 ### Ayarlar

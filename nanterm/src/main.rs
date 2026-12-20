@@ -2,6 +2,7 @@
 //! alacritty_terminal's grid with the desktop's font and palette.
 
 mod boxes;
+mod config;
 mod font;
 mod keys;
 mod panes;
@@ -98,7 +99,18 @@ fn palette() -> Palette {
     // the theme's own accent and text stand in for bright green and white
     ansi[10] = get("accent", ansi[10]);
     ansi[if luma > 128 { 0 } else { 15 }] = get("text", ansi[15]);
-    Palette { fg: get("text", 0xe8f0ea), bg, cursor: get("accent", 0x33dd66), selection: get("line", 0x1d3a27), ansi }
+    let mut p = Palette { fg: get("text", 0xe8f0ea), bg, cursor: get("accent", 0x33dd66), selection: get("line", 0x1d3a27), ansi };
+    // nanterm's own config.toml has the last word
+    let c = &config::get().colors;
+    let pick = |s: &Option<String>, d: u32| s.as_deref().and_then(config::color).unwrap_or(d);
+    p.fg = pick(&c.foreground, p.fg);
+    p.bg = pick(&c.background, p.bg);
+    p.cursor = pick(&c.cursor, p.cursor);
+    p.selection = pick(&c.selection, p.selection);
+    for (slot, s) in p.ansi.iter_mut().zip(&c.palette) {
+        *slot = config::color(s).unwrap_or(*slot);
+    }
+    p
 }
 
 static PALETTE: std::sync::OnceLock<Palette> = std::sync::OnceLock::new();
@@ -301,6 +313,8 @@ struct App {
     /// Closing panes with programs running waits for a second request:
     /// the panes, and the line shown meanwhile.
     confirm: Option<(Vec<usize>, String)>,
+    /// restore_tabs is on and nothing else was asked for (-d, -e)
+    restore: bool,
 }
 
 struct Search {
@@ -355,11 +369,11 @@ impl App {
         let id = self.next_pane;
         self.next_pane += 1;
         let proxy = Proxy { id, tx: self.events.clone() };
-        let config = Config { scrolling_history: 10_000, ..Config::default() };
+        let config = Config { scrolling_history: config::get().history.unwrap_or(10_000).min(200_000), ..Config::default() };
         let size = Size { cols: rect.cols.max(2), lines: rect.lines.max(1) };
         let term = Arc::new(FairMutex::new(Term::new(config, &size, proxy.clone())));
         let mut opts = opts.unwrap_or_else(|| tty::Options {
-            shell: None,
+            shell: config::get().shell.as_deref().map(|s| tty::Shell::new(config::expand(s), Vec::new())),
             working_directory: None,
             drain_on_exit: true,
             env: HashMap::new(),
@@ -1038,7 +1052,11 @@ impl App {
     /// Tabs and splits. True when the key was one of them.
     fn layout_key(&mut self, sym: Keysym) -> bool {
         let m = self.mods;
+        let keys = &config::get().keys;
         if m.ctrl && !m.shift && !m.alt {
+            if !keys.tabs {
+                return false;
+            }
             match sym {
                 Keysym::Tab | Keysym::Page_Down => self.step_tab(1),
                 Keysym::Page_Up => self.step_tab(-1),
@@ -1057,6 +1075,9 @@ impl App {
             _ => None,
         };
         if let Some((dx, dy)) = dir {
+            if !keys.panes {
+                return false;
+            }
             if m.alt {
                 self.grow(dx, dy);
             } else {
@@ -1065,11 +1086,11 @@ impl App {
             return true;
         }
         match sym {
-            Keysym::ISO_Left_Tab | Keysym::Tab => self.step_tab(-1),
-            Keysym::T | Keysym::t => self.new_tab(),
-            Keysym::W | Keysym::w => self.request_close(vec![self.focus_id()], "ctrl+shift+w"),
-            Keysym::E | Keysym::e => self.split(true),
-            Keysym::O | Keysym::o => self.split(false),
+            Keysym::ISO_Left_Tab | Keysym::Tab if keys.tabs => self.step_tab(-1),
+            Keysym::T | Keysym::t if keys.tabs => self.new_tab(),
+            Keysym::W | Keysym::w if keys.panes => self.request_close(vec![self.focus_id()], "ctrl+shift+w"),
+            Keysym::E | Keysym::e if keys.panes => self.split(true),
+            Keysym::O | Keysym::o if keys.panes => self.split(false),
             _ => return false,
         }
         true
@@ -1134,7 +1155,7 @@ impl App {
                 _ => {}
             }
         }
-        if m.ctrl && !m.alt {
+        if m.ctrl && !m.alt && config::get().keys.font_size {
             let px = self.font.px;
             match sym {
                 Keysym::plus | Keysym::equal | Keysym::KP_Add | Keysym::asterisk => return self.set_font((px + 2.0).min(96.0)),
@@ -1548,6 +1569,12 @@ impl OutputHandler for App {
 impl WindowHandler for App {
     fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {
         // the window's close (mod+q): every pane, asking first if programs run
+        if self.restore {
+            // the active tab first, so it opens in front next time
+            let order = std::iter::once(self.tab).chain((0..self.tabs.len()).filter(|&i| i != self.tab));
+            let dirs: Vec<std::path::PathBuf> = order.filter_map(|i| self.panes.get(&self.tabs[i].focus)?.cwd()).collect();
+            config::save_tabs(&dirs);
+        }
         let ids: Vec<usize> = self.panes.keys().copied().collect();
         self.request_close(ids, "closing");
     }
@@ -1564,13 +1591,25 @@ impl WindowHandler for App {
         }
         if first {
             let opts = self.first.take();
+            let mut dirs = if self.restore { config::take_tabs() } else { Vec::new() }.into_iter();
             let area = self.pane_area();
-            match self.new_pane(opts, None, area) {
+            match self.new_pane(opts, dirs.next(), area) {
                 Some(id) => {
                     self.tabs.push(Tab { root: Node::Leaf(id), focus: id });
                     self.relayout();
                 }
                 None => std::process::exit(1),
+            }
+            // the other saved tabs, then back to the first
+            for d in dirs {
+                let area = Rect { row: 1, lines: self.lines.saturating_sub(1).max(1), ..self.pane_area() };
+                if let Some(id) = self.new_pane(None, Some(d), area) {
+                    self.tabs.push(Tab { root: Node::Leaf(id), focus: id });
+                }
+            }
+            if self.tabs.len() > 1 {
+                self.tab = 0;
+                self.relayout();
             }
         }
         self.frame_pending = false;
@@ -1713,6 +1752,8 @@ fn usage() -> ! {
          \x20      ctrl+shift+e split beside    ctrl+shift+o split below\n\
          \x20      ctrl+shift+arrows focus      ctrl+shift+alt+arrows move the divider\n\
          \x20      ctrl+shift+w close the pane\n\n\
+         config: ~/.config/nanterm/config.toml (font, font_size, history, shell,\n\
+         \x20       restore_tabs, [colors], [keys] tabs/panes/font_size = false)\n\
          env:   NANTERM_FONT, NANTERM_FONT_SIZE (else NANDE_FONT, NANDE_FONT_SIZE)",
         env!("CARGO_PKG_VERSION")
     );
@@ -1789,8 +1830,9 @@ fn main() {
     let (tx, rx) = channel::<(usize, TermEvent)>();
     tty::setup_env();
     std::env::set_var("TERM_PROGRAM", "nanterm");
+    let restore = config::get().restore_tabs && args.command.is_none() && args.dir.is_none();
     let opts = tty::Options {
-        shell: args.command.map(|(p, a)| tty::Shell::new(p, a)),
+        shell: args.command.map(|(p, a)| tty::Shell::new(p, a)).or_else(|| config::get().shell.as_deref().map(|s| tty::Shell::new(config::expand(s), Vec::new()))),
         working_directory: args.dir.or_else(|| std::env::current_dir().ok()),
         drain_on_exit: true,
         env: HashMap::new(),
@@ -1849,6 +1891,7 @@ fn main() {
         focused: false,
         search: None,
         confirm: None,
+        restore,
     };
     let _ = &app.compositor;
 

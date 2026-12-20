@@ -1489,7 +1489,9 @@ version = "0.2.0"
 dependencies = [
  "alacritty_terminal",
  "fontdue",
+ "serde",
  "smithay-client-toolkit",
+ "toml",
 ]
 
 [[package]]
