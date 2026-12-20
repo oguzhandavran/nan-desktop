@@ -9,6 +9,11 @@ sudo install -Dm755 nande/data/nande-session /usr/local/bin/nande-session
 install -Dm755 nande/data/nande-claude-statusline "$HOME/.local/bin/nande-claude-statusline"
 sudo install -Dm644 nande/data/nande.desktop /usr/share/wayland-sessions/nande.desktop
 sudo install -Dm644 dist/pam.d-nande /etc/pam.d/nande
+# unlock the GNOME keyring (browser and mail passwords) with the login password
+if [ -f /etc/pam.d/greetd ] && ! grep -q pam_gnome_keyring /etc/pam.d/greetd; then
+    sudo sed -i -e '/^auth.*system-local-login/a auth       optional     pam_gnome_keyring.so' \
+        -e '/^session.*system-local-login/a session    optional     pam_gnome_keyring.so auto_start' /etc/pam.d/greetd
+fi
 # screen sharing / screenshots through xdg-desktop-portal-wlr
 sudo install -Dm644 dist/nande-portals.conf /usr/share/xdg-desktop-portal/nande-portals.conf
 [ -f "$HOME/.config/xdg-desktop-portal-wlr/config" ] || install -Dm644 dist/xdpw-config "$HOME/.config/xdg-desktop-portal-wlr/config"

@@ -129,7 +129,7 @@ data-device, primary-selection.
 - [x] **P2** Ekran kaydı (`wf-recorder` ile; `ctrl+Print`, masaüstü sesiyle, `~/Videos/Recordings`)
 - [x] **P2** Polkit ajanı: şifre isteyen sistem işlemleri için pencere
   (şu an GUI uygulamalarında yetki istemi çıkmaz)
-- [ ] **P2** Secret service / anahtarlık (`gnome-keyring` başlatma), tarayıcı ve
+- [x] **P2** Secret service / anahtarlık (`gnome-keyring` başlatma; girişte PAM ile açılır), tarayıcı ve
   e-posta şifreleri için
 - [ ] **P3** Emoji seçici
 - [ ] **P3** Renk seçici (ekrandan renk alma)

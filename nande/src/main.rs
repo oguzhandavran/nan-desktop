@@ -191,6 +191,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
 
     if !nested {
+        // the keyring: PAM unlocked it at login (pam_gnome_keyring); join it,
+        // or start it locked so apps can ask for its password
+        if let Ok(out) = std::process::Command::new("gnome-keyring-daemon").args(["--start", "--components=secrets"]).output() {
+            for line in String::from_utf8_lossy(&out.stdout).lines() {
+                if let Some((k, v)) = line.split_once('=') {
+                    std::env::set_var(k, v);
+                }
+            }
+        }
         // let D-Bus/systemd-activated services (portals, notifications) find us
         let vars = ["WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "XDG_SESSION_DESKTOP"];
         state.spawn(&std::iter::once("dbus-update-activation-environment".to_string())
