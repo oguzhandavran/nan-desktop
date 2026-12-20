@@ -48,7 +48,12 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
     // the desktop folder at the left edge (under the windows unless pinned)
     let desk = state.desk_rect(si);
     if let (Some((r, view)), Some(d)) = (desk, state.desk.as_ref()) {
-        d.draw(&mut g, r, view);
+        // the pointer's cell, for the graph's hover light
+        let pointer = (state.screen_at(state.pointer_loc) == Some(si)).then(|| {
+            let local = state.pointer_loc - screen.origin.to_f64();
+            ((local.x / state.cell_w as f64) as i32, (local.y / state.cell_h as f64) as i32)
+        });
+        d.draw(&mut g, r, view, pointer);
     }
 
     bar(&mut g, state, si);
@@ -56,7 +61,7 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
     // the clock panel steps aside while a centered panel is open; it centres
     // in the room right of the desktop folder
     if screen.tiles.is_empty() && !(si == state.active && state.modal_open()) {
-        let left = desk.map(|(r, _)| r.x + r.w + 1).unwrap_or(0);
+        let left = desk.filter(|(_, v)| *v == crate::desk::View::Tree).map(|(r, _)| r.x + r.w + 1).unwrap_or(0);
         empty_workspace(&mut g, state, screen.workspace, left);
     }
 
@@ -370,28 +375,43 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
 
 // ── empty workspace: a big ASCII clock in a panel ──
 
+fn clock_hint(state: &Nan) -> String {
+    format!("{m}+enter terminal   {m}+d run   {m}+F1 keys", m = state.config.modkey.label())
+}
+
+/// The time shown: with seconds when they fit.
+fn clock_time(cols: i32) -> String {
+    let mut time = crate::clock::now().format("%H:%M:%S").to_string();
+    if crate::segclock::SMALL.width(&time) + 10 > cols - 4 {
+        time.truncate(5);
+    }
+    time
+}
+
+/// Where the empty workspace's clock panel goes on a `cols` x `rows` screen,
+/// right of `left` (the desktop folder), if it fits.
+pub fn clock_rect(state: &Nan, cols: i32, rows: i32, left: i32) -> Option<CellRect> {
+    let clock = crate::segclock::SMALL;
+    let tw = clock.width(&clock_time(cols));
+    let (w, h) = ((tw + 10).max(clock_hint(state).chars().count() as i32 + 6), clock.height() + 9);
+    // beside the desktop folder, or not at all when it does not fit there
+    if left > 0 && cols - left < w + 2 {
+        return None;
+    }
+    let x0 = if left > 0 { left + (cols - left - w) / 2 } else { (cols - w) / 2 };
+    let y0 = (rows - h) / 2;
+    (x0 >= 1 && y0 >= 3).then(|| CellRect::new(x0, y0, w, h))
+}
+
 fn empty_workspace(g: &mut Grid, state: &Nan, ws: usize, left: i32) {
     let clock = crate::segclock::SMALL;
     let now = crate::clock::now();
     let blink = now.timestamp_subsec_millis() < 500;
-    let hint = format!("{m}+enter terminal   {m}+d run   {m}+F1 keys", m = state.config.modkey.label());
-    // seconds when they fit
-    let mut time = now.format("%H:%M:%S").to_string();
-    if clock.width(&time) + 10 > g.cols - 4 {
-        time.truncate(5);
-    }
+    let hint = clock_hint(state);
+    let time = clock_time(g.cols);
     let tw = clock.width(&time);
-    let (w, h) = ((tw + 10).max(hint.chars().count() as i32 + 6), clock.height() + 9);
-    // beside the desktop folder, or not at all when it does not fit there
-    if left > 0 && g.cols - left < w + 2 {
-        return;
-    }
-    let x0 = if left > 0 { left + (g.cols - left - w) / 2 } else { (g.cols - w) / 2 };
-    let y0 = (g.rows - h) / 2;
-    if x0 < 1 || y0 < 3 {
-        return;
-    }
-    let r = CellRect::new(x0, y0, w, h);
+    let Some(r) = clock_rect(state, g.cols, g.rows, left) else { return };
+    let (x0, y0, w) = (r.x, r.y, r.w);
     g.fill(r, ' ', FG, BG);
     g.frame(r, Line::Single, LINE);
     g.text(x0 + 2, y0, &format!(" workspace {} ", ws + 1), SUBTLE, None, x0 + w - 2);

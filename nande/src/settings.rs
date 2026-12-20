@@ -96,7 +96,7 @@ pub const ITEMS: &[Item] = &[
     it("look", "animations", "general.animations", Kind::Bool(true), ""),
     it("look", "apps follow theme", "general.theme_apps", Kind::Bool(false), ""),
     it("look", "background", "general.background", Kind::Background, ""),
-    it("desktop", "desktop folder", "general.desk", Kind::Choice(&["tree", "off"], 0), ""),
+    it("desktop", "desktop folder", "general.desk", Kind::Choice(&["tree", "graph", "off"], 0), ""),
     it("desktop", "keep windows off it", "general.desk_pin", Kind::Bool(false), ""),
     it("keyboard", "layout", "keyboard.layout", Kind::Text(""), ""),
     it("keyboard", "variant", "keyboard.variant", Kind::Text(""), ""),

@@ -1,6 +1,7 @@
 //! The desktop folder (XDG_DESKTOP_DIR) on the desktop itself, at the left
-//! edge of the first screen, as an ASCII tree. `general.desk` shows it
-//! ("tree", the default) or not ("off"); `general.desk_pin`
+//! edge of the first screen, as an ASCII tree ("tree", the default), or over
+//! the whole empty desktop as a live graph ("graph", graph.rs), or not at
+//! all ("off"): `general.desk`. `general.desk_pin` (tree only)
 //! (or the `desk_pin` action) keeps windows off it, else they cover it.
 //!
 //! Click a folder to open or close it, double click to open a file (with the
@@ -22,12 +23,14 @@ const MAX_ROWS: usize = 2000;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum View {
     Tree,
+    Graph,
 }
 
 impl View {
     pub fn from_config(s: Option<&str>) -> Option<View> {
         match s.unwrap_or("tree") {
             "off" | "none" | "" => None,
+            "graph" => Some(View::Graph),
             _ => Some(View::Tree),
         }
     }
@@ -55,6 +58,8 @@ pub struct Desk {
     pub hits: RefCell<Vec<(CellRect, PathBuf)>>,
     pub area: std::cell::Cell<Option<CellRect>>,
     wheel: f64,
+    /// the graph view, made when first shown
+    pub graph: Option<crate::graph::Graph>,
 }
 
 /// XDG_DESKTOP_DIR from user-dirs.dirs, else ~/Desktop.
@@ -73,7 +78,7 @@ fn mtime(p: &Path) -> Option<SystemTime> {
 }
 
 /// A folder's entries: no hidden ones, folders first, by name.
-fn list(dir: &Path) -> Vec<(String, bool)> {
+pub fn list(dir: &Path) -> Vec<(String, bool)> {
     let mut v: Vec<(String, bool)> = std::fs::read_dir(dir)
         .map(|rd| {
             rd.flatten()
@@ -116,7 +121,7 @@ pub fn build(dir: &Path, open: &HashSet<PathBuf>) -> Vec<Row> {
 }
 
 /// A file's colour by its kind.
-fn kind_color(name: &str, dir: bool) -> Rgb {
+pub fn kind_color(name: &str, dir: bool) -> Rgb {
     if dir {
         return ACCENT;
     }
@@ -143,6 +148,7 @@ impl Desk {
             hits: RefCell::default(),
             area: std::cell::Cell::new(None),
             wheel: 0.0,
+            graph: None,
         };
         d.rebuild();
         d
@@ -159,11 +165,14 @@ impl Desk {
     pub fn refresh(&mut self) -> bool {
         let root = desktop_dir();
         if root != self.root || self.stamps.iter().any(|(p, t)| mtime(p) != *t) {
-            self.root = root;
+            self.root = root.clone();
             self.rebuild();
+            if let Some(g) = self.graph.as_mut() {
+                g.refresh(&root);
+            }
             return true;
         }
-        false
+        self.graph.as_mut().is_some_and(|g| g.refresh(&root))
     }
 
     pub fn toggle(&mut self, dir: &Path) {
@@ -177,12 +186,19 @@ impl Desk {
     pub fn width(view: View, cols: i32) -> i32 {
         match view {
             View::Tree => 34.min(cols / 3),
+            View::Graph => cols - 2,
         }
     }
 
     /// Draw into `r`; remembers the click targets.
-    pub fn draw(&self, g: &mut Grid, r: CellRect, view: View) {
+    pub fn draw(&self, g: &mut Grid, r: CellRect, view: View, pointer: Option<(i32, i32)>) {
         self.area.set(Some(r));
+        if view == View::Graph {
+            if let Some(graph) = &self.graph {
+                graph.draw(g, r, pointer);
+            }
+            return;
+        }
         let mut hits = self.hits.borrow_mut();
         hits.clear();
         if r.w < 12 || r.h < 6 {
@@ -199,9 +215,7 @@ impl Desk {
             g.text(inner.x + 1, inner.y, crate::i18n::t("empty folder"), FAINT, None, inner.x + inner.w);
             return;
         }
-        match view {
-            View::Tree => self.draw_tree(g, inner, &mut hits),
-        }
+        self.draw_tree(g, inner, &mut hits);
     }
 
     fn draw_tree(&self, g: &mut Grid, r: CellRect, hits: &mut Vec<(CellRect, PathBuf)>) {
@@ -261,6 +275,8 @@ impl Nan {
         let left = 1.max(l.min(1));
         let w = Desk::width(view, s.cols);
         let h = s.rows - top - 1.max(b);
+        // the graph: the whole desktop below the bar
+        let h = if view == View::Graph { h - 1 } else { h };
         (w >= 12 && h >= 6).then(|| (CellRect::new(left, top, w, h), view))
     }
 
@@ -270,15 +286,19 @@ impl Nan {
             return 0;
         }
         match (self.desk.as_ref(), View::from_config(self.config.general.desk.as_deref()), self.screens.get(si)) {
-            (Some(_), Some(view), Some(s)) => Desk::width(view, s.cols) + 2,
+            (Some(_), Some(View::Tree), Some(s)) => Desk::width(View::Tree, s.cols) + 2,
             _ => 0,
         }
     }
 
     pub fn desk_tick(&mut self) {
-        let want = View::from_config(self.config.general.desk.as_deref()).is_some();
+        let view = View::from_config(self.config.general.desk.as_deref());
+        let want = view.is_some();
         match (&mut self.desk, want) {
             (Some(d), true) => {
+                if view == Some(View::Graph) && d.graph.is_none() {
+                    d.graph = Some(crate::graph::Graph::new(d.root.clone()));
+                }
                 d.refresh();
             }
             (None, true) => {
@@ -317,6 +337,9 @@ impl Nan {
             return false;
         }
         let Some((col, row)) = self.desk_cell() else { return false };
+        if self.desk_graph_shown() {
+            return self.graph_press(button, col, row);
+        }
         let Some(d) = self.desk.as_mut() else { return false };
         let Some(path) = d.hit(col, row) else { return true };
         let dir = path.is_dir();
@@ -366,6 +389,72 @@ impl Nan {
         true
     }
 
+    fn desk_graph_shown(&self) -> bool {
+        View::from_config(self.config.general.desk.as_deref()) == Some(View::Graph) && self.desk.as_ref().is_some_and(|d| d.graph.is_some())
+    }
+
+    /// The pointer's cell on screen 0, fractional.
+    fn pointer_cell_f(&self) -> Option<(f64, f64)> {
+        let s = self.screens.first()?;
+        let local = self.pointer_loc - s.origin.to_f64();
+        Some((local.x / self.cell_w as f64 - 0.5, local.y / self.cell_h as f64 - 0.5))
+    }
+
+    /// A press on the graph: a node starts a drag (left) or shows in the
+    /// files panel (right). Empty space is the desktop's.
+    fn graph_press(&mut self, button: u32, col: i32, row: i32) -> bool {
+        const LEFT: u32 = 0x110;
+        const RIGHT: u32 = 0x111;
+        let at = self.pointer_cell_f().unwrap_or((col as f64, row as f64));
+        let Some(g) = self.desk.as_mut().and_then(|d| d.graph.as_mut()) else { return false };
+        let Some(node) = g.hit(col, row) else { return false };
+        match button {
+            LEFT => g.press(node, at),
+            RIGHT => {
+                if let Some(p) = g.path_of(node) {
+                    self.files = Some(crate::files::Files::showing(&p));
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+
+    /// The pointer moved: a dragged node follows.
+    pub fn desk_motion(&mut self) {
+        let Some(at) = self.pointer_cell_f() else { return };
+        if let Some(g) = self.desk.as_mut().and_then(|d| d.graph.as_mut()).filter(|g| g.drag.is_some()) {
+            g.motion(at);
+        }
+    }
+
+    /// A release ends a node drag; without a move it was a click.
+    pub fn desk_release(&mut self) {
+        let Some(g) = self.desk.as_mut().and_then(|d| d.graph.as_mut()).filter(|g| g.drag.is_some()) else { return };
+        match g.release() {
+            Some(crate::graph::Click::Open(path, true)) | Some(crate::graph::Click::Show(path)) => {
+                self.files = Some(crate::files::Files::showing(&path));
+            }
+            Some(crate::graph::Click::Open(path, false)) => {
+                self.spawn(&["xdg-open".into(), path.to_string_lossy().into_owned()]);
+            }
+            None => {}
+        }
+    }
+
+    /// One step of the graph's simulation (a fast timer; idle once settled).
+    pub fn graph_step(&mut self) {
+        if !self.desk_graph_shown() {
+            return;
+        }
+        let Some((r, _)) = self.desk_rect(0) else { return };
+        // keep clear of the clock panel while it shows
+        let avoid = self.screens.first().filter(|s| s.tiles.is_empty()).and_then(|s| crate::desktop::clock_rect(self, s.cols, s.rows, 0));
+        if let Some(g) = self.desk.as_mut().and_then(|d| d.graph.as_mut()) {
+            g.step(r, avoid);
+        }
+    }
+
     pub fn toggle_desk_pin(&mut self) {
         self.config.general.desk_pin = !self.config.general.desk_pin;
         self.relayout();
@@ -399,8 +488,7 @@ mod tests {
     #[test]
     fn views_from_config() {
         assert_eq!(View::from_config(None), Some(View::Tree));
-        // the graph view is gone: an old setting shows the tree
-        assert_eq!(View::from_config(Some("graph")), Some(View::Tree));
+        assert_eq!(View::from_config(Some("graph")), Some(View::Graph));
         assert_eq!(View::from_config(Some("off")), None);
     }
 }

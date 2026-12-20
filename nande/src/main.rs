@@ -81,6 +81,7 @@ mod winit;
 mod xwayland;
 mod xdg;
 mod desk;
+mod graph;
 
 use std::time::Duration;
 
@@ -496,6 +497,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.printers_tick();
         state.displays_tick();
         TimeoutAction::ToDuration(Duration::from_millis(250))
+    })?;
+
+    // the desktop graph's simulation: 30 steps a second while it moves
+    event_loop.handle().insert_source(Timer::from_duration(Duration::from_millis(33)), |_, _, state: &mut Nan| {
+        state.graph_step();
+        TimeoutAction::ToDuration(Duration::from_millis(33))
     })?;
 
     // dev aid: open overlays at startup for screenshots

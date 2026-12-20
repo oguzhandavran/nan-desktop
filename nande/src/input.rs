@@ -489,6 +489,7 @@ impl Nan {
                 // a release ends a drag and is still forwarded, so a client's implicit grab ends too
                 if event.state() == ButtonState::Released {
                     self.files_press = None;
+                    self.desk_release();
                     if self.overview_press.is_some() {
                         self.overview_release();
                     }
@@ -864,6 +865,7 @@ impl Nan {
         if self.files_press.is_some() {
             self.files_drag_motion(pos);
         }
+        self.desk_motion();
         let pointer = self.seat.get_pointer().unwrap();
         // the file manager panel hides what is under it (and takes drops itself)
         let under = if self.lock.is_some() || self.drag.is_some() || self.over_files_panel(pos) { None } else { self.surface_under(pos) };

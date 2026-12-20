@@ -434,6 +434,32 @@ fn draw_procedural(c: char, w: i32, h: i32, put: &mut impl FnMut(i32, i32, u8)) 
         '▓' => return { rect(0, 0, w, h, 192); true },
         _ => {}
     }
+    // braille: a 2x4 lattice of round dots, for fine lines (the graph view)
+    if ('\u{2801}'..='\u{28ff}').contains(&c) {
+        let bits = c as u32 - 0x2800;
+        // dot n at (column, row), as Unicode numbers them
+        const AT: [(i32, i32); 8] = [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (0, 3), (1, 3)];
+        let r = ((w.min(h / 2) as f32) * 0.2).max(0.8);
+        for (n, &(col, row)) in AT.iter().enumerate() {
+            if bits & (1 << n) == 0 {
+                continue;
+            }
+            let (dx, dy) = ((col as f32 + 0.5) * w as f32 / 2.0, (row as f32 + 0.5) * h as f32 / 4.0);
+            for y in (dy - r - 1.0).floor() as i32..=(dy + r + 1.0).ceil() as i32 {
+                for x in (dx - r - 1.0).floor() as i32..=(dx + r + 1.0).ceil() as i32 {
+                    if x < 0 || y < 0 || x >= w || y >= h {
+                        continue;
+                    }
+                    let dist = ((x as f32 + 0.5 - dx).powi(2) + (y as f32 + 0.5 - dy).powi(2)).sqrt();
+                    let a = (r + 0.5 - dist).clamp(0.0, 1.0);
+                    if a > 0.0 {
+                        put(x, y, (a * 255.0) as u8);
+                    }
+                }
+            }
+        }
+        return true;
+    }
     // single lines: (up, down, left, right)
     let single = match c {
         '─' => Some((0, 0, 1, 1)),

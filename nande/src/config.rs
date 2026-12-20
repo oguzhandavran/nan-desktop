@@ -149,7 +149,7 @@ pub struct General {
     pub language: Option<String>,
     /// Variable refresh rate: "off" (default), "on", or "games" (fullscreen windows).
     pub vrr: Option<String>,
-    /// The desktop folder at the left edge: "tree" (default) or "off".
+    /// The desktop folder: "tree" at the left edge (default), "graph" over the empty desktop, or "off".
     pub desk: Option<String>,
     /// Keep windows off it (else they cover it).
     pub desk_pin: bool,
