@@ -6,7 +6,7 @@ An ASCII-world desktop for Linux, written in Rust:
 - **NaNDE**: a Wayland compositor (built on [Smithay](https://github.com/Smithay/smithay)) where everything the desktop draws itself is a character grid. Real Wayland and X11 apps still open in tiles.
 
 One design language throughout: plain terminal UI (ASCII and thin box lines only)
-in a dark green and white palette, VT323 pixel font. The rules are in [DESIGN.md](DESIGN.md);
+in a dark green and white palette, Departure Mono pixel font. The rules are in [DESIGN.md](DESIGN.md);
 what is next is in [ROADMAP.md](ROADMAP.md); the finished first phase is in [docs/ROADMAP-1.md](docs/ROADMAP-1.md).
 
 ## NaNDE
@@ -102,7 +102,7 @@ see [nande/data/config.toml](nande/data/config.toml)). `NANDE_*` environment var
 ## Build and install
 
 Arch Linux packages: `rust greetd xwayland-satellite` (plus `wpctl`, `brightnessctl`,
-`playerctl` for media keys, and a monospace font such as JetBrains Mono; VT323 is used when installed). Wi-Fi, Bluetooth and sound panels use `nmcli`, `bluetoothctl` and `pactl`.
+`playerctl` for media keys, and a monospace font such as JetBrains Mono; Departure Mono or VT323 is used when installed in ~/.local/share/fonts). Wi-Fi, Bluetooth and sound panels use `nmcli`, `bluetoothctl` and `pactl`.
 
 ```sh
 ./install.sh
