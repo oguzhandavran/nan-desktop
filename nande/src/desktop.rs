@@ -192,6 +192,9 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
     if state.caffeine {
         parts.push(("awake".into(), ACCENT, 5, Some(BarHit::Caffeine)));
     }
+    if let Some(rec) = state.recording_label() {
+        parts.push((rec, RED, 6, Some(BarHit::Record)));
+    }
     // a microphone is recording: always shown, never dropped
     {
         let n = state.net.lock().unwrap();

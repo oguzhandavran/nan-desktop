@@ -59,6 +59,7 @@ what is done and what is next is in [ROADMAP.md](ROADMAP.md).
 | `` mod+` ``, `mod+u`, `mod+shift+c` | scratchpad terminal, jump to urgent window, keep awake |
 | `mod+shift+b`, `mod+backspace` | night light, previous workspace |
 | `alt+tab`, `alt+shift+tab` | window switcher (recent first; release alt to switch) |
+| `ctrl+Print` | start / stop screen recording (wf-recorder, desktop audio) |
 | `mod+shift+Escape` | take shortcuts back from a VM / remote desktop that grabbed them |
 | `mod+tab`, `mod+,` / `mod+.` | next layout (tile, bstack, grid, columns), fewer/more masters |
 | `mod+arrows`, `mod+shift+arrows`, `mod+shift+h/l` | focus / swap in a direction, window size |

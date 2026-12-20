@@ -182,6 +182,7 @@ pub struct Nan {
     /// Windows by last focus, newest first (alt+tab order).
     pub mru: Vec<Window>,
     pub switcher: Option<crate::switcher::Switcher>,
+    pub recording: Option<crate::record::Recording>,
     /// Inhibits taken over D-Bus (org.freedesktop.ScreenSaver).
     pub dbus_inhibits: crate::screensaver::Slot,
     /// Now playing (MPRIS), filled by a worker thread.
@@ -241,6 +242,7 @@ pub enum BarHit {
     /// "awake": keep-awake is on.
     Caffeine,
     NightLight,
+    Record,
 }
 
 impl Nan {
@@ -345,6 +347,7 @@ impl Nan {
             profiles: Default::default(),
             mru: Vec::new(),
             switcher: None,
+            recording: None,
             dbus_inhibits: Default::default(),
             mpris: Default::default(),
             viz: Default::default(),

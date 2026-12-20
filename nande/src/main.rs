@@ -9,6 +9,7 @@ mod dropdown;
 mod gamma;
 mod ipc;
 mod profiles;
+mod record;
 mod mpris;
 mod outman;
 mod screensaver;
@@ -328,6 +329,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         state.sync_toplevel_list();
         state.night_light_tick();
+        state.recording_tick();
         TimeoutAction::ToDuration(Duration::from_millis(250))
     })?;
 

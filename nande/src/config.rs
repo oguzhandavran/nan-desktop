@@ -528,6 +528,7 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "workspace_back" => Action::WorkspaceBack,
         "night_light" => Action::NightLight,
         "switcher" => Action::Switcher(false),
+        "record" => Action::Record,
         "master_more" => Action::Masters(1),
         "master_less" => Action::Masters(-1),
         "grow" => Action::Grow(0.25),

@@ -35,6 +35,7 @@ pub enum Action {
     NightLight,
     /// alt+tab / alt+shift+tab
     Switcher(bool),
+    Record,
     SwitcherKey(Keysym),
     SwitcherCommit,
     /// Keep the screen awake (no blanking, locking or suspend while idle).
@@ -123,6 +124,10 @@ fn swipe_action(fingers: u32, dx: f64, dy: f64) -> Option<Action> {
 
 fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action> {
     // Print: region, shift+Print: window, mod+Print: whole screen
+    // ctrl+Print: start / stop a screen recording
+    if sym == Keysym::Print && mods.ctrl {
+        return Some(Action::Record);
+    }
     if sym == Keysym::Print && !mods.ctrl {
         use crate::shot::Kind;
         let held = mods.logo || mods.alt;
@@ -634,6 +639,10 @@ impl Nan {
             Action::Workspace(i) => self.view(i),
             Action::ReleaseShortcuts => self.release_shortcuts(),
             Action::NightLight => self.toggle_night_light(),
+            Action::Record => {
+                self.toggle_recording();
+                return;
+            }
             Action::Switcher(back) => {
                 self.switcher_step(back);
                 return;
@@ -1154,6 +1163,7 @@ impl Nan {
             BarHit::LayoutCycle => self.run(Action::CycleLayout),
             BarHit::Caffeine => self.toggle_caffeine(),
             BarHit::NightLight => self.toggle_night_light(),
+            BarHit::Record => self.toggle_recording(),
             BarHit::Tray(i) => {
                 let key = self.tray_hits.borrow().get(i).cloned();
                 if let Some(key) = key {

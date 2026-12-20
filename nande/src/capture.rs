@@ -233,7 +233,8 @@ pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements
                 if damage {
                     frame.damage(0, 0, c.region.size.w as u32, c.region.size.h as u32);
                 }
-                let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+                // the protocol wants CLOCK_MONOTONIC; recorders line audio up against it
+                let t: std::time::Duration = smithay::utils::Clock::<smithay::utils::Monotonic>::new().now().into();
                 frame.ready((t.as_secs() >> 32) as u32, t.as_secs() as u32, t.subsec_nanos());
             }
             Target::Save => crate::shot::save(state, crop, c.region.size.w, c.region.size.h),
