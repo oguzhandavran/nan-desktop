@@ -100,6 +100,6 @@ mod tests {
     fn css_has_palette() {
         let c = super::css();
         assert!(c.contains("@define-color accent_color #33dd66;"));
-        assert!(c.contains("window_bg_color #000000"));
+        assert!(c.contains("window_bg_color #08110c"));
     }
 }
