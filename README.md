@@ -101,10 +101,6 @@ Arch Linux packages: `rust greetd xwayland-satellite` (plus `wpctl`, `brightness
 ./install.sh
 ```
 
-## License
-
-MIT, see [LICENSE](LICENSE). Third-party notices in [THIRD_PARTY.md](THIRD_PARTY.md).
-
 ## Themes
 
 `theme = "light"` under `[general]` (or in the settings panel) recolors the whole desktop:
@@ -150,3 +146,7 @@ Monitors: `[[output]]` in the config (mode, position, transform, enabled), or
 - `2*(3+4)`, `sqrt(2)`: a calculator; enter copies the result
 - `~/` or `/`: browse files; tab goes into a folder, enter opens with `xdg-open`
 - `>htop`: run a shell command
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party notices in [THIRD_PARTY.md](THIRD_PARTY.md).

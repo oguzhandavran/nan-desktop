@@ -1,0 +1,50 @@
+.TH NANTERM 1 "December 2026" "nan-desktop" "User Commands"
+.SH NAME
+nanterm \- the NaN desktop's terminal
+.SH SYNOPSIS
+.B nanterm
+[\fB\-d\fR \fIDIR\fR] [\fB\-T\fR \fITITLE\fR] [\fB\-\-app\-id\fR \fIID\fR] [\fB\-e\fR \fICOMMAND\fR [\fIARGS\fR...]]
+.SH DESCRIPTION
+.B nanterm
+is a Wayland terminal in the desktop's font and palette. It understands what
+xterm and alacritty do (256 and 24\-bit color, mouse reporting, bracketed paste,
+OSC 52 clipboard), draws box and block characters itself so they join, and
+finds fonts for characters the main font lacks through fontconfig.
+.SH OPTIONS
+.TP
+.BI \-d " DIR"
+Start in \fIDIR\fR (also \fB\-\-working\-directory\fR).
+.TP
+.BI \-T " TITLE"
+Window title.
+.TP
+.BI \-\-app\-id " ID"
+Wayland app id (also \fB\-\-class\fR), for window rules.
+.TP
+.BI \-e " COMMAND"
+Run \fICOMMAND\fR and its arguments instead of the shell.
+.SH KEYS
+.TP
+.B ctrl+shift+c / ctrl+shift+v
+copy / paste
+.TP
+.B shift+insert, middle click
+paste the selection
+.TP
+.B shift+pgup / shift+pgdn
+scroll back
+.TP
+.B ctrl+plus / ctrl+minus / ctrl+0
+font size
+.PP
+Selecting with the mouse copies to the primary selection; a double click
+selects a word, a triple click a line.
+.SH ENVIRONMENT
+.TP
+.BR NANTERM_FONT ", " NANTERM_FONT_SIZE
+Font and size; otherwise \fBNANDE_FONT\fR and \fBNANDE_FONT_SIZE\fR.
+.TP
+.B NANDE_PALETTE
+Set by \fBnande\fR to the current theme's colors.
+.SH SEE ALSO
+.BR nande (1)

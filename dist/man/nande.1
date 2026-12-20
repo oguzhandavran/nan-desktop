@@ -1,0 +1,137 @@
+.TH NANDE 1 "December 2026" "nan-desktop" "User Commands"
+.SH NAME
+nande \- the NaN desktop, an ASCII Wayland compositor
+.SH SYNOPSIS
+.B nande
+[\fB\-c\fR \fICOMMAND\fR]...
+.br
+.B nande msg
+\fIREQUEST\fR [\fIARGS\fR]
+.SH DESCRIPTION
+.B nande
+is a tiling Wayland compositor that draws its whole interface (bar, panels,
+window frames, wallpaper) as a grid of characters in one monospace font.
+It runs from a login manager (the \fBnandm\fR greeter, or any that lists
+\fI/usr/share/wayland\-sessions\fR) or nested inside another Wayland session
+for testing.
+.PP
+Built in: launcher, notifications, lock screen, settings, file manager, task
+manager, color and emoji pickers, screenshots and recording, night light,
+wifi, bluetooth and sound panels, a polkit agent and USB disk mounting.
+.SH OPTIONS
+.TP
+.BI \-c " COMMAND"
+Run \fICOMMAND\fR with \fB/bin/sh\fR once the compositor is up. May be repeated.
+.TP
+.BI "msg " REQUEST
+Talk to the running compositor: \fBworkspaces\fR, \fBwindows\fR, \fBoutputs\fR,
+\fBfocused\fR and \fBversion\fR print JSON; any action name from the
+configuration (\fBlauncher\fR, \fB"workspace 3"\fR, \fBlock\fR, ...) runs it.
+.SH KEYS
+\fBmod\fR is Super, or Alt when \fBmod = "alt"\fR (and in a nested session).
+.TP
+.B mod+enter / mod+d
+terminal / launcher
+.TP
+.B mod+j/k, mod+shift+j/k, mod+h/l, mod+space
+focus, swap, resize master, promote
+.TP
+.B mod+1..9, mod+shift+1..9, mod+o
+workspace, move window, next screen
+.TP
+.B mod+f, mod+drag
+float / move (left) and resize (right)
+.TP
+.B mod+shift+f, mod+t
+fullscreen, monocle
+.TP
+.B  mod+ , mod+u, mod+shift+c
+scratchpad terminal, jump to urgent window, keep awake
+.TP
+.B mod+shift+b, mod+backspace
+night light, previous workspace
+.TP
+.B alt+tab, alt+shift+tab
+window switcher (recent first; release alt to switch)
+.TP
+.B ctrl+Print
+start / stop screen recording (wf\-recorder, desktop audio)
+.TP
+.B mod+\-, mod+= (mod+* on tr), mod+0
+smaller, bigger, default font
+.TP
+.B mod+s
+settings: touchpad, keyboard, idle, look, night light (written to config.toml)
+.TP
+.B mod+e
+files: browse, open, copy/cut/paste, trash, rename, new folder, filter, edit, terminal here
+.TP
+.B ctrl+shift+esc
+tasks: running programs by cpu or memory, filter, end one
+.TP
+.B mod+shift+x
+color picker: click a pixel, its #rrggbb is copied
+.TP
+.B mod+shift+Escape
+take shortcuts back from a VM / remote desktop that grabbed them
+.TP
+.B mod+tab, mod+, / mod+.
+next layout (tile, bstack, grid, columns), fewer/more masters
+.TP
+.B mod+arrows, mod+shift+arrows, mod+shift+h/l
+focus / swap in a direction, window size
+.TP
+.B mod+m, mod+shift+m
+minimize, restore
+.TP
+.B mod+a, mod+c, mod+w
+dashboard, calendar, weather
+.TP
+.B mod+i, mod+b, mod+v
+wifi, bluetooth, sound
+.TP
+.B mod+shift+n, mod+shift+v, mod+n
+notifications, clipboard history, dismiss toast
+.TP
+.B print, shift+print, mod+print
+screenshot: region, window, screen
+.TP
+.B mod+shift+space, mod+F1
+next keyboard layout, all keys
+.TP
+.B mod+esc, mod+shift+p
+lock, power menu
+.TP
+.B mod+q, mod+shift+r, mod+shift+e
+close window, restart, quit
+.SH CONFIGURATION
+\fI$XDG_CONFIG_HOME/nande/config.toml\fR (usually \fI~/.config/nande/config.toml\fR)
+is read at start and again whenever it is saved; an error is shown and the
+previous settings stay. Every option is optional; the shipped file
+(\fI/usr/share/nan\-desktop/config.toml\fR) documents them all: \fB[general]\fR
+(mod key, terminal, font, theme, layout, workspace names), \fB[keyboard]\fR,
+\fB[touchpad]\fR, \fB[idle]\fR, \fB[night_light]\fR, \fB[battery]\fR,
+\fB[[output]]\fR, \fB[[rule]]\fR, \fB[[bind]]\fR and \fBautostart\fR.
+.PP
+\fBtheme\fR is \fBnan\fR, \fBlight\fR, \fBamber\fR, \fBice\fR, \fBmono\fR or a
+file of role colors (see \fI/usr/share/nan\-desktop/theme.example.toml\fR).
+.SH ENVIRONMENT
+.TP
+.B NANDE_TERMINAL
+Terminal command (default: kitty, then alacritty, foot, nanterm).
+.TP
+.BR NANDE_FONT ", " NANDE_FONT_SIZE
+A monospace .ttf and its pixel size.
+.TP
+.B RUST_LOG
+Log filter, e.g. \fBnande=debug\fR.
+.SH FILES
+.TP
+.I ~/.local/state/nande/nande.log
+The log of the current session.
+.TP
+.I $XDG_RUNTIME_DIR/nande\-$WAYLAND_DISPLAY.sock
+The socket \fBnande msg\fR talks to; children find it in \fBNANDE_SOCKET\fR.
+.SH SEE ALSO
+.BR nanterm (1),
+.BR nandm (1)

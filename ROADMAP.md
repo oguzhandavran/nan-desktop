@@ -178,7 +178,8 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
 - [x] **P2** Testler: yerleşim, yapılandırma (gelen config.toml ve tüm örnek satırlar), hesap makinesi, gece ışığı, ayarlar
 - [x] **P2** AUR paketi (`nan-desktop-git`; `dist/aur/PKGBUILD`, yerelde derlendi; AUR'a yükleme senin kararın)
 - [x] **P2** Performans: boşta ~%2 CPU; sadece değişen hücreler yeniden çiziliyor, DRM tarafında damage
-- [ ] **P3** Belgeler: kurulum, yapılandırma referansı, kısayol listesi (man sayfası)
+- [x] **P3** Belgeler: README (kurulum, kısayollar, temalar, betik), `config.toml` içinde tam referans,
+  man sayfaları `dist/man/nande.1`, `dist/man/nanterm.1`
 
 ---
 

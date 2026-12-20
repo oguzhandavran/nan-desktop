@@ -57,6 +57,8 @@ package() {
   install -Dm755 target/release/nandm "$pkgdir/usr/bin/nandm"
   install -Dm755 target/release/nanterm "$pkgdir/usr/bin/nanterm"
   install -Dm644 nanterm/data/nanterm.desktop "$pkgdir/usr/share/applications/nanterm.desktop"
+  install -Dm644 dist/man/nande.1 "$pkgdir/usr/share/man/man1/nande.1"
+  install -Dm644 dist/man/nanterm.1 "$pkgdir/usr/share/man/man1/nanterm.1"
   install -Dm755 nande/data/nande-session "$pkgdir/usr/bin/nande-session"
   install -Dm755 nande/data/nande-claude-statusline "$pkgdir/usr/bin/nande-claude-statusline"
   install -Dm644 nande/data/nande.desktop "$pkgdir/usr/share/wayland-sessions/nande.desktop"
