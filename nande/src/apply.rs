@@ -35,11 +35,20 @@ impl Nan {
                     "settings applied".to_string()
                 };
                 self.toast("config reloaded", &body, false);
+                self.announce_migration();
             }
             Err(e) => {
                 tracing::warn!("config: {e}");
                 self.toast("config error", &format!("{e}\nprevious settings kept"), true);
             }
+        }
+    }
+
+    /// Old setting names found in config.toml: say what they are called now.
+    pub fn announce_migration(&mut self) {
+        let notes = config::take_migration_notes();
+        if !notes.is_empty() {
+            self.toast("old setting names in config.toml", &notes.join("\n"), false);
         }
     }
 

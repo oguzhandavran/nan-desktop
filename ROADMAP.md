@@ -24,7 +24,7 @@ uygulamaların olgunlaşması.
   önceki görüntüyle karşılaştırılsın
 - [x] **P2** GitHub Actions: her gönderimde `cargo test`, `cargo clippy`, IPC fuzz testi
 - [x] **P2** Sürümleme: 0.2 sürümü, `CHANGELOG.md`, git etiketleri (etiket master birleşince atılır)
-- [ ] **P3** Yapılandırma göçü: bir ayarın adı değişince eski ad okunup uyarı verilsin
+- [x] **P3** Yapılandırma göçü: bir ayarın adı değişince eski ad okunup uyarı verilsin
 
 ## 2. Pencere yöneticisi
 

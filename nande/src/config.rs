@@ -343,7 +343,11 @@ pub const DEFAULT: &str = include_str!("../data/config.toml");
 pub fn read_file() -> Result<File, String> {
     let p = path();
     match std::fs::read_to_string(&p) {
-        Ok(s) => toml::from_str(&s).map_err(|e| format!("{}: {}", p.display(), e.to_string().trim())),
+        Ok(s) => {
+            let (table, notes) = migrate(&s).map_err(|e| format!("{}: {}", p.display(), e.trim()))?;
+            *MIGRATION_NOTES.lock().unwrap() = notes;
+            File::deserialize(toml::Value::Table(table)).map_err(|e| format!("{}: {}", p.display(), e.to_string().trim()))
+        }
         Err(_) => {
             if let Some(dir) = p.parent() {
                 let _ = std::fs::create_dir_all(dir);
@@ -352,6 +356,47 @@ pub fn read_file() -> Result<File, String> {
             Ok(File::default())
         }
     }
+}
+
+/// Settings that were renamed: (old, new). An old name still works, with a
+/// note saying what to write instead.
+pub const RENAMED: &[(&str, &str)] = &[
+    ("general.gaps", "general.gap"),
+    ("general.modifier", "general.mod"),
+    ("general.wallpaper", "general.background"),
+    ("general.font_px", "general.font_size"),
+    ("general.lang", "general.language"),
+    ("touchpad.natural_scrolling", "touchpad.natural_scroll"),
+    ("touchpad.tap_to_click", "touchpad.tap"),
+    ("idle.lock_after", "idle.lock"),
+    ("idle.suspend_after", "idle.suspend"),
+];
+
+/// Notes from the last read: old setting names that were moved.
+pub static MIGRATION_NOTES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub fn take_migration_notes() -> Vec<String> {
+    std::mem::take(&mut *MIGRATION_NOTES.lock().unwrap())
+}
+
+/// Parse the file and move renamed settings to their new names.
+pub fn migrate(text: &str) -> Result<(toml::Table, Vec<String>), String> {
+    let mut table: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
+    let mut notes = Vec::new();
+    for (old, new) in RENAMED {
+        let (ot, ok) = old.split_once('.').unwrap_or(("", old));
+        let (nt, nk) = new.split_once('.').unwrap_or(("", new));
+        let Some(value) = table.get_mut(ot).and_then(|t| t.as_table_mut()).and_then(|t| t.remove(ok)) else { continue };
+        let target = table.entry(nt).or_insert_with(|| toml::Value::Table(toml::Table::new()));
+        let Some(target) = target.as_table_mut() else { continue };
+        if target.contains_key(nk) {
+            notes.push(format!("'{old}' is ignored: '{new}' is set too; remove the old line"));
+        } else {
+            target.insert(nk.to_string(), value);
+            notes.push(format!("'{old}' is now '{new}'; it still works, rename it when you can"));
+        }
+    }
+    Ok((table, notes))
 }
 
 pub fn mtime() -> Option<std::time::SystemTime> {
@@ -729,6 +774,30 @@ mod tests {
             };
             if let Err(e) = Config::build(&file, false) {
                 panic!("example '{k} = {v}' in [{table}]: {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn renamed_settings_move_with_a_note() {
+        let (t, notes) = migrate("[general]\ngaps = 2\nmodifier = \"alt\"\n[touchpad]\ntap = false\ntap_to_click = true\n").unwrap();
+        let f = File::deserialize(toml::Value::Table(t)).unwrap();
+        assert_eq!(f.general.gap, Some(2));
+        assert_eq!(f.general.modkey.as_deref(), Some("alt"));
+        // the new name wins when both are there
+        assert!(!f.touchpad.tap);
+        assert_eq!(notes.len(), 3);
+        assert!(notes.iter().any(|n| n.contains("ignored")));
+    }
+
+    #[test]
+    fn renamed_targets_are_real_settings() {
+        for (_, new) in RENAMED {
+            let (t, k) = new.split_once('.').unwrap();
+            let doc = format!("[{t}]\n{k} = {}\n", if k.contains("speed") { "0.0" } else { "1" });
+            // a wrong type is fine here; an unknown key is not
+            if let Err(e) = toml::from_str::<File>(&doc) {
+                assert!(!e.to_string().contains("unknown field"), "{new}: {e}");
             }
         }
     }

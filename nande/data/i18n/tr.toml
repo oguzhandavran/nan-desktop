@@ -464,3 +464,5 @@
 "Dec" = "Ara"
 "Mo Tu We Th Fr " = "Pt Sa Ça Pe Cu "
 "Sa Su" = "Ct Pz"
+"old setting names in config.toml" = "config.toml'da eski ayar adları"
+"settings applied" = "ayarlar uygulandı"

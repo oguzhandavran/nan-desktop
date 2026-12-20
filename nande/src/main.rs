@@ -125,6 +125,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 });
                 return match result {
                     Ok(()) => {
+                        for note in config::take_migration_notes() {
+                            println!("note: {note}");
+                        }
                         println!("{}: ok", path.display());
                         Ok(())
                     }
@@ -685,6 +688,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.toast("NaNDE crashed last time", &format!("{msg}\nlog: ~/.local/state/nande/crash.log"), true);
     }
     state.announce_recoverable();
+    state.announce_migration();
     if let Some(e) = config_error {
         state.toast("config error", &format!("{e}\nusing defaults"), true);
     }
