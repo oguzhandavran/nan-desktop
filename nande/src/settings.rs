@@ -18,6 +18,10 @@ pub enum Kind {
     Text(&'static str),
     /// not a value: enter opens another panel (an action name)
     Open(&'static str),
+    /// a live setting, not in the file: brightness, volume, power mode...
+    Live(&'static str),
+    /// read only: a line of system information
+    Info(&'static str),
 }
 
 pub struct Item {
@@ -34,36 +38,53 @@ const fn it(section: &'static str, label: &'static str, key: &'static str, kind:
 }
 
 pub const ITEMS: &[Item] = &[
-    it("touchpad", "tap to click", "touchpad.tap", Kind::Bool(true), ""),
-    it("touchpad", "natural scrolling", "touchpad.natural_scroll", Kind::Bool(true), ""),
-    it("touchpad", "off while typing", "touchpad.disable_while_typing", Kind::Bool(true), ""),
-    it("touchpad", "touchpad speed", "touchpad.speed", Kind::Float(0.0, -1.0, 1.0, 0.1), ""),
-    it("touchpad", "mouse speed", "touchpad.mouse_speed", Kind::Float(0.0, -1.0, 1.0, 0.1), ""),
-    it("keyboard", "layout", "keyboard.layout", Kind::Text(""), ""),
-    it("keyboard", "variant", "keyboard.variant", Kind::Text(""), ""),
-    it("keyboard", "repeat rate", "keyboard.repeat_rate", Kind::Int(30, 5, 80, 5), "/s"),
-    it("keyboard", "repeat delay", "keyboard.repeat_delay", Kind::Int(300, 100, 1000, 50), "ms"),
-    it("idle", "screen off after", "idle.screen_off", Kind::Int(300, 0, 7200, 60), "s"),
-    it("idle", "lock after", "idle.lock", Kind::Int(330, 0, 7200, 60), "s"),
-    it("idle", "suspend after", "idle.suspend", Kind::Int(900, 0, 14400, 300), "s"),
-    it("idle", "suspend on mains", "idle.suspend_on_ac", Kind::Bool(false), ""),
-    it("look", "window gaps", "general.gap", Kind::Int(1, 0, 4, 1), ""),
     it("look", "theme", "general.theme", Kind::Choice(crate::theme::BUILT_IN, 0), ""),
     it("look", "frame lines", "general.border", Kind::Choice(&["single", "double"], 0), ""),
     it("look", "default layout", "general.layout", Kind::Choice(&["tile", "bstack", "grid", "columns", "scroll"], 0), ""),
+    it("look", "window gaps", "general.gap", Kind::Int(1, 0, 4, 1), ""),
     it("look", "animations", "general.animations", Kind::Bool(true), ""),
     it("look", "apps follow theme", "general.theme_apps", Kind::Bool(false), ""),
-    it("night light", "temperature", "night_light.temperature", Kind::Int(4000, 1000, 6500, 250), "K"),
-    it("night light", "turn on at", "night_light.from", Kind::Text(""), ""),
-    it("night light", "turn off at", "night_light.to", Kind::Text(""), ""),
-    it("battery", "warn at", "battery.warn", Kind::Int(15, 5, 50, 5), "%"),
-    it("disks", "mount usb disks", "general.automount", Kind::Bool(true), ""),
+    it("keyboard", "layout", "keyboard.layout", Kind::Text(""), ""),
+    it("keyboard", "variant", "keyboard.variant", Kind::Text(""), ""),
+    it("keyboard", "options", "keyboard.options", Kind::Text(""), ""),
+    it("keyboard", "repeat rate", "keyboard.repeat_rate", Kind::Int(30, 5, 80, 5), "/s"),
+    it("keyboard", "repeat delay", "keyboard.repeat_delay", Kind::Int(300, 100, 1000, 50), "ms"),
+    it("mouse & touchpad", "tap to click", "touchpad.tap", Kind::Bool(true), ""),
+    it("mouse & touchpad", "natural scrolling", "touchpad.natural_scroll", Kind::Bool(true), ""),
+    it("mouse & touchpad", "off while typing", "touchpad.disable_while_typing", Kind::Bool(true), ""),
+    it("mouse & touchpad", "touchpad speed", "touchpad.speed", Kind::Float(0.0, -1.0, 1.0, 0.1), ""),
+    it("mouse & touchpad", "mouse speed", "touchpad.mouse_speed", Kind::Float(0.0, -1.0, 1.0, 0.1), ""),
+    it("display", "brightness", "", Kind::Live("brightness"), ""),
+    it("display", "night light", "", Kind::Live("night"), ""),
+    it("display", "night light warmth", "night_light.temperature", Kind::Int(4000, 1000, 6500, 250), "K"),
+    it("display", "night light from", "night_light.from", Kind::Text(""), ""),
+    it("display", "night light to", "night_light.to", Kind::Text(""), ""),
+    it("display", "screens", "", Kind::Open("displays"), ""),
+    it("sound", "volume", "", Kind::Live("volume"), ""),
+    it("sound", "outputs and inputs", "", Kind::Open("sound"), ""),
+    it("network", "wifi", "", Kind::Open("wifi"), ""),
+    it("network", "bluetooth", "", Kind::Open("bluetooth"), ""),
+    it("notifications", "do not disturb", "", Kind::Live("dnd"), ""),
+    it("power", "power mode", "", Kind::Live("profile"), ""),
+    it("power", "keep awake", "", Kind::Live("awake"), ""),
+    it("power", "screen off after", "idle.screen_off", Kind::Int(300, 0, 7200, 60), "s"),
+    it("power", "lock after", "idle.lock", Kind::Int(330, 0, 7200, 60), "s"),
+    it("power", "suspend after", "idle.suspend", Kind::Int(900, 0, 14400, 300), "s"),
+    it("power", "suspend on mains", "idle.suspend_on_ac", Kind::Bool(false), ""),
+    it("power", "battery warning", "battery.warn", Kind::Int(15, 5, 50, 5), "%"),
+    it("power", "battery critical", "battery.critical", Kind::Int(5, 2, 20, 1), "%"),
     it("apps", "terminal", "general.terminal", Kind::Choice(&["kitty", "alacritty", "foot", "nanterm", "wezterm"], 0), ""),
-    it("session", "xdg autostart", "general.xdg_autostart", Kind::Choice(&["off", "user", "all"], 0), ""),
-    it("more", "screens", "", Kind::Open("displays"), ""),
-    it("more", "wifi", "", Kind::Open("wifi"), ""),
-    it("more", "bluetooth", "", Kind::Open("bluetooth"), ""),
-    it("more", "sound", "", Kind::Open("sound"), ""),
+    it("apps", "mount usb disks", "general.automount", Kind::Bool(true), ""),
+    it("apps", "screenshot folder", "general.screenshot_dir", Kind::Text(""), ""),
+    it("apps", "xdg autostart", "general.xdg_autostart", Kind::Choice(&["off", "user", "all"], 0), ""),
+    it("about", "NaNDE", "", Kind::Info("version"), ""),
+    it("about", "user", "", Kind::Info("host"), ""),
+    it("about", "kernel", "", Kind::Info("kernel"), ""),
+    it("about", "processor", "", Kind::Info("cpu"), ""),
+    it("about", "memory", "", Kind::Info("memory"), ""),
+    it("about", "disk", "", Kind::Info("disk"), ""),
+    it("about", "uptime", "", Kind::Info("uptime"), ""),
+    it("about", "config file", "", Kind::Info("config"), ""),
 ];
 
 pub struct Settings {
@@ -109,6 +130,7 @@ impl Settings {
                 if s.is_empty() { "default".into() } else { s.into() }
             }
             Kind::Open(_) => "open  >".into(),
+            Kind::Live(_) | Kind::Info(_) => String::new(),
         }
     }
 
@@ -174,7 +196,7 @@ impl Settings {
                 self.input = Some(cur.and_then(|v| v.as_str().map(String::from)).unwrap_or_default());
                 return false;
             }
-            Kind::Open(_) => return false,
+            Kind::Open(_) | Kind::Live(_) | Kind::Info(_) => return false,
         }
         true
     }
@@ -205,7 +227,10 @@ impl Nan {
     pub fn toggle_settings(&mut self) {
         self.settings = match self.settings {
             Some(_) => None,
-            None => Some(Settings::open()),
+            None => {
+                crate::profiles::refresh(self.profiles.clone());
+                Some(Settings::open())
+            }
         };
     }
 
@@ -269,6 +294,32 @@ impl Nan {
             return;
         }
         let n = ITEMS.len();
+        // tab / page keys: the next or previous section
+        let section_step = match sym {
+            K::Tab | K::Page_Down => Some(1),
+            K::ISO_Left_Tab | K::Page_Up => Some(-1),
+            _ => None,
+        };
+        if let Some(by) = section_step {
+            let secs = sections();
+            let at = secs.iter().position(|(name, _)| *name == ITEMS[s.sel].section).unwrap_or(0) as isize;
+            let next = (at + by).rem_euclid(secs.len() as isize) as usize;
+            s.sel = secs[next].1;
+            return;
+        }
+        let dir = match sym {
+            K::Left | K::h | K::minus => Some(-1),
+            K::Right | K::l | K::plus | K::Return | K::KP_Enter | K::space => Some(1),
+            _ => None,
+        };
+        match (ITEMS[s.sel].kind, dir) {
+            (Kind::Live(name), Some(d)) => {
+                self.live_step(name, d);
+                return;
+            }
+            (Kind::Info(_), Some(_)) => return,
+            _ => {}
+        }
         let changed = match sym {
             K::Escape | K::q => {
                 self.settings = None;
@@ -278,7 +329,7 @@ impl Nan {
                 s.sel = (s.sel + n - 1) % n;
                 false
             }
-            K::Down | K::j | K::Tab => {
+            K::Down | K::j => {
                 s.sel = (s.sel + 1) % n;
                 false
             }
@@ -300,13 +351,101 @@ impl Nan {
     }
 }
 
+/// The sections in order, each with its first item.
+pub fn sections() -> Vec<(&'static str, usize)> {
+    let mut out: Vec<(&'static str, usize)> = Vec::new();
+    for (i, it) in ITEMS.iter().enumerate() {
+        if out.last().is_none_or(|l| l.0 != it.section) {
+            out.push((it.section, i));
+        }
+    }
+    out
+}
+
+// ── live settings and system information ──
+
+impl Nan {
+    /// A level the OSD just showed (fresher than the polled one).
+    fn recent_osd(&self, label: &str) -> Option<(u32, bool)> {
+        let o = self.osd.lock().unwrap();
+        o.as_ref().filter(|o| o.label == label && o.at.elapsed().as_secs() < 30).and_then(|o| Some((o.value?, o.muted)))
+    }
+
+    /// What a live item shows, and a fraction for a slider.
+    pub fn live_value(&self, name: &str) -> (String, Option<f64>) {
+        let onoff = |b: bool| (if b { "on" } else { "off" }.to_string(), None);
+        match name {
+            "brightness" => match self.recent_osd("brightness").map(|v| v.0 as u8).or(self.stats.brightness) {
+                Some(v) => (format!("{v}%"), Some(v as f64 / 100.0)),
+                None => ("no backlight".into(), None),
+            },
+            "volume" => {
+                let polled = self.net.lock().unwrap().default_output().map(|d| (d.volume, d.mute));
+                match self.recent_osd("volume").or(polled) {
+                    Some((v, muted)) => (if muted { format!("{v}% muted") } else { format!("{v}%") }, Some(v.min(100) as f64 / 100.0)),
+                    None => ("no sound server".into(), None),
+                }
+            }
+            "profile" => {
+                let p = self.profiles.lock().unwrap();
+                if p.active.is_empty() { ("needs power-profiles-daemon".into(), None) } else { (format!("< {} >", p.active), None) }
+            }
+            "dnd" => onoff(self.dnd),
+            "night" => onoff(self.gamma.night),
+            "awake" => onoff(self.caffeine),
+            _ => (String::new(), None),
+        }
+    }
+
+    pub fn live_step(&mut self, name: &str, dir: i64) {
+        use crate::media::Media;
+        match name {
+            "brightness" => crate::media::run(if dir > 0 { Media::BrightUp } else { Media::BrightDown }, self.osd.clone()),
+            "volume" => crate::media::run(if dir > 0 { Media::VolUp } else { Media::VolDown }, self.osd.clone()),
+            "profile" => crate::profiles::step(self.profiles.clone(), dir),
+            "dnd" => self.quick_toggle(2),
+            "night" => self.toggle_night_light(),
+            "awake" => self.toggle_caffeine(),
+            _ => {}
+        }
+    }
+
+    pub fn info_value(&self, name: &str) -> String {
+        let st = &self.stats;
+        match name {
+            "version" => format!("{} (Wayland)", env!("CARGO_PKG_VERSION")),
+            "host" => st.user_host.clone(),
+            "kernel" => st.kernel.clone(),
+            "cpu" => cpu_name(),
+            "memory" => format!("{} of {} used", crate::stats::human(st.mem_used), crate::stats::human(st.mem_total)),
+            "disk" => format!("{} of {} used", crate::stats::human(st.disk_used), crate::stats::human(st.disk_total)),
+            "uptime" => crate::stats::uptime(st.uptime_s),
+            "config" => crate::config::path().display().to_string(),
+            _ => String::new(),
+        }
+    }
+}
+
+/// The processor's model name, read once.
+fn cpu_name() -> String {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        let info = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+        let name = info.lines().find_map(|l| l.strip_prefix("model name")?.split_once(':').map(|x| x.1.trim().to_string())).unwrap_or_default();
+        let cores = info.lines().filter(|l| l.starts_with("processor")).count();
+        if cores > 0 { format!("{name} ({cores} threads)") } else { name }
+    })
+    .clone()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn edits_keep_comments() {
-        let mut s = Settings { sel: 0, doc: "# mine\n[touchpad]\ntap = true # keep\n".parse().unwrap(), input: None, error: None, hits: Default::default(), wheel: 0.0 };
+        let tap = ITEMS.iter().position(|i| i.key == "touchpad.tap").unwrap();
+        let mut s = Settings { sel: tap, doc: "# mine\n[touchpad]\ntap = true # keep\n".parse().unwrap(), input: None, error: None, hits: Default::default(), wheel: 0.0 };
         assert!(s.step(1));
         let out = s.doc.to_string();
         assert!(out.contains("# mine") && out.contains("tap = false"));

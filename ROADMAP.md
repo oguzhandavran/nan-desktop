@@ -199,6 +199,7 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
   Varsayılan terminal kitty kalır; `terminal = "nanterm"` ile seçilir
 - [x] Metin görüntüleyici (dosya yöneticisinde `i`: satır numaraları, arama, `n/N`); düzenleme `e` ile `$EDITOR`
 - [x] Görev yöneticisi (`ctrl+shift+esc`): süreçler, cpu/bellek, sıralama, filtre, sonlandır (TERM/KILL, onaylı)
+- [x] Ayarlar uygulaması (`mod+s`) iki bölmeli: görünüm, klavye, fare ve touchpad, ekran, ses, ağ, bildirimler, güç, uygulamalar, hakkında; parlaklık, ses, güç modu, gece ışığı, rahatsız etme ve uyanık tut gibi canlı ayarlar; tab ile bölüm değişir
 - [x] Yerleşik resim görüntüleyici: dosyalarda resimde `i` veya ekran görüntüsü bildiriminde "open"; klasörde ←/→, yakınlaştırma, gerçek boyut, çöpe at; GPU dokusu olarak net çizim (png, jpeg, webp, gif, bmp)
 - [x] Yerleşik metin düzenleyici: dosya yöneticisinde `e` (`E` dış `$EDITOR`), `edit [YOL]` eylemi; seçim, geri al/yinele, bul, satıra git, farklı kaydet, güvenli (geçici dosya + rename) kaydetme
 - [x] nanterm sekme ve bölme: `ctrl+shift+t` sekme, `ctrl+shift+e/o` yan yana / alt alta böl, `ctrl+shift+ok` odak, `ctrl+shift+alt+ok` bölücüyü taşı, `ctrl+shift+w` kapat

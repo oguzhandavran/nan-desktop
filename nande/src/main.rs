@@ -621,6 +621,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 s.sel = n;
             }
             state.settings = Some(s);
+            profiles::refresh(state.profiles.clone());
         }
         if v.contains("clip") {
             state.clip_panel = Some(0);

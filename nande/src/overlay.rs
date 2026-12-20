@@ -62,7 +62,7 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
             overview(&mut g, state, o);
         }
         if let Some(s) = &state.settings {
-            settings_panel(&mut g, s);
+            settings_panel(&mut g, state, s);
         }
         if let Some(e) = &state.editor {
             editor_panel(&mut g, e);
@@ -668,94 +668,104 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
 
 // ── settings (mod+s) ──
 
-fn settings_panel(g: &mut Grid, s: &crate::settings::Settings) {
-    use crate::settings::{Kind, ITEMS};
-    let sections = {
-        let mut v: Vec<&str> = ITEMS.iter().map(|i| i.section).collect();
-        v.dedup();
-        v.len()
-    };
-    let want = (ITEMS.len() + sections * 2) as i32 + 5;
-    let Some(r) = crate::ui::open(g, 64, want, 40, 10, "settings", LINE_C) else {
+fn settings_panel(g: &mut Grid, state: &Nan, s: &crate::settings::Settings) {
+    use crate::settings::{sections, Kind, ITEMS};
+    let secs = sections();
+    let most = secs.iter().enumerate().map(|(k, (_, first))| secs.get(k + 1).map(|n| n.1).unwrap_or(ITEMS.len()) - first).max().unwrap_or(1);
+    let want = (secs.len().max(most + 2) as i32) + 6;
+    let Some(r) = crate::ui::open(g, 84, want, 56, 12, "settings", LINE_C) else {
         return;
     };
-    let (left, right) = (r.x + 3, r.x + r.w - 3);
     let mut hits = s.hits.borrow_mut();
     hits.clear();
     hits.push((r, usize::MAX, false));
-    // lines: section headers and items; scroll so the selection shows
-    let mut lines: Vec<Option<usize>> = Vec::new();
-    let mut last = "";
-    for (i, it) in ITEMS.iter().enumerate() {
-        if it.section != last {
-            if !lines.is_empty() {
-                lines.push(None);
-            }
-            lines.push(None);
-            last = it.section;
-        }
-        lines.push(Some(i));
+    let current = ITEMS[s.sel].section;
+
+    // the sections down the left
+    let side_w = 20;
+    let sx = r.x + 2;
+    for y in r.y + 1..r.y + r.h - 1 {
+        g.put(sx + side_w, y, '│', DIM);
     }
-    let rows = (r.h - 5).max(1) as usize;
-    let at = lines.iter().position(|l| *l == Some(s.sel)).unwrap_or(0);
-    let first = at.saturating_sub(rows.saturating_sub(2));
-    let header_for = |idx: usize| -> Option<&'static str> {
-        // a None line followed by an item starts that item's section
-        lines.get(idx + 1).copied().flatten().map(|i| ITEMS[i].section)
-    };
-    for (row, li) in (first..lines.len()).take(rows).enumerate() {
-        let y = r.y + 2 + row as i32;
-        match lines[li] {
-            None => {
-                if let Some(sec) = header_for(li) {
-                    g.text(left, y, sec, ACCENT, None, right);
-                }
+    for (k, (name, first)) in secs.iter().enumerate() {
+        let y = r.y + 2 + k as i32;
+        if y >= r.y + r.h - 2 {
+            break;
+        }
+        let on = *name == current;
+        if on {
+            g.fill(CellRect::new(sx, y, side_w, 1), ' ', BG, ACCENT);
+        }
+        g.text(sx + 1, y, name, if on { BG } else { FG }, on.then_some(ACCENT), sx + side_w);
+        hits.push((CellRect::new(sx, y, side_w, 1), *first, false));
+    }
+
+    // the section's items on the right
+    let left = sx + side_w + 2;
+    let right = r.x + r.w - 3;
+    g.text(left, r.y + 2, current, ACCENT, None, right);
+    let label_w = 22;
+    let vx = left + label_w + 1;
+    let first = secs.iter().find(|x| x.0 == current).map(|x| x.1).unwrap_or(0);
+    let mut y = r.y + 4;
+    for (i, item) in ITEMS.iter().enumerate().skip(first).take_while(|(_, it)| it.section == current) {
+        if y >= r.y + r.h - 2 {
+            break;
+        }
+        let sel = i == s.sel;
+        let info = matches!(item.kind, Kind::Info(_));
+        hits.push((CellRect::new(left - 1, y, label_w + 1, 1), i, false));
+        hits.push((CellRect::new(vx, y, right - vx, 1), i, !info));
+        let (fg, bg) = if sel { (BG, Some(FG)) } else { (if info { MID } else { FG }, None) };
+        if sel {
+            g.fill(CellRect::new(left - 1, y, right - left + 2, 1), ' ', BG, FG);
+        }
+        g.text(left, y, item.label, fg, bg, vx);
+        let editing = sel && s.input.is_some();
+        let (shown, frac) = match item.kind {
+            Kind::Live(name) => state.live_value(name),
+            Kind::Info(name) => (state.info_value(name), None),
+            _ => (if editing { s.input.clone().unwrap_or_default() } else { s.shown(item) }, s.fraction(item)),
+        };
+        let slider = |g: &mut Grid, f: f64, shown: &str| {
+            let w = 16;
+            let k = (f.clamp(0.0, 1.0) * (w - 1) as f64).round() as i32;
+            for t in 0..w {
+                let ch = if t == k { '●' } else { '─' };
+                g.put_bg(vx + t, y, ch, if sel { BG } else if t <= k { ACCENT } else { DIM }, bg.unwrap_or(BG));
             }
-            Some(i) => {
-                let item = &ITEMS[i];
-                let sel = i == s.sel;
-                hits.push((CellRect::new(r.x + 1, y, left + 22 - r.x, 1), i, false));
-                hits.push((CellRect::new(left + 23, y, right - left - 23, 1), i, true));
-                let (fg, bg) = if sel { (BG, Some(FG)) } else { (FG, None) };
-                if sel {
-                    g.fill(CellRect::new(r.x + 1, y, r.w - 2, 1), ' ', BG, FG);
-                }
-                g.text(left + 2, y, item.label, fg, bg, right);
-                let vx = left + 24;
-                let editing = sel && s.input.is_some();
-                let shown = if editing { s.input.clone().unwrap_or_default() } else { s.shown(item) };
-                match (item.kind, s.fraction(item)) {
-                    (Kind::Int(..) | Kind::Float(..), Some(f)) if !editing => {
-                        let w = 14;
-                        let k = (f.clamp(0.0, 1.0) * (w - 1) as f64).round() as i32;
-                        for t in 0..w {
-                            let ch = if t == k { '●' } else { '─' };
-                            g.put_bg(vx + t, y, ch, if sel { BG } else if t == k { ACCENT } else { DIM }, bg.unwrap_or(BG));
-                        }
-                        g.text(vx + w + 2, y, &shown, if sel { BG } else { MID }, bg, right);
-                    }
-                    (Kind::Bool(_), _) => {
-                        let on = shown == "on";
-                        let c = if sel { BG } else if on { ACCENT } else { MID };
-                        g.text(vx, y, if on { "[x] on" } else { "[ ] off" }, c, bg, right);
-                    }
-                    (Kind::Choice(..), _) => {
-                        g.text(vx, y, &format!("< {shown} >"), if sel { BG } else { ACCENT }, bg, right);
-                    }
-                    _ => {
-                        let x = g.text(vx, y, &shown, if sel { BG } else { ACCENT }, bg, right);
-                        if editing {
-                            g.put_bg(x, y, ' ', BG, ACCENT);
-                        }
-                    }
+            g.text(vx + w + 2, y, shown, if sel { BG } else { MID }, bg, right);
+        };
+        match (item.kind, frac) {
+            (Kind::Int(..) | Kind::Float(..) | Kind::Live(_), Some(f)) if !editing => slider(g, f, &shown),
+            (Kind::Bool(_), _) | (Kind::Live(_), None) if shown == "on" || shown == "off" => {
+                let on = shown == "on";
+                let c = if sel { BG } else if on { ACCENT } else { MID };
+                g.text(vx, y, if on { "[x] on" } else { "[ ] off" }, c, bg, right);
+            }
+            (Kind::Choice(..), _) => {
+                g.text(vx, y, &format!("< {shown} >"), if sel { BG } else { ACCENT }, bg, right);
+            }
+            (Kind::Info(_), _) => {
+                g.text(vx, y, &shown, if sel { BG } else { FG }, bg, right);
+            }
+            _ => {
+                let x = g.text(vx, y, &shown, if sel { BG } else { ACCENT }, bg, right);
+                if editing {
+                    g.put_bg(x, y, ' ', BG, ACCENT);
                 }
             }
         }
+        y += 1;
     }
     if let Some(e) = &s.error {
         g.text(left, r.y + r.h - 2, e, RED, None, right);
     }
-    let hint = if s.input.is_some() { " enter save  esc cancel  (empty = default) " } else { " up/down pick  left/right change  enter edit  esc close " };
+    let hint = if s.input.is_some() {
+        " enter save  esc cancel  (empty = default) "
+    } else {
+        " up/down pick  left/right change  tab section  enter edit  esc close "
+    };
     crate::ui::hint(g, r, hint);
 }
 

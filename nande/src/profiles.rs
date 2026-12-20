@@ -50,6 +50,21 @@ pub fn refresh(slot: Slot) {
     });
 }
 
+/// Switch to the profile after (dir 1) or before (-1) the active one.
+pub fn step(slot: Slot, dir: i64) {
+    std::thread::spawn(move || {
+        let Some(p) = read() else { return };
+        let n = p.all.len().max(1) as i64;
+        let at = p.all.iter().position(|x| *x == p.active).unwrap_or(0) as i64;
+        if let Some(next) = p.all.get((at + dir).rem_euclid(n) as usize) {
+            let _ = Command::new("powerprofilesctl").args(["set", next]).status();
+        }
+        if let Some(p) = read() {
+            *slot.lock().unwrap() = p;
+        }
+    });
+}
+
 /// Switch to the profile after the active one, then refresh.
 pub fn cycle(slot: Slot) {
     std::thread::spawn(move || {
