@@ -497,6 +497,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 smithay::reexports::calloop::timer::TimeoutAction::Drop
             });
         }
+        if v.contains("filesclick") {
+            // double click the second row: into that folder
+            let t = smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_secs(3));
+            let _ = event_loop.handle().insert_source(t, |_, _, state: &mut Nan| {
+                let hit = state.files.as_ref().and_then(|f| f.hits.borrow().iter().find(|h| h.1 == files::Hit::Row(1)).map(|h| h.0));
+                if let Some(r) = hit {
+                    state.pointer_loc = ((r.x as f64 + 2.5) * state.cell_w as f64, (r.y as f64 + 0.5) * state.cell_h as f64).into();
+                    state.files_click(0x110);
+                    state.files_click(0x110);
+                }
+                smithay::reexports::calloop::timer::TimeoutAction::Drop
+            });
+        }
         if v.contains("overclick") {
             // click the first window row of workspace 3 in the overview
             let t = smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_secs(6));

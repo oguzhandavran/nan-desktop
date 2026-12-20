@@ -391,11 +391,16 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         }
     }
 
-    // places
-    for (i, (name, _)) in places().iter().enumerate().take(rows) {
+    // places (read once: each read looks at the disk)
+    let mut hits = f.hits.borrow_mut();
+    hits.clear();
+    hits.push((r, crate::files::Hit::Panel));
+    let all_places = places();
+    for (i, (name, path)) in all_places.iter().enumerate().take(rows) {
         let y = top + i as i32;
+        hits.push((CellRect::new(r.x + 2, y, pw, 1), crate::files::Hit::Place(i)));
         let sel = f.pane == Pane::Places && i == f.place;
-        let here = places().get(i).is_some_and(|(_, p)| *p == f.dir);
+        let here = *path == f.dir;
         let color = if sel { BG } else if here { ACCENT } else { MID };
         if sel {
             g.fill(CellRect::new(r.x + 2, y, pw, 1), ' ', BG, FG);
@@ -410,6 +415,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         let e = &f.entries[ei];
         let y = top + row as i32;
         let i = first + row;
+        hits.push((CellRect::new(lx, y, lw, 1), crate::files::Hit::Row(i)));
         let sel = i == f.sel;
         let marked = f.marked.iter().any(|m| *m == f.dir.join(&e.name));
         let focus = f.pane == Pane::List;

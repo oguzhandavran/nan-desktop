@@ -154,6 +154,15 @@ pub fn is_picture(p: &Path) -> bool {
     matches!(ext.as_str(), "png" | "jpg" | "jpeg")
 }
 
+/// What a click in the file manager lands on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hit {
+    Panel,
+    Place(usize),
+    /// an index into `shown`
+    Row(usize),
+}
+
 /// "open with" (o): the apps for the selected file's type.
 pub struct OpenWith {
     pub path: PathBuf,
@@ -192,6 +201,11 @@ pub struct Files {
     find_gen: Arc<std::sync::atomic::AtomicUsize>,
     /// Folders visited, for going back to the same row.
     history: Vec<(PathBuf, String)>,
+    /// Click targets drawn this frame, the panel first.
+    pub hits: std::cell::RefCell<Vec<(crate::grid::CellRect, Hit)>>,
+    /// the last click on a row, for double clicks
+    last_click: Option<(std::time::Instant, usize)>,
+    wheel: f64,
 }
 
 pub fn home() -> PathBuf {
@@ -381,6 +395,9 @@ impl Files {
             found: Arc::default(),
             find_gen: Arc::default(),
             history: Vec::new(),
+            hits: Default::default(),
+            last_click: None,
+            wheel: 0.0,
         };
         f.reload();
         f
@@ -898,6 +915,66 @@ impl Nan {
             });
             *stale.lock().unwrap() = true;
         });
+    }
+
+    /// The pointer's cell on the active screen.
+    fn pointer_cell(&self) -> Option<(i32, i32)> {
+        let s = self.screens.get(self.active)?;
+        let local = self.pointer_loc - s.origin.to_f64();
+        Some(((local.x / self.cell_w as f64) as i32, (local.y / self.cell_h as f64) as i32))
+    }
+
+    /// A click while the file manager is open: pick a place or a row; a
+    /// second click on the same row opens it. True while it is open.
+    pub fn files_click(&mut self, button: u32) -> bool {
+        if self.files.is_none() {
+            return false;
+        }
+        let Some((col, row)) = self.pointer_cell() else { return false };
+        let f = self.files.as_mut().unwrap();
+        if f.viewer.is_some() || f.input.is_some() || f.open_with.is_some() {
+            return true;
+        }
+        let hit = f.hits.borrow().iter().rev().find(|(r, _)| col >= r.x && col < r.x + r.w && row >= r.y && row < r.y + r.h).map(|h| h.1);
+        const LEFT: u32 = 0x110;
+        match hit {
+            Some(Hit::Place(i)) if button == LEFT => {
+                f.pane = Pane::Places;
+                f.place = i;
+                self.files_key(Keysym::Return, None, false);
+            }
+            Some(Hit::Row(i)) if button == LEFT => {
+                f.pane = Pane::List;
+                let double = f.last_click.is_some_and(|(t, r)| r == i && t.elapsed() < std::time::Duration::from_millis(450));
+                f.sel = i.min(f.shown.len().saturating_sub(1));
+                f.last_click = Some((std::time::Instant::now(), i));
+                if double {
+                    f.last_click = None;
+                    self.files_key(Keysym::Return, None, false);
+                }
+            }
+            // outside the panel: close it, like a menu
+            None => self.files = None,
+            _ => {}
+        }
+        true
+    }
+
+    /// The wheel over the file manager: three rows a click. True while it is open.
+    pub fn files_wheel(&mut self, amount: f64) -> bool {
+        let Some(f) = self.files.as_mut() else { return false };
+        f.wheel += amount;
+        while f.wheel.abs() >= 15.0 {
+            let down = f.wheel > 0.0;
+            f.wheel -= 15.0_f64.copysign(f.wheel);
+            match f.viewer.as_mut() {
+                Some(v) => {
+                    v.top = if down { (v.top + 3).min(v.lines.len().saturating_sub(1)) } else { v.top.saturating_sub(3) };
+                }
+                None => f.move_sel(if down { 3 } else { -3 }),
+            }
+        }
+        true
     }
 
     pub fn files_key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool) {
