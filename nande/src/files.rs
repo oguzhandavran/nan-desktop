@@ -171,8 +171,21 @@ pub struct OpenWith {
     pub sel: usize,
 }
 
+/// A copy or move in flight: what the status line shows, and esc's stop flag.
+#[derive(Default, Clone)]
+pub struct Progress {
+    pub total: u64,
+    pub done: u64,
+    pub file: String,
+    pub started: Option<std::time::Instant>,
+    pub cancel: bool,
+}
+
+pub type Shared = Arc<Mutex<Option<Progress>>>;
+
 pub struct Files {
     pub open_with: Option<OpenWith>,
+    pub progress: Shared,
     pub picture: Arc<Mutex<Picture>>,
     pub viewer: Option<Viewer>,
     pub dir: PathBuf,
@@ -409,6 +422,7 @@ pub fn when(t: Option<SystemTime>) -> String {
 impl Files {
     pub fn open(dir: Option<PathBuf>) -> Self {
         let mut f = Files {
+            progress: Arc::default(),
             picture: Arc::default(),
             viewer: None,
             open_with: None,
@@ -830,6 +844,97 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Bytes under a path (symlinks count as themselves).
+pub fn tree_size(p: &Path) -> u64 {
+    let Ok(meta) = std::fs::symlink_metadata(p) else { return 0 };
+    if meta.is_dir() {
+        std::fs::read_dir(p).map(|rd| rd.flatten().map(|e| tree_size(&e.path())).sum()).unwrap_or(0)
+    } else {
+        meta.len()
+    }
+}
+
+fn cancelled() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::Interrupted, crate::i18n::t("cancelled"))
+}
+
+/// copy_tree, counting bytes into `prog` and stopping when it is cancelled
+/// (the half-written file goes).
+fn copy_tree_counted(from: &Path, to: &Path, prog: &Shared) -> std::io::Result<()> {
+    use std::io::{Read, Write};
+    let meta = std::fs::symlink_metadata(from)?;
+    if meta.file_type().is_symlink() {
+        let target = std::fs::read_link(from)?;
+        return std::os::unix::fs::symlink(target, to);
+    }
+    if meta.is_dir() {
+        std::fs::create_dir_all(to)?;
+        for e in std::fs::read_dir(from)? {
+            let e = e?;
+            copy_tree_counted(&e.path(), &to.join(e.file_name()), prog)?;
+        }
+        return std::fs::set_permissions(to, meta.permissions());
+    }
+    if let Some(p) = prog.lock().unwrap().as_mut() {
+        p.file = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    }
+    let mut src = std::fs::File::open(from)?;
+    let mut dst = std::fs::File::create(to)?;
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        if prog.lock().unwrap().as_ref().is_some_and(|p| p.cancel) {
+            drop(dst);
+            let _ = std::fs::remove_file(to);
+            return Err(cancelled());
+        }
+        let n = src.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        dst.write_all(&buf[..n])?;
+        if let Some(p) = prog.lock().unwrap().as_mut() {
+            p.done += n as u64;
+        }
+    }
+    dst.set_permissions(meta.permissions())?;
+    Ok(())
+}
+
+/// Copy (or move: rename when it can, else copy and delete) `paths` into
+/// `dir`, with progress. Returns how many went.
+pub fn paste(paths: &[PathBuf], dir: &Path, cut: bool, prog: &Shared) -> Result<usize, String> {
+    // a move within one file system is a rename: no bytes to count
+    let mut left: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for p in paths {
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let to = free_name(dir, &name);
+        if cut && std::fs::rename(p, &to).is_ok() {
+            continue;
+        }
+        left.push((p.clone(), to));
+    }
+    let total = left.iter().map(|(p, _)| tree_size(p)).sum();
+    *prog.lock().unwrap() = Some(Progress { total, started: Some(std::time::Instant::now()), ..Default::default() });
+    let r = (|| {
+        for (p, to) in &left {
+            if let Err(e) = copy_tree_counted(p, to, prog) {
+                // a folder half copied goes too
+                if to.is_dir() {
+                    let _ = std::fs::remove_dir_all(to);
+                }
+                return Err(if e.kind() == std::io::ErrorKind::Interrupted { e.to_string() } else { format!("{}: {e}", p.display()) });
+            }
+            if cut {
+                let gone = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
+                gone.map_err(|e| format!("{}: {e}", p.display()))?;
+            }
+        }
+        Ok(paths.len())
+    })();
+    *prog.lock().unwrap() = None;
+    r
+}
+
 /// "name", "name (2)", "name (3)" ... the first that does not exist yet.
 fn free_name(dir: &Path, name: &str) -> PathBuf {
     let first = dir.join(name);
@@ -1235,7 +1340,14 @@ impl Nan {
         }
 
         let page = 10;
+        let copying = f.progress.lock().unwrap().is_some();
         match sym {
+            // esc stops a copy first
+            Keysym::Escape if copying => {
+                if let Some(p) = f.progress.lock().unwrap().as_mut() {
+                    p.cancel = true;
+                }
+            }
             Keysym::Escape if !f.marked.is_empty() => f.marked.clear(),
             Keysym::Escape if f.find.is_some() => f.end_find(),
             Keysym::Escape | Keysym::q => self.files = None,
@@ -1301,19 +1413,14 @@ impl Nan {
                     if cut {
                         f.clip = None;
                     }
-                    let dir = f.dir.clone();
+                    if f.progress.lock().unwrap().is_some() {
+                        f.say(crate::i18n::t("a copy is already running"), true);
+                        return;
+                    }
+                    let (dir, prog) = (f.dir.clone(), f.progress.clone());
                     self.files_worker(if cut { "moving" } else { "copying" }, move || {
-                        for p in &paths {
-                            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                            let to = free_name(&dir, &name);
-                            let r = if cut {
-                                std::fs::rename(p, &to).or_else(|_| copy_tree(p, &to).and_then(|_| if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) }))
-                            } else {
-                                copy_tree(p, &to)
-                            };
-                            r.map_err(|e| format!("{}: {e}", p.display()))?;
-                        }
-                        Ok(crate::i18n::tf(if cut { "{} moved" } else { "{} copied" }, &[&paths.len().to_string()]))
+                        let n = paste(&paths, &dir, cut, &prog)?;
+                        Ok(crate::i18n::tf(if cut { "{} moved" } else { "{} copied" }, &[&n.to_string()]))
                     });
                 }
                 Some('d') | Some('D') => {
@@ -1557,6 +1664,31 @@ mod tests {
         assert_eq!(percent_encode("/home/ozi/Masaüstü a"), "/home/ozi/Masa%C3%BCst%C3%BC%20a");
         assert_eq!(percent_decode("/a%2"), "/a%2");
         assert_eq!(percent_decode("/a%üb"), "/a%üb");
+    }
+
+    #[test]
+    fn paste_counts_and_cancels() {
+        let base = std::env::temp_dir().join(format!("nande-paste-{}", std::process::id()));
+        let (src, dst) = (base.join("src"), base.join("dst"));
+        std::fs::create_dir_all(src.join("sub")).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(src.join("a"), vec![1u8; 3000]).unwrap();
+        std::fs::write(src.join("sub/b"), vec![2u8; 500]).unwrap();
+        let prog: Shared = Arc::default();
+        assert_eq!(tree_size(&src), 3500);
+        assert_eq!(paste(std::slice::from_ref(&src), &dst, false, &prog), Ok(1));
+        assert_eq!(std::fs::read(dst.join("src/sub/b")).unwrap().len(), 500);
+        assert!(prog.lock().unwrap().is_none());
+        // a cancelled copy leaves nothing behind
+        *prog.lock().unwrap() = Some(Progress { cancel: true, ..Default::default() });
+        let to = dst.join("again");
+        let r = copy_tree_counted(&src, &to, &prog);
+        if to.is_dir() {
+            let _ = std::fs::remove_dir_all(&to);
+        }
+        assert_eq!(r.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+        assert!(!dst.join("again").exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

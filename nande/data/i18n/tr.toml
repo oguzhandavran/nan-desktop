@@ -515,3 +515,7 @@
 "animated pictures are not saved" = "hareketli resimler kaydedilmez"
 "too big to save here" = "burada kaydetmek için çok büyük"
 "set as background" = "arka plan yapıldı"
+"cancelled" = "iptal edildi"
+"a copy is already running" = "zaten bir kopyalama sürüyor"
+"stopping…" = "durduruluyor…"
+"esc stops" = "esc durdurur"

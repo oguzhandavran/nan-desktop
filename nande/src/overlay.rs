@@ -676,6 +676,25 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         let x = g.text(r.x + 3, y, &label, FG, None, right_edge);
         let x = g.text(x, y, text, ACCENT, None, right_edge);
         g.put_bg(x, y, ' ', BG, ACCENT);
+    } else if let Some(p) = f.progress.lock().unwrap().clone() {
+        // a copy: bar, share, amounts, speed, the file, how to stop it
+        let frac = if p.total == 0 { 0.0 } else { p.done as f64 / p.total as f64 };
+        let w = 20;
+        let k = (frac * w as f64).round() as i32;
+        for t in 0..w {
+            g.put(r.x + 3 + t, y, if t < k { '█' } else { '░' }, if t < k { ACCENT } else { DIM });
+        }
+        let secs = p.started.map(|s| s.elapsed().as_secs_f64()).unwrap_or(0.0).max(0.1);
+        let text = format!(
+            "{:>3.0}%  {} / {}  {}/s  {}   {}",
+            frac * 100.0,
+            crate::files::human(p.done),
+            crate::files::human(p.total),
+            crate::files::human((p.done as f64 / secs) as u64),
+            p.file,
+            crate::i18n::t(if p.cancel { "stopping…" } else { "esc stops" })
+        );
+        g.text(r.x + 4 + w, y, &text, MID, None, right_edge);
     } else if let Some((m, err)) = f.status.lock().unwrap().clone() {
         g.text(r.x + 3, y, &m, if err { RED } else { MID }, None, right_edge);
     } else {
