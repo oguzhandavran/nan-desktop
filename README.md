@@ -39,7 +39,8 @@ what is done and what is next is in [ROADMAP.md](ROADMAP.md).
 - Screenshots (`print` region, `shift+print` window, `mod+print` screen) saved as PNG and
   copied to the clipboard; `grim`, OBS and screen sharing through xdg-desktop-portal-wlr work
   (wlr-screencopy).
-- Notification history, do-not-disturb, actions (a click opens the app); clipboard history.
+- Notification history, do-not-disturb, actions (a click opens the app, other actions are buttons),
+  progress bars (the `value` hint); clipboard history.
 - Several keyboard layouts with a bar indicator; clipboard managers (data-control),
   pointer lock for games (pointer-constraints, relative-pointer), input methods (text-input v3,
   input-method v2), ext-idle-notify.
