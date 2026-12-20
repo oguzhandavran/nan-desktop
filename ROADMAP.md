@@ -204,6 +204,7 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
 - [x] Panellerde fare: dosyalar (tık, çift tık, tekerlek), ayarlar (değere tıkla), görevler, genel görünüm; çubukta tekerlek (ses, alanlar)
 - [x] Panoda hızlı ayarlar (`mod+a`, sonra 1-5 veya tık): wifi, bluetooth, rahatsız etme, gece ışığı, uyanık tut
 - [x] Kilit ekranında Caps Lock / klavye düzeni göstergesi
+- [x] Sabitlenmiş pencere (`mod+shift+s`): yüzer ve her çalışma alanında görünür (resim içinde resim, müzik)
 - [x] XDG autostart (`xdg_autostart = "user" | "all"`; `nande autostart all` neyin başlayacağını listeler)
 
 ---

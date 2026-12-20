@@ -200,6 +200,8 @@ pub struct Nan {
     pub tasks: Option<crate::tasks::Tasks>,
     pub displays: Option<crate::displays::Displays>,
     pub overview: Option<crate::overview::Overview>,
+    /// Pinned floating windows: they follow the active screen to every workspace.
+    pub sticky: Vec<Window>,
     /// Dashboard quick toggle buttons drawn this frame: (cells, toggle).
     pub dash_hits: std::cell::RefCell<Vec<(CellRect, usize)>>,
     /// wheel travel over the bar not yet turned into a step
@@ -394,6 +396,7 @@ impl Nan {
             overview: None,
             bar_scroll_acc: 0.0,
             dash_hits: Default::default(),
+            sticky: Vec::new(),
             printing: Default::default(),
             printers_told: Vec::new(),
             gamma: Default::default(),
@@ -607,6 +610,7 @@ impl Nan {
     /// Recompute tiles on every screen, configure + place windows, update focus.
     pub fn relayout(&mut self) {
         self.settle_urgent();
+        self.carry_sticky();
         for si in 0..self.screens.len() {
             self.screens[si].reserved = self.layer_reserved(si);
         }

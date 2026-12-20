@@ -548,6 +548,7 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "color_picker" => Action::ColorPicker,
         "displays" => Action::Displays,
         "overview" => Action::Overview,
+        "sticky" => Action::Sticky,
         "master_more" => Action::Masters(1),
         "master_less" => Action::Masters(-1),
         "grow" => Action::Grow(0.25),

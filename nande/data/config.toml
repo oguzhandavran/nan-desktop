@@ -64,7 +64,7 @@
 #   cycle_layout scratchpad caffeine focus_urgent master_more master_less grow shrink
 #   focus_left focus_right focus_up focus_down workspace_back night_light switcher
 #   record font_bigger font_smaller font_reset settings
-#   files tasks color_picker displays overview
+#   files tasks color_picker displays overview sticky
 #
 # [[bind]]
 # keys = "mod+shift+b"

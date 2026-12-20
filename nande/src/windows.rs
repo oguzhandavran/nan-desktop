@@ -107,6 +107,53 @@ impl Nan {
         Some(CellRect::new(x, y, cw, ch))
     }
 
+    // ── pinned (sticky) windows ──
+
+    /// mod+shift+s: pin the focused window to every workspace (it floats), or unpin it.
+    pub fn toggle_sticky(&mut self) {
+        let Some(w) = self.ws().focused().cloned() else { return };
+        if let Some(i) = self.sticky.iter().position(|x| *x == w) {
+            self.sticky.remove(i);
+            self.osd_text("unpinned");
+            return;
+        }
+        if self.ws().float_rect(&w).is_none() {
+            self.toggle_float();
+        }
+        if self.ws().float_rect(&w).is_some() {
+            self.sticky.push(w);
+            self.osd_text("pinned to every workspace");
+        }
+        self.relayout();
+    }
+
+    /// Bring pinned windows to the workspace the active screen shows, same frame.
+    pub fn carry_sticky(&mut self) {
+        self.sticky.retain(|w| w.alive());
+        let Some(target) = self.screens.get(self.active).map(|s| s.workspace) else { return };
+        for w in self.sticky.clone() {
+            let Some(from) = self.workspaces.iter().position(|ws| ws.windows.contains(&w)) else {
+                continue;
+            };
+            if from == target {
+                continue;
+            }
+            // pinned windows float; one tiled by hand stops being pinned
+            let Some(rect) = self.workspaces[from].float_rect(&w) else {
+                self.sticky.retain(|x| *x != w);
+                continue;
+            };
+            let was_focused = self.workspaces[from].focused() == Some(&w);
+            self.workspaces[from].remove(&w);
+            let ws = &mut self.workspaces[target];
+            ws.windows.push(w.clone());
+            ws.set_float(&w, rect);
+            if was_focused {
+                ws.focus = ws.windows.len() - 1;
+            }
+        }
+    }
+
     // ── urgent ──
 
     pub fn set_urgent(&mut self, w: &Window) {

@@ -50,6 +50,8 @@ pub enum Action {
     DisplaysKey(Keysym),
     /// All workspaces at once (mod+g).
     Overview,
+    /// Pin the focused window to every workspace (mod+shift+s).
+    Sticky,
     /// A dashboard quick toggle: 0 wifi, 1 bluetooth, 2 do not disturb, 3 night light, 4 keep awake.
     QuickToggle(usize),
     OverviewKey(Keysym, Option<char>, bool),
@@ -185,6 +187,7 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (false, Keysym::e) => Action::Files,
         (false, Keysym::p) => Action::Displays,
         (false, Keysym::g) => Action::Overview,
+        (true, Keysym::s) | (true, Keysym::S) => Action::Sticky,
         (_, Keysym::minus) | (_, Keysym::KP_Subtract) => Action::FontZoom(-1),
         (_, Keysym::equal) | (_, Keysym::plus) | (_, Keysym::asterisk) | (_, Keysym::KP_Add) => Action::FontZoom(1),
         (false, Keysym::_0) => Action::FontZoom(0),
@@ -782,6 +785,10 @@ impl Nan {
             }
             Action::Overview => {
                 self.toggle_overview();
+                return;
+            }
+            Action::Sticky => {
+                self.toggle_sticky();
                 return;
             }
             Action::QuickToggle(i) => {

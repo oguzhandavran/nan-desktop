@@ -1318,7 +1318,9 @@ fn float_frames(g: &mut Grid, state: &Nan, si: usize) {
         let title = window_title(&t.window);
         let title = if title.is_empty() { "untitled".to_string() } else { title };
         g.text(f.x + 2, f.y, &format!(" {title} "), if t.focused { ACCENT } else { FG }, None, f.x + f.w - 6);
-        g.text(f.x + f.w - 5, f.y, " ~ ", MID, None, f.x + f.w - 1);
+        // pinned windows show it in the corner
+        let corner = if state.sticky.contains(&t.window) { " pin " } else { " ~ " };
+        g.text(f.x + f.w - 1 - corner.chars().count() as i32, f.y, corner, if corner == " ~ " { MID } else { ACCENT }, None, f.x + f.w - 1);
     }
 }
 
@@ -1553,7 +1555,7 @@ fn help(g: &mut Grid, state: &Nan) {
             ("drag", "move / resize"), ("m / shift+m", "minimize, restore"),
         ]),
         ("workspaces", &[
-            ("1..9", "view"), ("shift+1..9", "move window"), ("o", "next screen"), ("shift+o", "send to screen"),
+            ("1..9", "view"), ("shift+1..9", "move window"), ("shift+s", "pin to all workspaces"), ("o", "next screen"), ("shift+o", "send to screen"),
             ("backspace", "previous workspace"), ("`", "scratchpad terminal"), ("!alt+tab", "switch windows"),
         ]),
         ("apps", &[
