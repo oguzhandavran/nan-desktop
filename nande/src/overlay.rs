@@ -2013,8 +2013,18 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
                 if d.default {
                     g.text(left - 1, y, "*", on(ACCENT), bg, left);
                 }
-                g.text(left + 1, y, crate::i18n::t(if d.input { "in " } else { "out" }), on(MID), bg, right);
-                g.text(left + 5, y, &d.label(), on(if d.default { ACCENT } else { FG }), bg, right - 25);
+                g.text(left + 1, y, crate::i18n::t(if d.app { "app" } else if d.input { "in " } else { "out" }), on(MID), bg, right);
+                let label = if d.app {
+                    // which output it plays on, when there is a choice
+                    let outs: Vec<&crate::net::AudioDev> = n.audio.iter().filter(|o| !o.app && !o.input).collect();
+                    match outs.iter().find(|o| Some(&o.name) == d.port.as_ref()) {
+                        Some(o) if outs.len() > 1 => format!("{} → {}", d.desc, o.label()),
+                        _ => d.desc.clone(),
+                    }
+                } else {
+                    d.label()
+                };
+                g.text(left + 5, y, &label, on(if d.default { ACCENT } else { FG }), bg, right - 25);
                 let ticks = ((d.volume.min(100) + 5) / 10) as i32;
                 for t in 0..10 {
                     let (ch, c) = if t < ticks && !d.mute { ('=', on(FG)) } else { ('·', on(DIM)) };
@@ -2032,7 +2042,11 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
             if n.audio.is_empty() && n.polled.is_some() {
                 g.text(left + 1, y0, crate::i18n::t("no audio devices"), MID, None, right);
             }
-            " enter use  ←/→ volume  space mute  p port "
+            if n.audio.get(p.sel).is_some_and(|d| d.app) {
+                " enter next output  ←/→ volume  space mute "
+            } else {
+                " enter use  ←/→ volume  space mute  p port "
+            }
         }
     };
 

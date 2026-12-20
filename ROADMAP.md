@@ -48,7 +48,7 @@ uygulamaların olgunlaşması.
 - [x] **P2** Varsayılan uygulamalar: ayarlarda tarayıcı, e-posta, resim, video, metin için seçim (`xdg-mime`)
 - [x] **P2** Duvar kâğıdı seçici: ayarlarda resim seçme, ASCII / nokta / Brian's Brain arasında geçiş
 - [x] **P2** Tarih, saat ve saat dilimi; dil ve bölge ayarları (`timedatectl`, `localectl`)
-- [ ] **P2** Uygulama başına ses düzeyi (ses panelinde çalan uygulamalar)
+- [x] **P2** Uygulama başına ses düzeyi (ses panelinde çalan uygulamalar)
 - [x] **P3** Ekran büyüteci ve yüksek karşıtlık teması (erişilebilirlik)
 - [ ] **P3** Ekran klavyesi (dokunmatik ekranlar için)
 - [ ] **P3** Disk kullanımı görünümü (hangi klasör ne kadar yer kaplıyor)

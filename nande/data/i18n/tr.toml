@@ -508,3 +508,5 @@
 "command: " = "komut: "
 "enter add  esc cancel" = "enter ekle  esc iptal"
 "a add command  enter on/off  d remove command  esc back" = "a komut ekle  enter aç/kapat  d komutu kaldır  esc geri"
+"app" = "uyg"
+"enter next output  ←/→ volume  space mute" = "enter sonraki çıkış  ←/→ ses  space sessiz"

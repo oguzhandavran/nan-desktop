@@ -1305,6 +1305,15 @@ impl Nan {
             };
             let (name, input) = (d.name.clone(), d.input);
             match sym {
+                // an app: enter sends it to the next output
+                Keysym::Return | Keysym::KP_Enter if d.app => {
+                    let outs: Vec<String> = slot.lock().unwrap().audio.iter().filter(|o| !o.app && !o.input).map(|o| o.name.clone()).collect();
+                    let at = outs.iter().position(|o| Some(o) == d.port.as_ref());
+                    if outs.len() > 1 {
+                        let sink = outs[at.map_or(0, |i| (i + 1) % outs.len())].clone();
+                        act(slot, Op::AudioMove { stream: name, sink });
+                    }
+                }
                 Keysym::Return | Keysym::KP_Enter => {
                     if !d.default {
                         act(slot, Op::AudioDefault { name, input });

@@ -36,6 +36,9 @@ pub struct AudioDev {
     /// (port name, description, usable), and the active port's name.
     pub ports: Vec<(String, String, bool)>,
     pub port: Option<String>,
+    /// an app's playback stream ("#<index>" as the name); `port` holds
+    /// the name of the output it plays on
+    pub app: bool,
 }
 
 impl AudioDev {
@@ -113,6 +116,8 @@ pub enum Op {
     AudioVolume { name: String, input: bool, delta: i32 },
     AudioMute { name: String, input: bool },
     AudioPort { name: String, input: bool, port: String },
+    /// Move an app's stream ("#<index>") to another output.
+    AudioMove { stream: String, sink: String },
 }
 
 fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
@@ -280,8 +285,37 @@ fn read_audio() -> Vec<AudioDev> {
                 ports,
                 port: d["active_port"].as_str().map(String::from),
                 name,
+                app: false,
             });
         }
+    }
+    // apps playing now, each with its own level
+    let sinks = json(&["list", "sinks"]);
+    let sink_name = |idx: u64| sinks.as_array().into_iter().flatten().find(|s| s["index"].as_u64() == Some(idx)).and_then(|s| s["name"].as_str()).map(String::from);
+    for st in json(&["list", "sink-inputs"]).as_array().into_iter().flatten() {
+        let p = &st["properties"];
+        if p["media.name"].as_str() == Some("Peak detect") {
+            continue;
+        }
+        let Some(index) = st["index"].as_u64() else { continue };
+        let app = p["application.name"].as_str().or(p["application.process.binary"].as_str()).unwrap_or("app");
+        let volume = st["volume"]
+            .as_object()
+            .and_then(|v| v.values().next())
+            .and_then(|c| c["value_percent"].as_str())
+            .and_then(|p| p.trim_end_matches('%').parse().ok())
+            .unwrap_or(0);
+        out.push(AudioDev {
+            name: format!("#{index}"),
+            desc: app.to_string(),
+            volume,
+            mute: st["mute"].as_bool().unwrap_or(false),
+            default: false,
+            input: false,
+            ports: Vec::new(),
+            port: st["sink"].as_u64().and_then(sink_name),
+            app: true,
+        });
     }
     out
 }
@@ -401,10 +435,13 @@ pub fn act(slot: Slot, op: Op) {
         Op::BtPair(_) => crate::i18n::t("pairing").to_string(),
         Op::BtRemove(_) => crate::i18n::t("removing").to_string(),
         Op::AudioDefault { .. } => crate::i18n::t("switching output").to_string(),
-        Op::AudioVolume { .. } | Op::AudioMute { .. } | Op::AudioPort { .. } => String::new(),
+        Op::AudioVolume { .. } | Op::AudioMute { .. } | Op::AudioPort { .. } | Op::AudioMove { .. } => String::new(),
     };
     // quick audio tweaks: no busy line, no message, just a fresh poll
     let quick = match &op {
+        Op::AudioVolume { name, delta, .. } if name.starts_with('#') => Some(vec!["set-sink-input-volume".into(), name[1..].to_string(), format!("{delta:+}%")]),
+        Op::AudioMute { name, .. } if name.starts_with('#') => Some(vec!["set-sink-input-mute".into(), name[1..].to_string(), "toggle".into()]),
+        Op::AudioMove { stream, sink } => Some(vec!["move-sink-input".into(), stream.trim_start_matches('#').to_string(), sink.clone()]),
         Op::AudioVolume { name, input, delta } => Some(vec![
             (if *input { "set-source-volume" } else { "set-sink-volume" }).to_string(),
             name.clone(),
@@ -525,7 +562,7 @@ pub fn act(slot: Slot, op: Op) {
                 let what = if input { "set-source-port" } else { "set-sink-port" };
                 run("pactl", &[what, &name, &port]).map(|_| "port switched".to_string())
             }
-            Op::AudioVolume { .. } | Op::AudioMute { .. } => unreachable!(),
+            Op::AudioVolume { .. } | Op::AudioMute { .. } | Op::AudioMove { .. } => unreachable!(),
         };
         finish(&slot, r);
     });
