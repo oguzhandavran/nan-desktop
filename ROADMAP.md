@@ -20,7 +20,7 @@ uygulamaların olgunlaşması.
 - [x] **P1** Düzenleyicide kaydedilmemiş metin için kurtarma dosyası: kapanma ya da çökmede
   `~/.local/state/nande/recover/` altına yazılsın, düzenleyici açılınca sorsun
 - [ ] **P2** Uzun oturum testi: 24 saat açık kalınca bellek ve CPU artmasın (sızıntı ölçümü)
-- [ ] **P2** Ekran görüntüsüyle regresyon testleri: iç içe oturumda paneller açılıp
+- [x] **P2** Ekran görüntüsüyle regresyon testleri: iç içe oturumda paneller açılıp
   önceki görüntüyle karşılaştırılsın
 - [x] **P2** GitHub Actions: her gönderimde `cargo test`, `cargo clippy`, IPC fuzz testi
 - [x] **P2** Sürümleme: 0.2 sürümü, `CHANGELOG.md`, git etiketleri (etiket master birleşince atılır)
@@ -45,9 +45,9 @@ uygulamaların olgunlaşması.
   `sudo pacman -Syu` (ya da `paru`)
 - [ ] **P2** Ekran görüntüsü düzenleme: bölge seçtikten sonra ok, kutu, yazı, bulanıklaştırma
 - [ ] **P2** Kısayol düzenleyici: ayarlarda kısayolları görme ve yeniden atama, çakışma uyarısı
-- [ ] **P2** Varsayılan uygulamalar: ayarlarda tarayıcı, e-posta, resim, video, metin için seçim (`xdg-mime`)
-- [ ] **P2** Duvar kâğıdı seçici: ayarlarda resim seçme, ASCII / nokta / Brian's Brain arasında geçiş
-- [ ] **P2** Tarih, saat ve saat dilimi; dil ve bölge ayarları (`timedatectl`, `localectl`)
+- [x] **P2** Varsayılan uygulamalar: ayarlarda tarayıcı, e-posta, resim, video, metin için seçim (`xdg-mime`)
+- [x] **P2** Duvar kâğıdı seçici: ayarlarda resim seçme, ASCII / nokta / Brian's Brain arasında geçiş
+- [x] **P2** Tarih, saat ve saat dilimi; dil ve bölge ayarları (`timedatectl`, `localectl`)
 - [ ] **P2** Uygulama başına ses düzeyi (ses panelinde çalan uygulamalar)
 - [x] **P3** Ekran büyüteci ve yüksek karşıtlık teması (erişilebilirlik)
 - [ ] **P3** Ekran klavyesi (dokunmatik ekranlar için)

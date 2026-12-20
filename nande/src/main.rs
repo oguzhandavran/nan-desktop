@@ -39,6 +39,7 @@ mod shot;
 mod desktop;
 mod figlet;
 mod segclock;
+mod defaults;
 mod session;
 mod syntax;
 mod settings;

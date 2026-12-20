@@ -500,6 +500,22 @@ impl Nan {
         self.relayout();
     }
 
+    /// general.background changed: load the new picture (or none) and redraw.
+    pub fn reload_background(&mut self) {
+        self.wallpaper = crate::wallpaper::find().and_then(|p| {
+            crate::wallpaper::Wallpaper::load(&p)
+                .map_err(|e| {
+                    tracing::warn!("wallpaper: {e}");
+                    self.toast("background", &e, true);
+                })
+                .ok()
+        });
+        let (cw, ch) = (self.cell_w, self.cell_h);
+        for s in &mut self.screens {
+            s.wall = self.wallpaper.as_ref().map(|wp| wp.render(s.cols, s.rows, cw, ch));
+        }
+    }
+
     /// mod+minus / mod+plus / mod+0: the backend reloads the font.
     pub fn font_zoom(&mut self, step: i32) {
         let px = if step == 0 { self.font_px_default } else { (self.font_px + step as f32 * 2.0).clamp(8.0, 48.0) };

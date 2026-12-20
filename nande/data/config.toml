@@ -1,7 +1,7 @@
 # NaNDE configuration
 #
-# Saved changes apply at once, no restart needed (font, font size and
-# background need mod+shift+r). If the file has an error, a notification
+# Saved changes apply at once, no restart needed (font and font size
+# need mod+shift+r). If the file has an error, a notification
 # says where and the previous settings stay in use.
 # Everything is optional: delete a line to get the default back.
 
@@ -10,7 +10,7 @@
 # terminal = "kitty"            # or "nanterm", NaNDE's own terminal
 # font = "~/.local/share/fonts/VT323-Regular.ttf"
 # font_size = 24
-# background = "dots"           # dots | brain | ~/path/to/picture.jpg
+# background = "dots"           # dots | brain | ~/path/to/picture.jpg (settings: look)
 # city = "Istanbul"             # weather; default: from the time zone
 # screenshot_dir = "~/Pictures/Screenshots"
 # layout = "tile"               # tile | bstack | grid | columns | scroll (mod+tab steps through)

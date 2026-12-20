@@ -21,16 +21,27 @@ impl Nan {
         }
         self.config_mtime = now;
         let nested = self.session.is_none();
-        let result = config::read_file().and_then(|f| Config::build(&f, nested));
+        let result = config::read_file().and_then(|f| {
+            // the background comes through NANDE_BG, set once at start: follow the file
+            if f.general.background != self.config.general.background {
+                match &f.general.background {
+                    Some(b) => std::env::set_var("NANDE_BG", config::expand(b)),
+                    None => std::env::remove_var("NANDE_BG"),
+                }
+            }
+            Config::build(&f, nested)
+        });
         match result {
             Ok(new) => {
-                let needs_restart = new.general.font != self.config.general.font
-                    || new.general.font_size != self.config.general.font_size
-                    || new.general.background != self.config.general.background;
+                let needs_restart = new.general.font != self.config.general.font || new.general.font_size != self.config.general.font_size;
+                let new_background = new.general.background != self.config.general.background;
                 let old = std::mem::replace(&mut self.config, new);
                 self.apply_config(Some(&old));
+                if new_background {
+                    self.reload_background();
+                }
                 let body = if needs_restart {
-                    format!("font / background change: {}+shift+r to apply", self.config.modkey.label())
+                    format!("font change: {}+shift+r to apply", self.config.modkey.label())
                 } else {
                     "settings applied".to_string()
                 };

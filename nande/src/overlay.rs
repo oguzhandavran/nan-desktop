@@ -767,12 +767,12 @@ fn settings_panel(g: &mut Grid, state: &Nan, s: &crate::settings::Settings) {
         };
         match (item.kind, frac) {
             (Kind::Int(..) | Kind::Float(..) | Kind::Live(_), Some(f)) if !editing => slider(g, f, &shown),
-            (Kind::Bool(_), _) | (Kind::Live(_), None) if shown == "on" || shown == "off" => {
+            (Kind::Bool(_), _) | (Kind::Live(_) | Kind::Sys(_), None) if shown == "on" || shown == "off" => {
                 let on = shown == "on";
                 let c = if sel { BG } else if on { ACCENT } else { MID };
                 g.text(vx, y, crate::i18n::t(if on { "[x] on" } else { "[ ] off" }), c, bg, right);
             }
-            (Kind::Choice(..), _) => {
+            (Kind::Choice(..) | Kind::App(_) | Kind::Background, _) => {
                 g.text(vx, y, &format!("< {} >", crate::i18n::t(&shown)), if sel { BG } else { ACCENT }, bg, right);
             }
             (Kind::Info(_), _) => {
@@ -787,8 +787,8 @@ fn settings_panel(g: &mut Grid, state: &Nan, s: &crate::settings::Settings) {
         }
         y += 1;
     }
-    if let Some(e) = &s.error {
-        g.text(left, r.y + r.h - 2, e, RED, None, right);
+    if let Some(e) = s.problem() {
+        g.text(left, r.y + r.h - 2, &e, RED, None, right);
     }
     let hint = if s.input.is_some() {
         " enter save  esc cancel  (empty = default) "

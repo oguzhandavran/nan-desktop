@@ -4,6 +4,9 @@
 
 use toml_edit::{value, DocumentMut, Item as TomlItem, Table};
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
 use crate::state::Nan;
 
 #[derive(Clone, Copy)]
@@ -22,6 +25,12 @@ pub enum Kind {
     Live(&'static str),
     /// read only: a line of system information
     Info(&'static str),
+    /// the default app for a category (index into defaults::CATEGORIES)
+    App(usize),
+    /// general.background: dots, brain or a picture found on disk
+    Background,
+    /// a system setting through systemd: "timezone", "ntp", "locale"
+    Sys(&'static str),
 }
 
 pub struct Item {
@@ -45,6 +54,7 @@ pub const ITEMS: &[Item] = &[
     it("look", "window gaps", "general.gap", Kind::Int(1, 0, 4, 1), ""),
     it("look", "animations", "general.animations", Kind::Bool(true), ""),
     it("look", "apps follow theme", "general.theme_apps", Kind::Bool(false), ""),
+    it("look", "background", "general.background", Kind::Background, ""),
     it("keyboard", "layout", "keyboard.layout", Kind::Text(""), ""),
     it("keyboard", "variant", "keyboard.variant", Kind::Text(""), ""),
     it("keyboard", "options", "keyboard.options", Kind::Text(""), ""),
@@ -74,6 +84,17 @@ pub const ITEMS: &[Item] = &[
     it("power", "suspend on mains", "idle.suspend_on_ac", Kind::Bool(false), ""),
     it("power", "battery warning", "battery.warn", Kind::Int(15, 5, 50, 5), "%"),
     it("power", "battery critical", "battery.critical", Kind::Int(5, 2, 20, 1), "%"),
+    it("default apps", "web browser", "", Kind::App(0), ""),
+    it("default apps", "e-mail", "", Kind::App(1), ""),
+    it("default apps", "files", "", Kind::App(2), ""),
+    it("default apps", "pictures", "", Kind::App(3), ""),
+    it("default apps", "video", "", Kind::App(4), ""),
+    it("default apps", "music", "", Kind::App(5), ""),
+    it("default apps", "text", "", Kind::App(6), ""),
+    it("default apps", "pdf", "", Kind::App(7), ""),
+    it("date & region", "time zone", "", Kind::Sys("timezone"), ""),
+    it("date & region", "set time automatically", "", Kind::Sys("ntp"), ""),
+    it("date & region", "system language", "", Kind::Sys("locale"), ""),
     it("apps", "terminal", "general.terminal", Kind::Choice(&["kitty", "alacritty", "foot", "nanterm", "wezterm"], 0), ""),
     it("apps", "mount usb disks", "general.automount", Kind::Bool(true), ""),
     it("apps", "screenshot folder", "general.screenshot_dir", Kind::Text(""), ""),
@@ -97,6 +118,12 @@ pub struct Settings {
     /// Click targets drawn this frame: (row, item, the value part?).
     pub hits: std::cell::RefCell<Vec<(crate::grid::CellRect, usize, bool)>>,
     wheel: f64,
+    defaults: crate::defaults::Shared,
+    /// background choices: dots, brain, then pictures
+    backgrounds: Vec<String>,
+    sys: Arc<Mutex<HashMap<&'static str, String>>>,
+    /// what a system command running on a thread said
+    note: Arc<Mutex<Option<String>>>,
 }
 
 fn split(key: &str) -> (&str, &str) {
@@ -110,7 +137,30 @@ impl Settings {
             Ok(d) => (d, None),
             Err(e) => (DocumentMut::new(), Some(format!("config.toml does not parse: {e}"))),
         };
-        Settings { sel: 0, doc, input: None, error, hits: Default::default(), wheel: 0.0 }
+        let s = Settings::from_doc(doc, error);
+        crate::defaults::scan(s.defaults.clone());
+        sys_read(s.sys.clone());
+        s
+    }
+
+    fn from_doc(doc: DocumentMut, error: Option<String>) -> Self {
+        Settings {
+            sel: 0,
+            doc,
+            input: None,
+            error,
+            hits: Default::default(),
+            wheel: 0.0,
+            defaults: Default::default(),
+            backgrounds: backgrounds(),
+            sys: Default::default(),
+            note: Default::default(),
+        }
+    }
+
+    /// An error to show: the file's or a system command's.
+    pub fn problem(&self) -> Option<String> {
+        self.error.clone().or_else(|| self.note.lock().unwrap().clone())
     }
 
     fn get(&self, key: &str) -> Option<&TomlItem> {
@@ -132,6 +182,16 @@ impl Settings {
             }
             Kind::Open(_) => "open  >".into(),
             Kind::Live(_) | Kind::Info(_) => String::new(),
+            Kind::App(c) => match self.defaults.lock().unwrap().as_ref().map(|d| d[c].clone()) {
+                None => "looking...".into(),
+                Some(ch) if ch.apps.is_empty() => "no apps".into(),
+                Some(ch) => ch.current.map(|k| ch.apps[k].name.clone()).unwrap_or_else(|| "not set".into()),
+            },
+            Kind::Background => {
+                let b = v.and_then(|v| v.as_str()).unwrap_or("dots");
+                if b == "dots" || b == "brain" { b.into() } else { std::path::Path::new(b).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or(b.into()) }
+            }
+            Kind::Sys(n) => self.sys.lock().unwrap().get(n).cloned().unwrap_or_else(|| "...".into()),
         }
     }
 
@@ -198,6 +258,47 @@ impl Settings {
                 return false;
             }
             Kind::Open(_) | Kind::Live(_) | Kind::Info(_) => return false,
+            Kind::App(c) => {
+                let mut guard = self.defaults.lock().unwrap();
+                let Some(ch) = guard.as_mut().map(|d| &mut d[c]) else { return false };
+                if ch.apps.is_empty() {
+                    return false;
+                }
+                let n = ch.apps.len() as i64;
+                let next = match ch.current {
+                    Some(k) => (k as i64 + dir).rem_euclid(n) as usize,
+                    None => if dir > 0 { 0 } else { n as usize - 1 },
+                };
+                match crate::defaults::set(c, &ch.apps[next].id) {
+                    Ok(()) => ch.current = Some(next),
+                    Err(e) => {
+                        drop(guard);
+                        self.error = Some(e);
+                    }
+                }
+                return false;
+            }
+            Kind::Background => {
+                let now = cur.and_then(|v| v.as_str().map(String::from)).unwrap_or("dots".into());
+                let at = self.backgrounds.iter().position(|x| *x == now).map(|k| k as i64).unwrap_or(if dir > 0 { -1 } else { 0 });
+                let next = (at + dir).rem_euclid(self.backgrounds.len() as i64) as usize;
+                let b = self.backgrounds[next].clone();
+                if b == "dots" {
+                    self.remove(i.key);
+                } else {
+                    self.set(i.key, value(b));
+                }
+            }
+            Kind::Sys("ntp") => {
+                let on = self.sys.lock().unwrap().get("ntp").is_some_and(|v| v == "on");
+                self.sys.lock().unwrap().insert("ntp", if on { "off" } else { "on" }.into());
+                sys_run(vec!["timedatectl".into(), "set-ntp".into(), (!on).to_string()], self.note.clone());
+                return false;
+            }
+            Kind::Sys(n) => {
+                self.input = Some(self.sys.lock().unwrap().get(n).cloned().unwrap_or_default());
+                return false;
+            }
         }
         true
     }
@@ -207,6 +308,28 @@ impl Settings {
         let Some(text) = self.input.take() else { return false };
         let key = ITEMS[self.sel].key;
         let t = text.trim();
+        if let Kind::Sys(n) = ITEMS[self.sel].kind {
+            let cmd: Vec<String> = match n {
+                "timezone" => {
+                    let known = !t.contains("..") && std::path::Path::new("/usr/share/zoneinfo").join(t).is_file();
+                    if !known {
+                        self.error = Some(crate::i18n::tf("unknown time zone: {}", &[t]));
+                        return false;
+                    }
+                    vec!["timedatectl".into(), "set-timezone".into(), t.into()]
+                }
+                _ => {
+                    if t.is_empty() || t.contains(char::is_whitespace) {
+                        return false;
+                    }
+                    vec!["localectl".into(), "set-locale".into(), format!("LANG={t}")]
+                }
+            };
+            self.error = None;
+            self.sys.lock().unwrap().insert(n, t.to_string());
+            sys_run(cmd, self.note.clone());
+            return false;
+        }
         if t.is_empty() {
             self.remove(key);
         } else {
@@ -352,6 +475,82 @@ impl Nan {
     }
 }
 
+/// Background choices: the two built-in ones, then pictures in the usual places.
+fn backgrounds() -> Vec<String> {
+    use std::path::{Path, PathBuf};
+    fn walk(dir: &Path, depth: u32, home: &Path, out: &mut Vec<String>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        for p in paths {
+            if out.len() >= 202 {
+                return;
+            }
+            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            if p.is_dir() {
+                if depth > 0 {
+                    walk(&p, depth - 1, home, out);
+                }
+            } else if matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp") {
+                let shown = match p.strip_prefix(home) {
+                    Ok(rel) => format!("~/{}", rel.display()),
+                    Err(_) => p.display().to_string(),
+                };
+                if !out.contains(&shown) {
+                    out.push(shown);
+                }
+            }
+        }
+    }
+    let mut out = vec!["dots".to_string(), "brain".to_string()];
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    for (d, depth) in [(home.join("Pictures/Wallpapers"), 1), (home.join("Pictures"), 0), (home.join(".local/share/backgrounds"), 1), ("/usr/share/backgrounds".into(), 1)] {
+        walk(&d, depth, &home, &mut out);
+    }
+    out
+}
+
+/// Time zone and language from files, automatic time from timedatectl (on a thread).
+fn sys_read(into: Arc<Mutex<HashMap<&'static str, String>>>) {
+    let tz = std::fs::read_link("/etc/localtime")
+        .ok()
+        .and_then(|p| p.to_string_lossy().split_once("zoneinfo/").map(|x| x.1.to_string()))
+        .unwrap_or_else(|| std::env::var("TZ").unwrap_or_else(|_| "UTC".into()));
+    let lang = std::fs::read_to_string("/etc/locale.conf")
+        .ok()
+        .and_then(|t| t.lines().find_map(|l| l.strip_prefix("LANG=").map(|v| v.trim_matches('"').to_string())))
+        .or_else(|| std::env::var("LANG").ok())
+        .unwrap_or_else(|| "C".into());
+    {
+        let mut m = into.lock().unwrap();
+        m.insert("timezone", tz);
+        m.insert("locale", lang);
+    }
+    std::thread::spawn(move || {
+        let out = std::process::Command::new("timedatectl").args(["show", "-p", "NTP", "--value"]).stdin(std::process::Stdio::null()).output();
+        let v = match out {
+            Ok(o) if o.status.success() => if String::from_utf8_lossy(&o.stdout).trim() == "yes" { "on" } else { "off" },
+            _ => "needs systemd",
+        };
+        into.lock().unwrap().insert("ntp", v.into());
+    });
+}
+
+/// Run a system command on a thread (it may wait for a polkit password,
+/// which the compositor draws, so it must not block); its error lands in `note`.
+fn sys_run(cmd: Vec<String>, note: Arc<Mutex<Option<String>>>) {
+    *note.lock().unwrap() = None;
+    std::thread::spawn(move || {
+        let out = std::process::Command::new(&cmd[0]).args(&cmd[1..]).stdin(std::process::Stdio::null()).output();
+        let err = match out {
+            Ok(o) if o.status.success() => None,
+            Ok(o) => Some(String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or("failed").to_string()),
+            Err(e) => Some(format!("{}: {e}", cmd[0])),
+        };
+        *note.lock().unwrap() = err;
+    });
+}
+
 /// The sections in order, each with its first item.
 pub fn sections() -> Vec<(&'static str, usize)> {
     let mut out: Vec<(&'static str, usize)> = Vec::new();
@@ -446,7 +645,8 @@ mod tests {
     #[test]
     fn edits_keep_comments() {
         let tap = ITEMS.iter().position(|i| i.key == "touchpad.tap").unwrap();
-        let mut s = Settings { sel: tap, doc: "# mine\n[touchpad]\ntap = true # keep\n".parse().unwrap(), input: None, error: None, hits: Default::default(), wheel: 0.0 };
+        let mut s = Settings::from_doc("# mine\n[touchpad]\ntap = true # keep\n".parse().unwrap(), None);
+        s.sel = tap;
         assert!(s.step(1));
         let out = s.doc.to_string();
         assert!(out.contains("# mine") && out.contains("tap = false"));
