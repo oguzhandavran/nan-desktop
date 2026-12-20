@@ -596,6 +596,7 @@ impl Nan {
                             "kitty" => Some("--directory"),
                             "alacritty" => Some("--working-directory"),
                             "foot" => Some("--working-directory"),
+                            "nanterm" => Some("-d"),
                             "wezterm" => None,
                             _ => None,
                         };

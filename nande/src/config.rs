@@ -578,7 +578,7 @@ pub fn parse_action(name: &str) -> Option<Action> {
 }
 
 fn default_terminal() -> Vec<String> {
-    for t in ["kitty", "alacritty", "foot"] {
+    for t in ["kitty", "alacritty", "foot", "nanterm"] {
         let found = std::env::var_os("PATH")
             .map(|p| std::env::split_paths(&p).any(|d| d.join(t).is_file()))
             .unwrap_or(false);

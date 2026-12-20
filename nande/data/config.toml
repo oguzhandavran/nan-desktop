@@ -7,7 +7,7 @@
 
 [general]
 # mod = "super"                 # super | alt
-# terminal = "kitty"
+# terminal = "kitty"            # or "nanterm", NaNDE's own terminal
 # font = "~/.local/share/fonts/VT323-Regular.ttf"
 # font_size = 24
 # background = "dots"           # dots | brain | ~/path/to/picture.jpg

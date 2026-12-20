@@ -1,0 +1,1143 @@
+//! nanterm: NaN desktop's terminal. A Wayland window that draws
+//! alacritty_terminal's grid with the desktop's font and palette.
+
+mod boxes;
+mod font;
+mod keys;
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::io::Write as _;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use alacritty_terminal::event::{Event as TermEvent, EventListener, WindowSize};
+use alacritty_terminal::event_loop::{EventLoop as PtyLoop, EventLoopSender, Msg};
+use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::sync::FairMutex;
+use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::term::color::Colors;
+use alacritty_terminal::term::{Config, Term, TermMode};
+use alacritty_terminal::tty;
+use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
+
+use smithay_client_toolkit::reexports::calloop::channel::{channel, Event as ChannelEvent, Sender};
+use smithay_client_toolkit::reexports::calloop::{EventLoop, LoopHandle};
+use smithay_client_toolkit::reexports::calloop_wayland_source::WaylandSource;
+use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
+use smithay_client_toolkit::reexports::client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
+use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
+use smithay_client_toolkit::reexports::protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1};
+use smithay_client_toolkit::{
+    compositor::{CompositorHandler, CompositorState},
+    delegate_compositor, delegate_keyboard, delegate_output, delegate_pointer, delegate_registry, delegate_seat,
+    delegate_shm, delegate_xdg_shell, delegate_xdg_window,
+    output::{OutputHandler, OutputState},
+    registry::{ProvidesRegistryState, RegistryState},
+    registry_handlers,
+    seat::{
+        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers},
+        pointer::{cursor_shape::CursorShapeManager, PointerEvent, PointerEventKind, PointerHandler},
+        Capability, SeatHandler, SeatState,
+    },
+    shell::{
+        xdg::{
+            window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
+            XdgShell,
+        },
+        WaylandSurface,
+    },
+    shm::{
+        slot::{Buffer, SlotPool},
+        Shm, ShmHandler,
+    },
+};
+
+const PAD: i32 = 6;
+const BTN_LEFT: u32 = 0x110;
+const BTN_RIGHT: u32 = 0x111;
+const BTN_MIDDLE: u32 = 0x112;
+
+// ── palette: NaNDE's colors, with real hues for the ANSI slots ──
+
+const FG: u32 = 0xe8f0ea;
+const BG: u32 = 0x000000;
+const CURSOR: u32 = 0x33dd66;
+const SELECTION: u32 = 0x1d3a27;
+const ANSI: [u32; 16] = [
+    0x2f553b, 0xff6b6b, 0x5fc97e, 0xe8d86a, 0x6ab0f3, 0xc792ea, 0x56d4c4, 0xc8d3cb, // normal
+    0x6f9a7d, 0xff8f8f, 0x33dd66, 0xffa657, 0x9ccfff, 0xe0a8ff, 0x9fe0e0, 0xe8f0ea, // bright
+];
+
+fn pack(c: Rgb) -> u32 {
+    (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32
+}
+
+fn unpack(c: u32) -> Rgb {
+    Rgb { r: (c >> 16) as u8, g: (c >> 8) as u8, b: c as u8 }
+}
+
+/// The xterm 256-color table.
+fn indexed(i: u8) -> u32 {
+    match i {
+        0..=15 => ANSI[i as usize],
+        16..=231 => {
+            let i = i - 16;
+            let level = |v: u8| if v == 0 { 0 } else { 55 + 40 * v as u32 };
+            level(i / 36) << 16 | level((i / 6) % 6) << 8 | level(i % 6)
+        }
+        _ => {
+            let v = 8 + 10 * (i as u32 - 232);
+            v << 16 | v << 8 | v
+        }
+    }
+}
+
+fn named_default(n: NamedColor) -> u32 {
+    let i = n as usize;
+    if i < 16 {
+        return ANSI[i];
+    }
+    match n {
+        NamedColor::Foreground | NamedColor::BrightForeground => FG,
+        NamedColor::Background => BG,
+        NamedColor::Cursor => CURSOR,
+        NamedColor::DimForeground => dim(FG),
+        // DimBlack..DimWhite
+        _ => {
+            let base = i.saturating_sub(NamedColor::DimBlack as usize).min(7);
+            dim(ANSI[base])
+        }
+    }
+}
+
+fn dim(c: u32) -> u32 {
+    let f = |s: u32| ((c >> s & 0xff) * 2 / 3) << s;
+    f(16) | f(8) | f(0)
+}
+
+fn blend(bg: u32, fg: u32, a: u8) -> u32 {
+    if a == 255 {
+        return fg;
+    }
+    let a = a as u32;
+    let mix = |s: u32| (((fg >> s & 0xff) * a + (bg >> s & 0xff) * (255 - a)) / 255) << s;
+    mix(16) | mix(8) | mix(0)
+}
+
+// ── the terminal side ──
+
+#[derive(Clone)]
+struct Proxy(Sender<TermEvent>);
+
+impl EventListener for Proxy {
+    fn send_event(&self, event: TermEvent) {
+        let _ = self.0.send(event);
+    }
+}
+
+struct Size {
+    cols: usize,
+    lines: usize,
+}
+
+impl Dimensions for Size {
+    fn total_lines(&self) -> usize {
+        self.lines
+    }
+    fn screen_lines(&self) -> usize {
+        self.lines
+    }
+    fn columns(&self) -> usize {
+        self.cols
+    }
+}
+
+/// What one cell looks like on screen; redrawn only when it changes.
+#[derive(Clone, Copy, PartialEq)]
+struct Look {
+    c: char,
+    fg: u32,
+    bg: u32,
+    /// bit 0 underline, 1 strikeout, 2 wide, 3 cursor beam, 4 cursor underline, 5 hollow cursor
+    deco: u8,
+}
+
+const BLANK: Look = Look { c: ' ', fg: FG, bg: BG, deco: 0 };
+
+struct App {
+    registry_state: RegistryState,
+    seat_state: SeatState,
+    output_state: OutputState,
+    compositor: CompositorState,
+    shm: Shm,
+    pool: SlotPool,
+    buffer: Option<Buffer>,
+    window: Window,
+    qh: QueueHandle<App>,
+    cursor_shapes: Option<CursorShapeManager>,
+    shape_device: Option<WpCursorShapeDeviceV1>,
+    keyboard: Option<wl_keyboard::WlKeyboard>,
+    pointer: Option<wl_pointer::WlPointer>,
+
+    font: font::Font,
+    term: Arc<FairMutex<Term<Proxy>>>,
+    pty: Option<EventLoopSender>,
+    /// The shell starts once the window has its size, so it sees the real one.
+    shell: Option<(tty::Options, Proxy)>,
+    mods: Modifiers,
+
+    width: i32,
+    height: i32,
+    cols: usize,
+    lines: usize,
+    pixels: Vec<u32>,
+    shown: Vec<Look>,
+    configured: bool,
+    dirty: bool,
+    frame_pending: bool,
+    exit: bool,
+
+    pointer_at: (f64, f64),
+    pressed: Option<u32>,
+    selecting: bool,
+    last_click: Option<(Instant, Point, u8)>,
+    scroll_acc: f64,
+    focused: bool,
+}
+
+impl App {
+    fn send(&self, bytes: impl Into<Cow<'static, [u8]>>) {
+        if let Some(p) = &self.pty {
+            let _ = p.send(Msg::Input(bytes.into()));
+        }
+    }
+
+    fn start_shell(&mut self) {
+        let Some((opts, proxy)) = self.shell.take() else { return };
+        let pty = tty::new(&opts, self.window_size(), 0).unwrap_or_else(|e| {
+            eprintln!("nanterm: cannot start the shell: {e}");
+            std::process::exit(1)
+        });
+        let pty_loop = PtyLoop::new(self.term.clone(), proxy, pty, true, false).expect("pty loop");
+        self.pty = Some(pty_loop.channel());
+        pty_loop.spawn();
+    }
+
+    fn window_size(&self) -> WindowSize {
+        WindowSize {
+            num_lines: self.lines as u16,
+            num_cols: self.cols as u16,
+            cell_width: self.font.cell_w as u16,
+            cell_height: self.font.cell_h as u16,
+        }
+    }
+
+    /// Window pixels to columns and lines; tell the terminal and the shell.
+    fn resize(&mut self, w: i32, h: i32) {
+        self.width = w.max(1);
+        self.height = h.max(1);
+        self.cols = (((self.width - 2 * PAD) / self.font.cell_w).max(2)) as usize;
+        self.lines = (((self.height - 2 * PAD) / self.font.cell_h).max(1)) as usize;
+        self.pixels = vec![BG; (self.width * self.height) as usize];
+        self.shown.clear();
+        self.buffer = None;
+        self.term.lock().resize(Size { cols: self.cols, lines: self.lines });
+        if let Some(p) = &self.pty {
+            let _ = p.send(Msg::Resize(self.window_size()));
+        }
+        self.dirty = true;
+    }
+
+    fn set_font(&mut self, px: f32) {
+        match font::Font::load(px) {
+            Ok(f) => {
+                self.font = f;
+                self.resize(self.width, self.height);
+            }
+            Err(e) => eprintln!("nanterm: {e}"),
+        }
+    }
+
+    fn color(&self, c: Color, colors: &Colors) -> u32 {
+        match c {
+            Color::Spec(rgb) => pack(rgb),
+            Color::Indexed(i) => colors[i as usize].map(pack).unwrap_or_else(|| indexed(i)),
+            Color::Named(n) => colors[n].map(pack).unwrap_or_else(|| named_default(n)),
+        }
+    }
+
+    /// Take a snapshot of the grid as Looks.
+    fn looks(&self) -> Vec<Look> {
+        let term = self.term.lock();
+        let content = term.renderable_content();
+        let mut out = vec![BLANK; self.cols * self.lines];
+        let offset = content.display_offset as i32;
+        let sel = content.selection;
+        let colors = content.colors;
+        for ic in content.display_iter {
+            let row = ic.point.line.0 + offset;
+            let col = ic.point.column.0;
+            if row < 0 || row as usize >= self.lines || col >= self.cols {
+                continue;
+            }
+            let cell = ic.cell;
+            if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                out[row as usize * self.cols + col] = Look { c: ' ', fg: FG, bg: u32::MAX, deco: 0 };
+                continue;
+            }
+            // bold brightens the eight base colors, dim darkens
+            let mut fgc = cell.fg;
+            if let Color::Named(n) = fgc {
+                if cell.flags.contains(Flags::BOLD) && (n as usize) < 8 {
+                    fgc = Color::Named(n.to_bright());
+                } else if cell.flags.contains(Flags::DIM) {
+                    fgc = Color::Named(n.to_dim());
+                }
+            }
+            let mut fg = self.color(fgc, colors);
+            let mut bg = self.color(cell.bg, colors);
+            if cell.flags.contains(Flags::DIM) && !matches!(fgc, Color::Named(_)) {
+                fg = dim(fg);
+            }
+            if cell.flags.contains(Flags::INVERSE) {
+                std::mem::swap(&mut fg, &mut bg);
+            }
+            if cell.flags.contains(Flags::HIDDEN) {
+                fg = bg;
+            }
+            if sel.is_some_and(|s| s.contains(ic.point)) {
+                bg = SELECTION;
+                if fg == bg {
+                    fg = FG;
+                }
+            }
+            let mut deco = 0;
+            if cell.flags.intersects(Flags::ALL_UNDERLINES) {
+                deco |= 1;
+            }
+            if cell.flags.contains(Flags::STRIKEOUT) {
+                deco |= 2;
+            }
+            if cell.flags.contains(Flags::WIDE_CHAR) {
+                deco |= 4;
+            }
+            out[row as usize * self.cols + col] = Look { c: cell.c, fg, bg, deco };
+        }
+        // the cursor
+        let cur = content.cursor;
+        let row = cur.point.line.0 + offset;
+        if content.mode.contains(TermMode::SHOW_CURSOR) && row >= 0 && (row as usize) < self.lines && cur.point.column.0 < self.cols {
+            let i = row as usize * self.cols + cur.point.column.0;
+            let l = &mut out[i];
+            let ccolor = colors[NamedColor::Cursor].map(pack).unwrap_or(CURSOR);
+            match cur.shape {
+                CursorShape::Block if self.focused => {
+                    l.bg = ccolor;
+                    l.fg = BG;
+                }
+                CursorShape::Block | CursorShape::HollowBlock => l.deco |= 32,
+                CursorShape::Beam => l.deco |= 8,
+                CursorShape::Underline => l.deco |= 16,
+                CursorShape::Hidden => {}
+            }
+        }
+        out
+    }
+
+    fn paint_cell(&mut self, col: usize, row: usize, l: Look) {
+        let (cw, ch) = (self.font.cell_w, self.font.cell_h);
+        let x0 = PAD + col as i32 * cw;
+        let y0 = PAD + row as i32 * ch;
+        let wide = l.deco & 4 != 0;
+        if l.bg == u32::MAX {
+            // the right half of a wide character: its left half paints it
+            return;
+        }
+        let w = if wide { cw * 2 } else { cw };
+        let stride = self.width;
+        let put = |px: &mut Vec<u32>, x: i32, y: i32, c: u32| {
+            if x >= 0 && y >= 0 && x < stride && (y * stride + x) < px.len() as i32 {
+                px[(y * stride + x) as usize] = c;
+            }
+        };
+        for y in y0..y0 + ch {
+            for x in x0..(x0 + w).min(self.width) {
+                put(&mut self.pixels, x, y, l.bg);
+            }
+        }
+        if l.c != ' ' && l.c != '\0' {
+            let (fg, bg) = (l.fg, l.bg);
+            let width = self.width;
+            let height = self.height;
+            if let Some(g) = self.font.glyph(l.c) {
+                let gx = x0 + g.left;
+                let gy = y0 + g.top;
+                for yy in 0..g.h {
+                    let y = gy + yy as i32;
+                    if y < y0 || y >= y0 + ch || y >= height {
+                        continue;
+                    }
+                    for xx in 0..g.w {
+                        let a = g.cov[yy * g.w + xx];
+                        let x = gx + xx as i32;
+                        if a == 0 || x < x0 || x >= x0 + w || x >= width {
+                            continue;
+                        }
+                        let i = (y * width + x) as usize;
+                        self.pixels[i] = blend(bg, fg, a);
+                    }
+                }
+            }
+        }
+        let line = |px: &mut Vec<u32>, y: i32, c: u32| {
+            for x in x0..x0 + w {
+                put(px, x, y, c);
+            }
+        };
+        let base = (self.font.baseline + 2).min(ch - 1);
+        if l.deco & 1 != 0 {
+            line(&mut self.pixels, y0 + base, l.fg);
+        }
+        if l.deco & 2 != 0 {
+            line(&mut self.pixels, y0 + ch / 2, l.fg);
+        }
+        let thick = (cw / 8).max(1);
+        if l.deco & 8 != 0 {
+            for y in y0..y0 + ch {
+                for x in x0..x0 + thick {
+                    put(&mut self.pixels, x, y, CURSOR);
+                }
+            }
+        }
+        if l.deco & 16 != 0 {
+            for t in 0..thick {
+                line(&mut self.pixels, y0 + ch - 1 - t, CURSOR);
+            }
+        }
+        if l.deco & 32 != 0 {
+            line(&mut self.pixels, y0, CURSOR);
+            line(&mut self.pixels, y0 + ch - 1, CURSOR);
+            for y in y0..y0 + ch {
+                put(&mut self.pixels, x0, y, CURSOR);
+                put(&mut self.pixels, x0 + w - 1, y, CURSOR);
+            }
+        }
+    }
+
+    fn draw(&mut self) {
+        if !self.configured {
+            return;
+        }
+        self.dirty = false;
+        let looks = self.looks();
+        let full = self.shown.len() != looks.len();
+        let mut rows_changed: Vec<usize> = Vec::new();
+        for row in 0..self.lines {
+            let mut changed = false;
+            for col in 0..self.cols {
+                let i = row * self.cols + col;
+                let l = looks[i];
+                if !full && self.shown[i] == l {
+                    // a wide character's right half repaints with its left
+                    let left_wide_changed = col > 0 && looks[i - 1].deco & 4 != 0 && self.shown[i - 1] != looks[i - 1];
+                    if !left_wide_changed {
+                        continue;
+                    }
+                }
+                self.paint_cell(col, row, l);
+                changed = true;
+            }
+            if changed {
+                rows_changed.push(row);
+            }
+        }
+        self.shown = looks;
+        if rows_changed.is_empty() && !full {
+            return;
+        }
+
+        let (w, h) = (self.width, self.height);
+        let stride = w * 4;
+        let buffer = self.buffer.get_or_insert_with(|| self.pool.create_buffer(w, h, stride, wl_shm::Format::Xrgb8888).expect("buffer").0);
+        let canvas = match self.pool.canvas(buffer) {
+            Some(c) => c,
+            None => {
+                let (b, c) = self.pool.create_buffer(w, h, stride, wl_shm::Format::Xrgb8888).expect("buffer");
+                *buffer = b;
+                c
+            }
+        };
+        // SAFETY: u32 pixels viewed as bytes; the length is exact
+        let bytes = unsafe { std::slice::from_raw_parts(self.pixels.as_ptr() as *const u8, self.pixels.len() * 4) };
+        canvas[..bytes.len()].copy_from_slice(bytes);
+        let surface = self.window.wl_surface();
+        if full {
+            surface.damage_buffer(0, 0, w, h);
+        } else {
+            for row in &rows_changed {
+                surface.damage_buffer(0, PAD + *row as i32 * self.font.cell_h, w, self.font.cell_h);
+            }
+        }
+        surface.frame(&self.qh, surface.clone());
+        buffer.attach_to(surface).expect("attach");
+        self.window.commit();
+        self.frame_pending = true;
+    }
+
+    fn request_redraw(&mut self) {
+        self.dirty = true;
+        if !self.frame_pending {
+            self.draw();
+        }
+    }
+
+    // ── clipboard (wl-clipboard) ──
+
+    fn copy(text: &str, primary: bool) {
+        let mut cmd = std::process::Command::new("wl-copy");
+        if primary {
+            cmd.arg("--primary");
+        }
+        if let Ok(mut child) = cmd.stdin(std::process::Stdio::piped()).spawn() {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+    }
+
+    fn clipboard(primary: bool) -> String {
+        let mut cmd = std::process::Command::new("wl-paste");
+        cmd.arg("--no-newline");
+        if primary {
+            cmd.arg("--primary");
+        }
+        cmd.output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+    }
+
+    fn paste(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let bracketed = self.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
+        let mut out = Vec::with_capacity(text.len() + 12);
+        if bracketed {
+            out.extend_from_slice(b"\x1b[200~");
+            // a pasted end marker must not end the paste early
+            out.extend_from_slice(text.replace("\x1b[201~", "").as_bytes());
+            out.extend_from_slice(b"\x1b[201~");
+        } else {
+            out.extend_from_slice(text.replace("\r\n", "\r").replace('\n', "\r").as_bytes());
+        }
+        self.to_bottom();
+        self.send(out);
+    }
+
+    fn to_bottom(&mut self) {
+        let mut t = self.term.lock();
+        if t.grid().display_offset() != 0 {
+            t.scroll_display(Scroll::Bottom);
+            drop(t);
+            self.dirty = true;
+        }
+    }
+
+    // ── keys ──
+
+    fn key(&mut self, ev: KeyEvent) {
+        let m = self.mods;
+        let sym = ev.keysym;
+        // terminal shortcuts
+        if m.ctrl && m.shift {
+            match sym {
+                Keysym::C | Keysym::c => {
+                    if let Some(s) = self.term.lock().selection_to_string() {
+                        Self::copy(&s, false);
+                    }
+                    return;
+                }
+                Keysym::V | Keysym::v => {
+                    let t = Self::clipboard(false);
+                    self.paste(&t);
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if m.ctrl && !m.alt {
+            let px = self.font.px;
+            match sym {
+                Keysym::plus | Keysym::equal | Keysym::KP_Add | Keysym::asterisk => return self.set_font((px + 2.0).min(96.0)),
+                Keysym::minus | Keysym::KP_Subtract => return self.set_font((px - 2.0).max(6.0)),
+                Keysym::_0 | Keysym::KP_0 => return self.set_font(font::default_px()),
+                _ => {}
+            }
+        }
+        if m.shift && !m.ctrl {
+            let page = self.lines as i32 - 1;
+            let scroll = match sym {
+                Keysym::Page_Up => Some(Scroll::Delta(page)),
+                Keysym::Page_Down => Some(Scroll::Delta(-page)),
+                Keysym::Home => Some(Scroll::Top),
+                Keysym::End => Some(Scroll::Bottom),
+                _ => None,
+            };
+            if let Some(s) = scroll {
+                if !self.term.lock().mode().contains(TermMode::ALT_SCREEN) {
+                    self.term.lock().scroll_display(s);
+                    self.request_redraw();
+                    return;
+                }
+            }
+            if sym == Keysym::Insert {
+                let t = Self::clipboard(true);
+                self.paste(&t);
+                return;
+            }
+        }
+        let app_cursor = self.term.lock().mode().contains(TermMode::APP_CURSOR);
+        if let Some(bytes) = keys::encode(sym, ev.utf8.as_deref(), &m, app_cursor) {
+            {
+                let mut t = self.term.lock();
+                t.selection = None;
+            }
+            self.to_bottom();
+            self.send(bytes);
+            self.request_redraw();
+        }
+    }
+
+    // ── mouse ──
+
+    fn cell_at(&self, x: f64, y: f64) -> (usize, usize, Side) {
+        let fx = (x - PAD as f64) / self.font.cell_w as f64;
+        let col = (fx.max(0.0) as usize).min(self.cols.saturating_sub(1));
+        let row = (((y - PAD as f64) / self.font.cell_h as f64).max(0.0) as usize).min(self.lines.saturating_sub(1));
+        let side = if fx - fx.floor() < 0.5 { Side::Left } else { Side::Right };
+        (col, row, side)
+    }
+
+    fn grid_point(&self, col: usize, row: usize) -> Point {
+        let offset = self.term.lock().grid().display_offset() as i32;
+        Point::new(Line(row as i32 - offset), Column(col))
+    }
+
+    fn mouse_mode(&self) -> Option<TermMode> {
+        let mode = *self.term.lock().mode();
+        (mode.intersects(TermMode::MOUSE_MODE) && !self.mods.shift).then_some(mode)
+    }
+
+    /// Report a button to a program that asked for the mouse (SGR or X10 encoding).
+    fn report(&self, mode: TermMode, button: u8, col: usize, row: usize, press: bool) {
+        let mut b = button;
+        if self.mods.shift {
+            b += 4;
+        }
+        if self.mods.alt {
+            b += 8;
+        }
+        if self.mods.ctrl {
+            b += 16;
+        }
+        if mode.contains(TermMode::SGR_MOUSE) {
+            let fin = if press { 'M' } else { 'm' };
+            self.send(format!("\x1b[<{b};{};{}{fin}", col + 1, row + 1).into_bytes());
+        } else {
+            let b = if press { b } else { 3 + (b & !3) };
+            let enc = |v: usize| (32 + 1 + v).min(255) as u8;
+            self.send(vec![0x1b, b'[', b'M', 32 + b, enc(col), enc(row)]);
+        }
+    }
+
+    fn pointer_event(&mut self, ev: &PointerEvent) {
+        let (x, y) = ev.position;
+        match ev.kind {
+            PointerEventKind::Enter { serial } => {
+                self.pointer_at = (x, y);
+                if let Some(d) = &self.shape_device {
+                    d.set_shape(serial, Shape::Text);
+                }
+            }
+            PointerEventKind::Leave { .. } => {}
+            PointerEventKind::Motion { .. } => {
+                self.pointer_at = (x, y);
+                let (col, row, side) = self.cell_at(x, y);
+                if let Some(mode) = self.mouse_mode() {
+                    if let Some(btn) = self.pressed {
+                        if mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION) {
+                            let b = match btn {
+                                BTN_LEFT => 0,
+                                BTN_MIDDLE => 1,
+                                _ => 2,
+                            };
+                            self.report(mode, b + 32, col, row, true);
+                        }
+                    } else if mode.contains(TermMode::MOUSE_MOTION) {
+                        self.report(mode, 35, col, row, true);
+                    }
+                    return;
+                }
+                if self.selecting {
+                    let p = self.grid_point(col, row);
+                    if let Some(s) = self.term.lock().selection.as_mut() {
+                        s.update(p, side);
+                    }
+                    self.request_redraw();
+                }
+            }
+            PointerEventKind::Press { button, .. } => {
+                let (col, row, side) = self.cell_at(x, y);
+                self.pressed = Some(button);
+                if let Some(mode) = self.mouse_mode() {
+                    let b = match button {
+                        BTN_LEFT => 0,
+                        BTN_MIDDLE => 1,
+                        BTN_RIGHT => 2,
+                        _ => return,
+                    };
+                    self.report(mode, b, col, row, true);
+                    return;
+                }
+                match button {
+                    BTN_LEFT => {
+                        let p = self.grid_point(col, row);
+                        // double click selects a word, triple a line
+                        let clicks = match self.last_click {
+                            Some((t, lp, n)) if t.elapsed() < Duration::from_millis(400) && lp == p => n % 3 + 1,
+                            _ => 1,
+                        };
+                        self.last_click = Some((Instant::now(), p, clicks));
+                        let ty = match clicks {
+                            2 => SelectionType::Semantic,
+                            3 => SelectionType::Lines,
+                            _ => SelectionType::Simple,
+                        };
+                        self.term.lock().selection = Some(Selection::new(ty, p, side));
+                        self.selecting = true;
+                        self.request_redraw();
+                    }
+                    BTN_MIDDLE => {
+                        let t = Self::clipboard(true);
+                        self.paste(&t);
+                    }
+                    _ => {}
+                }
+            }
+            PointerEventKind::Release { button, .. } => {
+                self.pressed = None;
+                if let Some(mode) = self.mouse_mode() {
+                    let (col, row, _) = self.cell_at(x, y);
+                    let b = match button {
+                        BTN_LEFT => 0,
+                        BTN_MIDDLE => 1,
+                        BTN_RIGHT => 2,
+                        _ => return,
+                    };
+                    self.report(mode, b, col, row, false);
+                    return;
+                }
+                if button == BTN_LEFT && self.selecting {
+                    self.selecting = false;
+                    let text = {
+                        let mut t = self.term.lock();
+                        // a plain click with no drag leaves nothing selected
+                        if t.selection.as_ref().is_some_and(|s| s.is_empty()) {
+                            t.selection = None;
+                        }
+                        t.selection_to_string()
+                    };
+                    if let Some(s) = text.filter(|s| !s.is_empty()) {
+                        Self::copy(&s, true);
+                    }
+                    self.request_redraw();
+                }
+            }
+            PointerEventKind::Axis { vertical, .. } => {
+                let lines = if vertical.discrete != 0 {
+                    vertical.discrete * 3
+                } else {
+                    self.scroll_acc += vertical.absolute;
+                    let n = (self.scroll_acc / self.font.cell_h as f64) as i32;
+                    self.scroll_acc -= n as f64 * self.font.cell_h as f64;
+                    n
+                };
+                if lines == 0 {
+                    return;
+                }
+                let (col, row, _) = self.cell_at(x, y);
+                if let Some(mode) = self.mouse_mode() {
+                    let b = if lines < 0 { 64 } else { 65 };
+                    for _ in 0..lines.unsigned_abs() {
+                        self.report(mode, b, col, row, true);
+                    }
+                    return;
+                }
+                let mode = *self.term.lock().mode();
+                if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+                    let up = lines < 0;
+                    let app = mode.contains(TermMode::APP_CURSOR);
+                    let seq: &[u8] = match (up, app) {
+                        (true, true) => b"\x1bOA",
+                        (true, false) => b"\x1b[A",
+                        (false, true) => b"\x1bOB",
+                        (false, false) => b"\x1b[B",
+                    };
+                    self.send(seq.repeat(lines.unsigned_abs() as usize));
+                    return;
+                }
+                self.term.lock().scroll_display(Scroll::Delta(-lines));
+                self.request_redraw();
+            }
+        }
+    }
+
+    // ── events from the terminal thread ──
+
+    fn term_event(&mut self, ev: TermEvent) {
+        match ev {
+            TermEvent::Wakeup => self.request_redraw(),
+            TermEvent::Title(t) => self.window.set_title(t),
+            TermEvent::ResetTitle => self.window.set_title("nanterm"),
+            TermEvent::PtyWrite(s) => self.send(s.into_bytes()),
+            TermEvent::ClipboardStore(ty, text) => {
+                Self::copy(&text, ty == alacritty_terminal::term::ClipboardType::Selection);
+            }
+            TermEvent::ClipboardLoad(ty, fmt) => {
+                let text = Self::clipboard(ty == alacritty_terminal::term::ClipboardType::Selection);
+                self.send(fmt(&text).into_bytes());
+            }
+            TermEvent::ColorRequest(i, fmt) => {
+                let c = self.term.lock().colors()[i].map(pack).unwrap_or_else(|| {
+                    if i < 256 {
+                        indexed(i as u8)
+                    } else {
+                        match i {
+                            256 => FG,
+                            257 => BG,
+                            _ => CURSOR,
+                        }
+                    }
+                });
+                self.send(fmt(unpack(c)).into_bytes());
+            }
+            TermEvent::TextAreaSizeRequest(fmt) => {
+                let ws = self.window_size();
+                self.send(fmt(ws).into_bytes());
+            }
+            TermEvent::ChildExit(_) | TermEvent::Exit => self.exit = true,
+            _ => {}
+        }
+    }
+}
+
+// ── Wayland plumbing ──
+
+impl CompositorHandler for App {
+    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
+    fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
+    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
+        self.frame_pending = false;
+        if self.dirty {
+            self.draw();
+        }
+    }
+    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+}
+
+impl OutputHandler for App {
+    fn output_state(&mut self) -> &mut OutputState {
+        &mut self.output_state
+    }
+    fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+}
+
+impl WindowHandler for App {
+    fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {
+        self.exit = true;
+    }
+
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window, configure: WindowConfigure, _: u32) {
+        let default_w = 80 * self.font.cell_w + 2 * PAD;
+        let default_h = 24 * self.font.cell_h + 2 * PAD;
+        let w = configure.new_size.0.map(|v| v.get() as i32).unwrap_or(default_w);
+        let h = configure.new_size.1.map(|v| v.get() as i32).unwrap_or(default_h);
+        let first = !self.configured;
+        self.configured = true;
+        if first || w != self.width || h != self.height {
+            self.resize(w, h);
+        }
+        if first {
+            self.start_shell();
+        }
+        self.frame_pending = false;
+        self.draw();
+    }
+}
+
+impl SeatHandler for App {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seat_state
+    }
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+    fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, capability: Capability) {
+        if capability == Capability::Keyboard && self.keyboard.is_none() {
+            let handle = LOOP.with(|l| l.borrow().clone()).expect("loop handle");
+            let kb = self
+                .seat_state
+                .get_keyboard_with_repeat(qh, &seat, None, handle, Box::new(|app: &mut App, _, ev| app.key(ev)))
+                .ok();
+            self.keyboard = kb;
+        }
+        if capability == Capability::Pointer && self.pointer.is_none() {
+            if let Ok(p) = self.seat_state.get_pointer(qh, &seat) {
+                self.shape_device = self.cursor_shapes.as_ref().map(|m| m.get_shape_device(&p, qh));
+                self.pointer = Some(p);
+            }
+        }
+    }
+    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, capability: Capability) {
+        if capability == Capability::Keyboard {
+            if let Some(k) = self.keyboard.take() {
+                k.release();
+            }
+        }
+        if capability == Capability::Pointer {
+            if let Some(p) = self.pointer.take() {
+                p.release();
+            }
+        }
+    }
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}
+
+impl KeyboardHandler for App {
+    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {
+        self.focus(true);
+    }
+    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: &wl_surface::WlSurface, _: u32) {
+        self.focus(false);
+    }
+    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
+        self.key(event);
+    }
+    fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
+    fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, modifiers: Modifiers, _: u32) {
+        self.mods = modifiers;
+    }
+}
+
+impl App {
+    fn focus(&mut self, on: bool) {
+        self.focused = on;
+        let report = {
+            let mut t = self.term.lock();
+            t.is_focused = on;
+            t.mode().contains(TermMode::FOCUS_IN_OUT)
+        };
+        if report {
+            self.send(if on { &b"\x1b[I"[..] } else { &b"\x1b[O"[..] });
+        }
+        self.request_redraw();
+    }
+}
+
+impl PointerHandler for App {
+    fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
+        for ev in events {
+            if &ev.surface == self.window.wl_surface() {
+                self.pointer_event(ev);
+            }
+        }
+    }
+}
+
+impl ShmHandler for App {
+    fn shm_state(&mut self) -> &mut Shm {
+        &mut self.shm
+    }
+}
+
+impl ProvidesRegistryState for App {
+    fn registry(&mut self) -> &mut RegistryState {
+        &mut self.registry_state
+    }
+    registry_handlers![OutputState, SeatState];
+}
+
+delegate_compositor!(App);
+delegate_output!(App);
+delegate_shm!(App);
+delegate_seat!(App);
+delegate_keyboard!(App);
+delegate_pointer!(App);
+delegate_xdg_shell!(App);
+delegate_xdg_window!(App);
+delegate_registry!(App);
+
+thread_local! {
+    static LOOP: std::cell::RefCell<Option<LoopHandle<'static, App>>> = const { std::cell::RefCell::new(None) };
+}
+
+struct Args {
+    dir: Option<std::path::PathBuf>,
+    command: Option<(String, Vec<String>)>,
+    title: String,
+    app_id: String,
+}
+
+fn usage() -> ! {
+    println!(
+        "nanterm {}: NaN desktop's terminal\n\n\
+         usage: nanterm [-d DIR] [-T TITLE] [--app-id ID] [-e COMMAND ARGS...]\n\n\
+         keys:  ctrl+shift+c/v copy/paste   shift+insert paste selection\n\
+         \x20      shift+pgup/pgdn scrollback   ctrl+plus/minus/0 font size\n\n\
+         env:   NANTERM_FONT, NANTERM_FONT_SIZE (else NANDE_FONT, NANDE_FONT_SIZE)",
+        env!("CARGO_PKG_VERSION")
+    );
+    std::process::exit(0)
+}
+
+fn parse_args() -> Args {
+    let mut args = Args { dir: None, command: None, title: "nanterm".into(), app_id: "nanterm".into() };
+    let mut it = std::env::args().skip(1);
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-h" | "--help" => usage(),
+            "-v" | "--version" => {
+                println!("nanterm {}", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0)
+            }
+            "-d" | "--directory" | "--working-directory" => args.dir = it.next().map(Into::into),
+            "-T" | "--title" => args.title = it.next().unwrap_or(args.title),
+            "--class" | "--app-id" => args.app_id = it.next().unwrap_or(args.app_id),
+            "-e" | "--command" => {
+                let rest: Vec<String> = it.by_ref().collect();
+                if let Some((p, a)) = rest.split_first() {
+                    args.command = Some((p.clone(), a.to_vec()));
+                }
+            }
+            other => {
+                if let Some(d) = other.strip_prefix("--working-directory=") {
+                    args.dir = Some(d.into());
+                } else {
+                    eprintln!("nanterm: unknown argument {other} (see --help)");
+                    std::process::exit(2);
+                }
+            }
+        }
+    }
+    args
+}
+
+fn main() {
+    let args = parse_args();
+    let font = match font::Font::load(font::default_px()) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("nanterm: {e}");
+            std::process::exit(1);
+        }
+    };
+
+    let conn = Connection::connect_to_env().unwrap_or_else(|e| {
+        eprintln!("nanterm: no Wayland display: {e}");
+        std::process::exit(1)
+    });
+    let (globals, event_queue) = registry_queue_init(&conn).expect("registry");
+    let qh = event_queue.handle();
+    let mut event_loop: EventLoop<App> = EventLoop::try_new().expect("event loop");
+    let handle = event_loop.handle();
+    LOOP.with(|l| *l.borrow_mut() = Some(handle.clone()));
+    WaylandSource::new(conn.clone(), event_queue).insert(handle.clone()).expect("wayland source");
+
+    let compositor = CompositorState::bind(&globals, &qh).expect("wl_compositor");
+    let xdg = XdgShell::bind(&globals, &qh).expect("xdg_wm_base");
+    let shm = Shm::bind(&globals, &qh).expect("wl_shm");
+    let cursor_shapes = CursorShapeManager::bind(&globals, &qh).ok();
+
+    let surface = compositor.create_surface(&qh);
+    let window = xdg.create_window(surface, WindowDecorations::RequestServer, &qh);
+    window.set_title(args.title.clone());
+    window.set_app_id(args.app_id.clone());
+    window.set_min_size(Some((120, 60)));
+    window.commit();
+
+    // the terminal and its shell
+    let (tx, rx) = channel::<TermEvent>();
+    let proxy = Proxy(tx);
+    let (cols, lines) = (80usize, 24usize);
+    let config = Config { scrolling_history: 10_000, ..Config::default() };
+    let term = Arc::new(FairMutex::new(Term::new(config, &Size { cols, lines }, proxy.clone())));
+    tty::setup_env();
+    std::env::set_var("TERM_PROGRAM", "nanterm");
+    let opts = tty::Options {
+        shell: args.command.map(|(p, a)| tty::Shell::new(p, a)),
+        working_directory: args.dir.or_else(|| std::env::current_dir().ok()),
+        drain_on_exit: true,
+        env: HashMap::new(),
+    };
+
+    handle
+        .insert_source(rx, |ev, _, app: &mut App| {
+            if let ChannelEvent::Msg(ev) = ev {
+                app.term_event(ev);
+            }
+        })
+        .expect("term channel");
+
+    let pool = SlotPool::new(1920 * 1080 * 4, &shm).expect("shm pool");
+    let mut app = App {
+        registry_state: RegistryState::new(&globals),
+        seat_state: SeatState::new(&globals, &qh),
+        output_state: OutputState::new(&globals, &qh),
+        compositor,
+        shm,
+        pool,
+        buffer: None,
+        window,
+        qh: qh.clone(),
+        cursor_shapes,
+        shape_device: None,
+        keyboard: None,
+        pointer: None,
+        font,
+        term,
+        pty: None,
+        shell: Some((opts, proxy)),
+        mods: Modifiers::default(),
+        width: 0,
+        height: 0,
+        cols,
+        lines,
+        pixels: Vec::new(),
+        shown: Vec::new(),
+        configured: false,
+        dirty: true,
+        frame_pending: false,
+        exit: false,
+        pointer_at: (0.0, 0.0),
+        pressed: None,
+        selecting: false,
+        last_click: None,
+        scroll_acc: 0.0,
+        focused: false,
+    };
+    let _ = &app.compositor;
+
+    while !app.exit {
+        if event_loop.dispatch(Duration::from_millis(500), &mut app).is_err() {
+            break;
+        }
+    }
+    if let Some(p) = &app.pty {
+        let _ = p.send(Msg::Shutdown);
+    }
+}

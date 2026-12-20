@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["nandm", "nande"]
+members = ["nandm", "nande", "nanterm"]
 
 [profile.release]
 lto = true

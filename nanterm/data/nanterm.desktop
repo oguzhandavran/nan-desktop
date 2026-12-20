@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=nanterm
+GenericName=Terminal
+Comment=NaN desktop's terminal
+Exec=nanterm
+Icon=utilities-terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;prompt;command;terminal;

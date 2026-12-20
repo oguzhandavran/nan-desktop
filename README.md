@@ -103,6 +103,22 @@ Arch Linux packages: `rust greetd xwayland-satellite` (plus `wpctl`, `brightness
 
 MIT, see [LICENSE](LICENSE). Third-party notices in [THIRD_PARTY.md](THIRD_PARTY.md).
 
+## nanterm
+
+NaNDE's own terminal, in the desktop's font and palette. Set `terminal = "nanterm"` in
+`[general]` to make it the one `mod+enter` opens.
+
+| key | does |
+| --- | --- |
+| `ctrl+shift+c` / `ctrl+shift+v` | copy / paste |
+| `shift+insert`, middle click | paste the selection |
+| `shift+pgup` / `shift+pgdn` | scroll back |
+| `ctrl+plus` / `ctrl+minus` / `ctrl+0` | font size |
+
+Selecting with the mouse copies to the primary selection; double click selects a word,
+triple click a line. `nanterm -d DIR -e COMMAND ARGS...` starts in a folder or runs a command.
+NANTERM_FONT and NANTERM_FONT_SIZE override the desktop's font.
+
 ## Scripting
 
 `nande msg` talks to the running session:

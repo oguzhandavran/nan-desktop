@@ -77,7 +77,7 @@ usage: nande [-c COMMAND]...
 
 env:
   NANDE_MOD        super | alt    (default: alt when nested, super on tty)
-  NANDE_TERMINAL   terminal command (default: kitty, then alacritty, foot)
+  NANDE_TERMINAL   terminal command (default: kitty, then alacritty, foot, nanterm)
   NANDE_FONT       path to a monospace .ttf
   NANDE_FONT_SIZE  pixels (default 24 for VT323, else 16)
   NANDE_XKB_LAYOUT keyboard layout (default: XKBLAYOUT from /etc/vconsole.conf)

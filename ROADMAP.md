@@ -185,7 +185,10 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
 
 - [x] Ayarlar (`mod+s`): touchpad, klavye, boşta kalma, görünüm, gece ışığı; config.toml'a yazar
 - [x] Dosya yöneticisi (`mod+e`): yerler, önizleme, kopyala/kes/yapıştır, çöp kutusu, yeniden adlandır, filtre
-- [ ] Terminal (yerleşik, NaNDE fontu ve paletiyle)
+- [x] Terminal `nanterm` (NaNDE fontu ve paleti, alacritty_terminal çekirdeği, kutu çizimi, CJK, fare, OSC 52, scrollback).
+  Varsayılan terminal kitty kalır; `terminal = "nanterm"` ile seçilir
+- [ ] Metin düzenleyici / görüntüleyici (dosya yöneticisinden `enter`)
+- [ ] Sistem izleyici paneli (süreç listesi, kill)
 
 ---
 
