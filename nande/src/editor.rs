@@ -33,6 +33,8 @@ pub enum Prompt {
     Find(String),
     Goto(String),
     SaveAs(String),
+    /// Unsaved text of this file was found: restore it? (when it was written)
+    Recover(String),
 }
 
 pub struct Editor {
@@ -64,6 +66,11 @@ pub struct Editor {
     /// rows and columns the text area shows, from the last frame
     pub rows: std::cell::Cell<usize>,
     pub cols: std::cell::Cell<usize>,
+    /// edited since the recovery file was last written
+    unsynced: bool,
+    recovery_at: Option<Instant>,
+    /// recovered text waiting for an answer to Prompt::Recover
+    recovered: Option<String>,
 }
 
 /// Display width of the first `col` chars of a line (tabs to the next stop).
@@ -156,6 +163,9 @@ impl Editor {
             area: std::cell::Cell::new((CellRect::new(0, 0, 0, 0), 0)),
             rows: std::cell::Cell::new(20),
             cols: std::cell::Cell::new(80),
+            unsynced: false,
+            recovery_at: None,
+            recovered: None,
         }
     }
 
@@ -185,6 +195,7 @@ impl Editor {
         })?;
         self.dirty = false;
         self.quit_armed = false;
+        self.drop_recovery();
         Ok(())
     }
 
@@ -204,9 +215,11 @@ impl Editor {
         self.redo.clear();
         self.dirty = true;
         self.quit_armed = false;
+        self.unsynced = true;
     }
 
     pub fn undo(&mut self) {
+        self.unsynced = true;
         if let Some(s) = self.undo.pop() {
             self.redo.push(Snapshot { lines: std::mem::replace(&mut self.lines, s.lines), cur: self.cur });
             self.cur = s.cur;
@@ -215,6 +228,7 @@ impl Editor {
     }
 
     pub fn redo(&mut self) {
+        self.unsynced = true;
         if let Some(s) = self.redo.pop() {
             self.undo.push(Snapshot { lines: std::mem::replace(&mut self.lines, s.lines), cur: self.cur });
             self.cur = s.cur;
@@ -654,8 +668,22 @@ impl Editor {
 
     fn prompt_key(&mut self, sym: Keysym, ch: Option<char>, shift: bool) {
         let Some(p) = self.prompt.as_mut() else { return };
+        if matches!(p, Prompt::Recover(_)) {
+            match sym {
+                Keysym::Return | Keysym::KP_Enter | Keysym::y => self.accept_recovery(),
+                Keysym::Escape | Keysym::n => {
+                    self.prompt = None;
+                    self.recovered = None;
+                    self.drop_recovery();
+                    self.message = Some(("recovered text discarded".into(), false));
+                }
+                _ => {}
+            }
+            return;
+        }
         let text = match p {
             Prompt::Find(t) | Prompt::Goto(t) | Prompt::SaveAs(t) => t,
+            Prompt::Recover(_) => return,
         };
         match sym {
             Keysym::Escape => {
@@ -692,7 +720,7 @@ impl Editor {
                             }
                         });
                     }
-                    None => {}
+                    Some(Prompt::Recover(_)) | None => {}
                 }
                 return;
             }
@@ -714,6 +742,113 @@ impl Editor {
     }
 }
 
+// ── recovery: unsaved text survives a crash or a forced close ──
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Recovery {
+    path: PathBuf,
+    text: String,
+    /// Unix seconds
+    at: u64,
+}
+
+pub fn recover_dir() -> PathBuf {
+    crate::state_dir().join("recover")
+}
+
+/// One recovery file per edited file, named by a hash of its path.
+fn recover_path(path: &Path) -> PathBuf {
+    let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    // FNV-1a: stable across builds, unlike the std hasher
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in key.as_os_str().as_encoded_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    recover_dir().join(format!("{h:016x}.json"))
+}
+
+fn read_recovery(file: &Path) -> Option<Recovery> {
+    serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
+}
+
+/// Files with unsaved text left behind, newest first.
+pub fn recoverable() -> Vec<PathBuf> {
+    let mut found: Vec<(u64, PathBuf)> = std::fs::read_dir(recover_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| read_recovery(&e.path()))
+        .map(|r| (r.at, r.path))
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.into_iter().map(|(_, p)| p).collect()
+}
+
+impl Editor {
+    /// Write the unsaved text aside (or remove the file when nothing is unsaved).
+    pub fn write_recovery(&mut self) {
+        self.unsynced = false;
+        self.recovery_at = Some(Instant::now());
+        if !self.dirty {
+            self.drop_recovery();
+            return;
+        }
+        let rec = Recovery {
+            path: self.path.clone(),
+            text: self.text(),
+            at: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
+        };
+        let file = recover_path(&self.path);
+        let _ = std::fs::create_dir_all(recover_dir());
+        if let Ok(s) = serde_json::to_string(&rec) {
+            let tmp = file.with_extension("tmp");
+            if std::fs::write(&tmp, s).is_ok() {
+                let _ = std::fs::rename(&tmp, &file);
+            }
+        }
+    }
+
+    pub fn drop_recovery(&mut self) {
+        self.unsynced = false;
+        let _ = std::fs::remove_file(recover_path(&self.path));
+    }
+
+    /// Every couple of seconds while there are new edits.
+    pub fn recovery_tick(&mut self) {
+        if self.unsynced && self.recovery_at.is_none_or(|t| t.elapsed().as_secs() >= 2) {
+            self.write_recovery();
+        }
+    }
+
+    /// Text left from an earlier session that differs from the file: ask.
+    fn offer_recovery(&mut self) {
+        let Some(rec) = read_recovery(&recover_path(&self.path)) else { return };
+        if rec.text == self.text() {
+            self.drop_recovery();
+            return;
+        }
+        let when = chrono::DateTime::from_timestamp(rec.at as i64, 0)
+            .map(|t| t.with_timezone(&chrono::Local).format("%d %b %H:%M").to_string())
+            .unwrap_or_default();
+        self.recovered = Some(rec.text);
+        self.prompt = Some(Prompt::Recover(when));
+    }
+
+    fn accept_recovery(&mut self) {
+        self.prompt = None;
+        let Some(text) = self.recovered.take() else { return };
+        // undo goes back to the file as it is on disk
+        self.checkpoint(EditKind::Other);
+        let fresh = Self::from_text(self.path.clone(), &text, None);
+        self.lines = fresh.lines;
+        self.no_eol = fresh.no_eol;
+        self.cur = (0, 0);
+        self.anchor = None;
+        self.message = Some(("recovered: ctrl+s saves it, ctrl+z goes back to the file".into(), false));
+    }
+}
+
 // ── NaNDE side ──
 
 impl Nan {
@@ -721,7 +856,10 @@ impl Nan {
     pub fn open_editor(&mut self, path: Option<PathBuf>) {
         let path = path.unwrap_or_else(notes_file);
         match Editor::open(path) {
-            Ok(e) => self.editor = Some(e),
+            Ok(mut e) => {
+                e.offer_recovery();
+                self.editor = Some(e);
+            }
             Err(e) => self.osd_text(&format!("cannot edit: {e}")),
         }
     }
@@ -740,7 +878,10 @@ impl Nan {
             e.follow(rows, cols);
         }
         if !keep {
-            self.editor = None;
+            // closed on purpose: unsaved text was thrown away by choice
+            if let Some(mut e) = self.editor.take() {
+                e.drop_recovery();
+            }
             // the file manager underneath shows what was saved
             if let Some(f) = self.files.as_mut() {
                 f.reload();
@@ -763,6 +904,28 @@ impl Nan {
             e.click((row - area.y) as usize, (col - area.x - gutter).max(0) as usize, shift);
         }
         true
+    }
+
+    pub fn editor_tick(&mut self) {
+        if let Some(e) = self.editor.as_mut() {
+            e.recovery_tick();
+        }
+    }
+
+    /// At start: say which files have unsaved text left from before.
+    pub fn announce_recoverable(&mut self) {
+        let files = recoverable();
+        let Some(first) = files.first() else { return };
+        let names: Vec<String> =
+            files.iter().take(3).map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
+        let more = if files.len() > 3 { format!(" and {} more", files.len() - 3) } else { String::new() };
+        let p = first.to_string_lossy().into_owned();
+        self.toast_with(
+            "unsaved editor text was kept",
+            &format!("{}{more}", names.join(", ")),
+            false,
+            vec![(format!("edit:{p}"), "open in editor".into())],
+        );
     }
 
     pub fn editor_wheel(&mut self, amount: f64) -> bool {
@@ -859,6 +1022,31 @@ mod tests {
         e.find = "Foo".into();
         assert!(e.find_next(true, false));
         assert_eq!(e.selection(), Some(((1, 4), (1, 7))));
+    }
+
+    #[test]
+    fn recovery_offered_and_restored() {
+        let dir = std::env::temp_dir().join(format!("nande-rec-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("a.txt");
+        std::fs::write(&p, "on disk\n").unwrap();
+        let mut e = Editor::open(p.clone()).unwrap();
+        e.insert("typed ");
+        e.write_recovery();
+        assert!(recover_path(&p).exists());
+        // a fresh open asks; enter restores, undo goes back to the file
+        let mut e = Editor::open(p.clone()).unwrap();
+        e.offer_recovery();
+        assert!(matches!(e.prompt, Some(Prompt::Recover(_))));
+        e.prompt_key(Keysym::Return, None, false);
+        assert_eq!(e.lines, vec!["typed on disk"]);
+        assert!(e.dirty);
+        e.undo();
+        assert_eq!(e.lines, vec!["on disk"]);
+        // saving removes the recovery file
+        e.save().unwrap();
+        assert!(!recover_path(&p).exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

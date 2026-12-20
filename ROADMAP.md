@@ -17,7 +17,7 @@ uygulamaların olgunlaşması.
   `catch_unwind` ile sarılsın, panel kapanıp bildirim gösterilsin, oturum sürsün
 - [x] **P1** Yeniden başlatmada (`mod+shift+r`, güncelleme) açık uygulamalar kaybolmasın: oturum kaydı
   (hangi uygulama, hangi çalışma alanı, yüzen konumu) tutulsun, açılışta yeniden başlatılsın
-- [ ] **P1** Düzenleyicide kaydedilmemiş metin için kurtarma dosyası: kapanma ya da çökmede
+- [x] **P1** Düzenleyicide kaydedilmemiş metin için kurtarma dosyası: kapanma ya da çökmede
   `~/.local/state/nande/recover/` altına yazılsın, düzenleyici açılınca sorsun
 - [ ] **P2** Uzun oturum testi: 24 saat açık kalınca bellek ve CPU artmasın (sızıntı ölçümü)
 - [ ] **P2** Ekran görüntüsüyle regresyon testleri: iç içe oturumda paneller açılıp

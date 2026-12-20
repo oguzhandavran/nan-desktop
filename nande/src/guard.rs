@@ -153,7 +153,12 @@ impl Nan {
             Panel::Displays => self.displays = None,
             Panel::Overview => self.overview = None,
             Panel::Settings => self.settings = None,
-            Panel::Editor => self.editor = None,
+            Panel::Editor => {
+                // keep the unsaved text if the editor's state still allows it
+                if let Some(mut e) = self.editor.take() {
+                    let _ = catch(move || e.write_recovery());
+                }
+            }
             Panel::ImageView => self.image_view = None,
             Panel::Tray => self.tray_menu = None,
             Panel::Drop => self.drop = None,

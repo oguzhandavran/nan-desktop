@@ -475,11 +475,16 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
                 Prompt::Find(t) => ("find: ", t),
                 Prompt::Goto(t) => ("go to line: ", t),
                 Prompt::SaveAs(t) => ("save as: ", t),
+                Prompt::Recover(when) => ("unsaved text from ", when),
             };
             let x = g.text(r.x + 3, by, label, ACCENT, None, right);
             let x = g.text(x, by, text, FG, None, right);
             g.put_bg(x, by, ' ', BG, ACCENT);
-            let tip = if matches!(p, Prompt::Find(_)) { "enter next  shift+enter back  esc done" } else { "enter ok  esc cancel" };
+            let tip = match p {
+                Prompt::Find(_) => "enter next  shift+enter back  esc done",
+                Prompt::Recover(_) => "enter restore  esc discard",
+                _ => "enter ok  esc cancel",
+            };
             g.text(right - tip.chars().count() as i32, by, tip, MID, None, right);
         }
         None => match &e.message {

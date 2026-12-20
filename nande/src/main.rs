@@ -440,6 +440,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.night_light_tick();
         state.recording_tick();
         state.files_tick();
+        state.editor_tick();
         state.image_tick();
         state.tasks_tick();
         state.printers_tick();
@@ -682,6 +683,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(msg) = take_crash_marker() {
         state.toast("NaNDE crashed last time", &format!("{msg}\nlog: ~/.local/state/nande/crash.log"), true);
     }
+    state.announce_recoverable();
     if let Some(e) = config_error {
         state.toast("config error", &format!("{e}\nusing defaults"), true);
     }
@@ -704,6 +706,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     event_loop.run(None, &mut state, |state| state.close_failed_panels())?;
+    // quitting or restarting with unsaved editor text: keep it aside
+    if let Some(e) = state.editor.as_mut() {
+        e.write_recovery();
+    }
     if state.restart {
         state.save_session();
         tracing::info!("restarting into the installed binary");

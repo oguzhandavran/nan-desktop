@@ -222,7 +222,8 @@ impl Nan {
     }
 
     /// A toast with buttons. Keys are NaNDE's own: "open:PATH" opens the
-    /// file, "files:PATH" shows it in the file manager.
+    /// file, "files:PATH" shows it in the file manager,
+    /// "edit:PATH" opens it in the built-in editor.
     pub fn toast_with(&mut self, summary: &str, body: &str, critical: bool, actions: Vec<(String, String)>) {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX - 100);
         let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
