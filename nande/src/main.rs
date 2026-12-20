@@ -166,6 +166,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let nested = std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some();
+    NESTED.store(nested, std::sync::atomic::Ordering::Relaxed);
     // a broken file must not keep the session from starting: fall back to defaults and say so
     let mut config_error = None;
     let file = config::read_file().unwrap_or_else(|e| {
@@ -650,10 +651,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Set once a nested (test) session knows it is one: it keeps its state apart.
+pub static NESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn state_dir() -> std::path::PathBuf {
     let base = std::env::var_os("XDG_STATE_HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state"));
+    // a nested session must not touch the real one's float memory, history or crash marker
+    if NESTED.load(std::sync::atomic::Ordering::Relaxed) {
+        return base.join("nande/nested");
+    }
     base.join("nande")
 }
 

@@ -476,9 +476,7 @@ pub fn strip_field_codes(s: &str) -> String {
 }
 
 fn history_path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let state = std::env::var("XDG_STATE_HOME").unwrap_or_else(|_| format!("{home}/.local/state"));
-    PathBuf::from(state).join("nande/launcher-history")
+    crate::state_dir().join("launcher-history")
 }
 
 fn load_history() -> HashMap<String, u32> {
