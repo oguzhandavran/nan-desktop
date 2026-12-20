@@ -20,6 +20,7 @@
 # border = "single"             # single | double
 # workspace_names = ["web", "code", "chat"]   # shown as 1:web 2:code 3:chat
 # theme_apps = false            # GTK/Qt apps in NaNDE colours (imports nande.css into gtk.css)
+# animations = true            # short wipe on workspace switch
 
 [keyboard]
 # layout = "tr,us"              # several layouts: mod+shift+space or a click on the bar switches

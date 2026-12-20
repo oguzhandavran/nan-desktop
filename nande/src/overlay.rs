@@ -64,7 +64,36 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
     if state.shot_select.as_ref().is_some_and(|s| s.screen == si) {
         shot_select(&mut g, state, si);
     }
+    if let Some((t0, dir, screen)) = state.transition {
+        if screen == si {
+            wipe(&mut g, t0.elapsed().as_secs_f32(), dir);
+        }
+    }
     g
+}
+
+/// Workspace switch: a soft band of shade characters sweeps across, 0.2s.
+const WIPE_SECS: f32 = 0.2;
+
+fn wipe(g: &mut Grid, t: f32, dir: i32) {
+    if t >= WIPE_SECS {
+        return;
+    }
+    let (cols, rows) = (g.cols, g.rows);
+    // ease out: fast start, gentle stop
+    let p = 1.0 - (1.0 - t / WIPE_SECS).powi(2);
+    let head = (p * (cols + 6) as f32) as i32;
+    let band = ['█', '▓', '▒', '░'];
+    for (k, ch) in band.iter().enumerate() {
+        let x = if dir > 0 { head - k as i32 } else { cols - 1 - head + k as i32 };
+        if !(0..cols).contains(&x) {
+            continue;
+        }
+        let shade = [ACCENT, ACCENT, MID, DIM][k];
+        for y in 2..rows {
+            g.put_bg(x, y, *ch, shade, BG);
+        }
+    }
 }
 
 // ── polkit password ──

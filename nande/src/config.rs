@@ -135,6 +135,8 @@ pub struct General {
     pub workspace_names: Vec<String>,
     /// GTK and Qt apps in NaNDE's colours (adds an import to gtk.css).
     pub theme_apps: bool,
+    /// Short character wipes on workspace switches (default on).
+    pub animations: Option<bool>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
