@@ -413,6 +413,8 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
     let cx = disp(&e.lines[e.cur.0], e.cur.1);
     let sel = e.selection();
     let find = (!e.find.is_empty()).then(|| e.find.to_lowercase());
+    let lang = crate::syntax::detect(&e.path, e.lines.first().map(String::as_str).unwrap_or(""));
+    let mut carry = lang.map(|l| crate::syntax::carry_at(l, &e.lines, view_top)).unwrap_or_default();
     for i in 0..rows {
         let ln = view_top + i;
         let y = top + i as i32;
@@ -430,9 +432,25 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
                 }
             }
         }
+        let kinds = match lang {
+            Some(l) => {
+                let (k, c) = crate::syntax::line(l, line, carry);
+                carry = c;
+                k
+            }
+            None => Vec::new(),
+        };
         let mut d = 0usize;
         for (ci, ch) in line.chars().enumerate() {
             let w = if ch == '\t' { 4 - d % 4 } else { 1 };
+            let fg = match kinds.get(ci) {
+                Some(crate::syntax::Kind::Keyword) => crate::desktop::BLUE,
+                Some(crate::syntax::Kind::Str) => crate::desktop::YELLOW,
+                Some(crate::syntax::Kind::Comment) => crate::desktop::SUBTLE,
+                Some(crate::syntax::Kind::Number) => crate::desktop::ORANGE,
+                Some(crate::syntax::Kind::Type) => crate::desktop::PURPLE,
+                _ => FG,
+            };
             let selected = sel.is_some_and(|((r0, c0), (r1, c1))| (ln, ci) >= (r0, c0) && (ln, ci) < (r1, c1));
             let marked = marks.iter().any(|(a, b)| ci >= *a && ci < *b);
             for k in 0..w {
@@ -445,7 +463,7 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
                     } else if marked {
                         g.put_bg(x, y, glyph, BG, crate::desktop::YELLOW);
                     } else {
-                        g.put(x, y, glyph, FG);
+                        g.put(x, y, glyph, fg);
                     }
                 }
             }

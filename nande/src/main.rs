@@ -40,6 +40,7 @@ mod desktop;
 mod figlet;
 mod segclock;
 mod session;
+mod syntax;
 mod settings;
 mod switcher;
 mod weather;
