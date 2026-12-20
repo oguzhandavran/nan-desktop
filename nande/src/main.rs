@@ -6,6 +6,7 @@ mod calendar;
 mod claude;
 mod config;
 mod dropdown;
+mod editor;
 mod files;
 mod disks;
 mod displays;
@@ -523,6 +524,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     state.pointer_loc = ((r.x as f64 + 1.5) * state.cell_w as f64, (r.y as f64 + 0.5) * state.cell_h as f64).into();
                     state.settings_click(0x110);
                 }
+                smithay::reexports::calloop::timer::TimeoutAction::Drop
+            });
+        }
+        if let Some(path) = v.split_whitespace().find_map(|w| w.strip_prefix("edit=")) {
+            state.open_editor(Some(path.into()));
+        }
+        if v.contains("edtype") {
+            // type into the editor, select a word, find, save
+            let t = smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_secs(2));
+            let _ = event_loop.handle().insert_source(t, |_, _, state: &mut Nan| {
+                use smithay::input::keyboard::Keysym as K;
+                for c in "fn main() {".chars() {
+                    state.editor_key(K::NoSymbol, Some(c), false, false);
+                }
+                state.editor_key(K::Return, None, false, false);
+                for c in "println!(\"hello, world\");".chars() {
+                    state.editor_key(K::NoSymbol, Some(c), false, false);
+                }
+                state.editor_key(K::Return, None, false, false);
+                state.editor_key(K::NoSymbol, Some('}'), false, false);
+                state.editor_key(K::Up, None, false, false);
+                state.editor_key(K::Home, None, false, false);
+                for _ in 0..8 {
+                    state.editor_key(K::Right, None, false, true);
+                }
+                state.editor_key(K::s, None, true, false);
                 smithay::reexports::calloop::timer::TimeoutAction::Drop
             });
         }

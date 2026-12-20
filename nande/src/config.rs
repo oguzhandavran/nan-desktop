@@ -546,6 +546,8 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "font_reset" => Action::FontZoom(0),
         "settings" => Action::Settings,
         "files" => Action::Files,
+        // edit [PATH]: the built-in editor; no path opens the notes file
+        "edit" => Action::Edit(name.split_once(char::is_whitespace).map(|(_, p)| p.trim().to_string()).filter(|p| !p.is_empty())),
         "tasks" => Action::Tasks,
         "color_picker" => Action::ColorPicker,
         "displays" => Action::Displays,

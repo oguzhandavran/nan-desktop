@@ -77,7 +77,7 @@ smaller, bigger, default font
 settings: touchpad, keyboard, idle, look, night light (written to config.toml)
 .TP
 .B mod+e
-files: browse, open, view (i), edit (e), open with (o), bookmark (b), copy/cut/paste, trash (restore with r), rename, new folder, filter, find below (f), terminal here, eject (u)
+files: browse, open, view (i), edit (e built-in, E $EDITOR), open with (o), bookmark (b), copy/cut/paste, trash (restore with r), rename, new folder, filter, find below (f), terminal here, eject (u)
 .TP
 .B ctrl+shift+esc
 tasks: running programs by cpu or memory, filter, end one
@@ -87,6 +87,12 @@ color picker: click a pixel, its #rrggbb is copied
 .TP
 .B mod+p
 displays: resolution, rotation, placement, on/off (reverts in 15 s unless kept)
+.TP
+.B edit [PATH]
+(action, e.g. \fBnande msg "edit ~/todo.md"\fR) the built-in text editor; with no path the
+notes file \fI~/.local/share/nande/notes.txt\fR. shift+arrows select, ctrl+s save,
+ctrl+shift+s save as, ctrl+z/ctrl+y undo/redo, ctrl+c/x/v clipboard, ctrl+f find (F3 next),
+ctrl+g go to line, ctrl+k cut the line, ctrl+d duplicate, esc close (twice when unsaved)
 .TP
 .B mod+shift+s
 pin the focused window (it floats) to every workspace, or unpin it

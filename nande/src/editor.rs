@@ -1,0 +1,878 @@
+//! The built-in text editor: opens from the file manager (e), from the
+//! viewer, or with the `edit [PATH]` action. Plain keys as in most
+//! editors: shift selects, ctrl+s saves, ctrl+z undoes, ctrl+f finds.
+
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use smithay::input::keyboard::Keysym;
+
+use crate::grid::CellRect;
+use crate::state::Nan;
+
+const TAB: usize = 4;
+const MAX_BYTES: u64 = 8 * 1024 * 1024;
+const UNDO_MAX: usize = 300;
+
+/// Where the cursor is: a line and a char index in it.
+pub type Pos = (usize, usize);
+
+#[derive(Clone, Copy, PartialEq)]
+enum EditKind {
+    Insert,
+    Delete,
+    Other,
+}
+
+struct Snapshot {
+    lines: Vec<String>,
+    cur: Pos,
+}
+
+pub enum Prompt {
+    Find(String),
+    Goto(String),
+    SaveAs(String),
+}
+
+pub struct Editor {
+    pub path: PathBuf,
+    pub lines: Vec<String>,
+    pub cur: Pos,
+    /// the display column vertical moves aim for
+    want: usize,
+    pub top: usize,
+    pub left: usize,
+    /// where shift-selection started
+    pub anchor: Option<Pos>,
+    pub dirty: bool,
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
+    last_edit: Option<(EditKind, Instant)>,
+    pub prompt: Option<Prompt>,
+    pub find: String,
+    pub message: Option<(String, bool)>,
+    /// esc once more closes without saving
+    pub quit_armed: bool,
+    crlf: bool,
+    /// the file had no newline at its end
+    no_eol: bool,
+    /// tab inserts a tab when the file is indented with tabs
+    hard_tabs: bool,
+    /// the text area and the gutter width, from the last frame (for clicks)
+    pub area: std::cell::Cell<(CellRect, i32)>,
+    /// rows and columns the text area shows, from the last frame
+    pub rows: std::cell::Cell<usize>,
+    pub cols: std::cell::Cell<usize>,
+}
+
+/// Display width of the first `col` chars of a line (tabs to the next stop).
+pub fn disp(line: &str, col: usize) -> usize {
+    let mut x = 0;
+    for c in line.chars().take(col) {
+        x = if c == '\t' { (x / TAB + 1) * TAB } else { x + 1 };
+    }
+    x
+}
+
+/// The char index whose cell covers display column `x`.
+pub fn col_at(line: &str, x: usize) -> usize {
+    let mut d = 0;
+    for (i, c) in line.chars().enumerate() {
+        let next = if c == '\t' { (d / TAB + 1) * TAB } else { d + 1 };
+        if x < next {
+            return i;
+        }
+        d = next;
+    }
+    line.chars().count()
+}
+
+fn byte(line: &str, col: usize) -> usize {
+    line.char_indices().nth(col).map(|(b, _)| b).unwrap_or(line.len())
+}
+
+fn len(line: &str) -> usize {
+    line.chars().count()
+}
+
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+impl Editor {
+    pub fn open(path: PathBuf) -> Result<Self, String> {
+        let (text, message) = match std::fs::metadata(&path) {
+            Ok(m) if m.is_dir() => return Err("a folder, not a file".into()),
+            Ok(m) if m.len() > MAX_BYTES => return Err("over 8 MB: too big for the built-in editor".into()),
+            Ok(_) => {
+                let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                if bytes.iter().take(8192).any(|b| *b == 0) {
+                    return Err("not a text file".into());
+                }
+                let text = String::from_utf8(bytes).map_err(|_| "not UTF-8 text".to_string())?;
+                (text, None)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let mut e = Self::from_text(path, "", Some(("new file".to_string(), false)));
+                // new files end with a newline, as editors write them
+                e.no_eol = false;
+                return Ok(e);
+            }
+            Err(e) => return Err(e.to_string()),
+        };
+        Ok(Self::from_text(path, &text, message))
+    }
+
+    fn from_text(path: PathBuf, text: &str, message: Option<(String, bool)>) -> Self {
+        let crlf = text.contains("\r\n");
+        // an empty file has no final newline either
+        let no_eol = !text.ends_with('\n');
+        let mut lines: Vec<String> = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l).to_string()).collect();
+        // "a\nb\n" splits into a trailing empty line that is only the final newline
+        if lines.len() > 1 && !no_eol && lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+        }
+        let hard_tabs = lines.iter().filter(|l| l.starts_with('\t')).count() > lines.iter().filter(|l| l.starts_with("    ")).count();
+        Editor {
+            path,
+            lines,
+            cur: (0, 0),
+            want: 0,
+            top: 0,
+            left: 0,
+            anchor: None,
+            dirty: false,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            last_edit: None,
+            prompt: None,
+            find: String::new(),
+            message,
+            quit_armed: false,
+            crlf,
+            no_eol,
+            hard_tabs,
+            area: std::cell::Cell::new((CellRect::new(0, 0, 0, 0), 0)),
+            rows: std::cell::Cell::new(20),
+            cols: std::cell::Cell::new(80),
+        }
+    }
+
+    pub fn text(&self) -> String {
+        let nl = if self.crlf { "\r\n" } else { "\n" };
+        let mut s = self.lines.join(nl);
+        if !self.no_eol {
+            s.push_str(nl);
+        }
+        s
+    }
+
+    /// Write next to the file, then rename over it: a crash never leaves half a file.
+    pub fn save(&mut self) -> Result<(), String> {
+        let dir = self.path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let name = self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+        let tmp = dir.join(format!(".{name}.nande-save"));
+        std::fs::write(&tmp, self.text()).map_err(|e| e.to_string())?;
+        if let Ok(m) = std::fs::metadata(&self.path) {
+            let _ = std::fs::set_permissions(&tmp, m.permissions());
+        }
+        // follow a symlink: replace what it points at, keep the link
+        let target = std::fs::canonicalize(&self.path).unwrap_or_else(|_| self.path.clone());
+        std::fs::rename(&tmp, &target).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            e.to_string()
+        })?;
+        self.dirty = false;
+        self.quit_armed = false;
+        Ok(())
+    }
+
+    // ── undo ──
+
+    /// Remember the text before an edit; runs of typing or deleting are one step.
+    fn checkpoint(&mut self, kind: EditKind) {
+        let now = Instant::now();
+        let joins = matches!(self.last_edit, Some((k, t)) if k == kind && kind != EditKind::Other && now.duration_since(t).as_millis() < 1000);
+        if !joins {
+            self.undo.push(Snapshot { lines: self.lines.clone(), cur: self.cur });
+            if self.undo.len() > UNDO_MAX {
+                self.undo.remove(0);
+            }
+        }
+        self.last_edit = Some((kind, now));
+        self.redo.clear();
+        self.dirty = true;
+        self.quit_armed = false;
+    }
+
+    pub fn undo(&mut self) {
+        if let Some(s) = self.undo.pop() {
+            self.redo.push(Snapshot { lines: std::mem::replace(&mut self.lines, s.lines), cur: self.cur });
+            self.cur = s.cur;
+            self.after_jump();
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if let Some(s) = self.redo.pop() {
+            self.undo.push(Snapshot { lines: std::mem::replace(&mut self.lines, s.lines), cur: self.cur });
+            self.cur = s.cur;
+            self.after_jump();
+        }
+    }
+
+    fn after_jump(&mut self) {
+        self.cur.0 = self.cur.0.min(self.lines.len() - 1);
+        self.cur.1 = self.cur.1.min(len(&self.lines[self.cur.0]));
+        self.anchor = None;
+        self.last_edit = None;
+        self.dirty = true;
+        self.want = disp(&self.lines[self.cur.0], self.cur.1);
+    }
+
+    // ── selection ──
+
+    /// The selection, start before end.
+    pub fn selection(&self) -> Option<(Pos, Pos)> {
+        let a = self.anchor?;
+        (a != self.cur).then(|| if a < self.cur { (a, self.cur) } else { (self.cur, a) })
+    }
+
+    pub fn selected_text(&self) -> Option<String> {
+        let ((r0, c0), (r1, c1)) = self.selection()?;
+        if r0 == r1 {
+            let l = &self.lines[r0];
+            return Some(l[byte(l, c0)..byte(l, c1)].to_string());
+        }
+        let mut out = self.lines[r0][byte(&self.lines[r0], c0)..].to_string();
+        for l in &self.lines[r0 + 1..r1] {
+            out.push('\n');
+            out.push_str(l);
+        }
+        out.push('\n');
+        out.push_str(&self.lines[r1][..byte(&self.lines[r1], c1)]);
+        Some(out)
+    }
+
+    fn delete_selection(&mut self) -> bool {
+        let Some(((r0, c0), (r1, c1))) = self.selection() else {
+            self.anchor = None;
+            return false;
+        };
+        let tail = self.lines[r1][byte(&self.lines[r1], c1)..].to_string();
+        let b0 = byte(&self.lines[r0], c0);
+        self.lines[r0].truncate(b0);
+        self.lines[r0].push_str(&tail);
+        self.lines.drain(r0 + 1..=r1);
+        self.cur = (r0, c0);
+        self.anchor = None;
+        true
+    }
+
+    pub fn select_all(&mut self) {
+        self.anchor = Some((0, 0));
+        let last = self.lines.len() - 1;
+        self.cur = (last, len(&self.lines[last]));
+    }
+
+    // ── edits ──
+
+    pub fn insert(&mut self, text: &str) {
+        self.checkpoint(if text.contains('\n') || self.selection().is_some() { EditKind::Other } else { EditKind::Insert });
+        self.delete_selection();
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let (row, col) = self.cur;
+        let b = byte(&self.lines[row], col);
+        let tail = self.lines[row].split_off(b);
+        let mut parts = text.split('\n');
+        let first = parts.next().unwrap_or("");
+        self.lines[row].push_str(first);
+        let mut r = row;
+        for p in parts {
+            r += 1;
+            self.lines.insert(r, p.to_string());
+        }
+        let c = len(&self.lines[r]);
+        self.lines[r].push_str(&tail);
+        self.cur = (r, c);
+        self.want = disp(&self.lines[r], c);
+    }
+
+    /// Enter: a new line indented like this one.
+    pub fn newline(&mut self) {
+        let indent: String = self.lines[self.cur.0].chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+        let indent: String = indent.chars().take(self.cur.1).collect();
+        self.insert(&format!("\n{indent}"));
+    }
+
+    pub fn tab(&mut self) {
+        if self.hard_tabs {
+            self.insert("\t");
+        } else {
+            let n = TAB - disp(&self.lines[self.cur.0], self.cur.1) % TAB;
+            self.insert(&" ".repeat(n));
+        }
+    }
+
+    /// shift+tab: take one indent off the line.
+    pub fn dedent(&mut self) {
+        let line = &self.lines[self.cur.0];
+        let n = if line.starts_with('\t') { 1 } else { line.chars().take(TAB).take_while(|c| *c == ' ').count() };
+        if n == 0 {
+            return;
+        }
+        self.checkpoint(EditKind::Other);
+        let b = byte(&self.lines[self.cur.0], n);
+        self.lines[self.cur.0].drain(..b);
+        self.cur.1 = self.cur.1.saturating_sub(n);
+        self.anchor = None;
+    }
+
+    pub fn backspace(&mut self, word: bool) {
+        if self.selection().is_some() {
+            self.checkpoint(EditKind::Other);
+            self.delete_selection();
+            return;
+        }
+        if self.cur == (0, 0) {
+            return;
+        }
+        self.checkpoint(EditKind::Delete);
+        let to = if word { self.word_left(self.cur) } else { self.step_left(self.cur) };
+        self.anchor = Some(to);
+        self.delete_selection();
+        self.want = disp(&self.lines[self.cur.0], self.cur.1);
+    }
+
+    pub fn delete(&mut self, word: bool) {
+        if self.selection().is_some() {
+            self.checkpoint(EditKind::Other);
+            self.delete_selection();
+            return;
+        }
+        let to = if word { self.word_right(self.cur) } else { self.step_right(self.cur) };
+        if to == self.cur {
+            return;
+        }
+        self.checkpoint(EditKind::Delete);
+        self.anchor = Some(to);
+        self.delete_selection();
+    }
+
+    /// ctrl+k: the whole line goes (to the clipboard, returned).
+    pub fn cut_line(&mut self) -> String {
+        self.checkpoint(EditKind::Other);
+        self.anchor = None;
+        let row = self.cur.0;
+        let text = if self.lines.len() == 1 {
+            std::mem::take(&mut self.lines[0])
+        } else {
+            self.lines.remove(row)
+        };
+        self.cur.0 = row.min(self.lines.len() - 1);
+        self.cur.1 = self.cur.1.min(len(&self.lines[self.cur.0]));
+        text + "\n"
+    }
+
+    /// ctrl+d: the line (or the selection) once more.
+    pub fn duplicate(&mut self) {
+        if let Some(t) = self.selected_text() {
+            let end = self.selection().map(|s| s.1).unwrap_or(self.cur);
+            self.anchor = None;
+            self.cur = end;
+            self.insert(&t);
+            return;
+        }
+        self.checkpoint(EditKind::Other);
+        let line = self.lines[self.cur.0].clone();
+        self.lines.insert(self.cur.0 + 1, line);
+        self.cur.0 += 1;
+    }
+
+    // ── moves ──
+
+    fn step_left(&self, (r, c): Pos) -> Pos {
+        if c > 0 {
+            (r, c - 1)
+        } else if r > 0 {
+            (r - 1, len(&self.lines[r - 1]))
+        } else {
+            (r, c)
+        }
+    }
+
+    fn step_right(&self, (r, c): Pos) -> Pos {
+        if c < len(&self.lines[r]) {
+            (r, c + 1)
+        } else if r + 1 < self.lines.len() {
+            (r + 1, 0)
+        } else {
+            (r, c)
+        }
+    }
+
+    fn word_left(&self, p: Pos) -> Pos {
+        let (r, c) = p;
+        if c == 0 {
+            return self.step_left(p);
+        }
+        let chars: Vec<char> = self.lines[r].chars().collect();
+        let mut i = c;
+        while i > 0 && !is_word(chars[i - 1]) {
+            i -= 1;
+        }
+        while i > 0 && is_word(chars[i - 1]) {
+            i -= 1;
+        }
+        (r, i)
+    }
+
+    fn word_right(&self, p: Pos) -> Pos {
+        let (r, c) = p;
+        let chars: Vec<char> = self.lines[r].chars().collect();
+        if c >= chars.len() {
+            return self.step_right(p);
+        }
+        let mut i = c;
+        while i < chars.len() && !is_word(chars[i]) {
+            i += 1;
+        }
+        while i < chars.len() && is_word(chars[i]) {
+            i += 1;
+        }
+        (r, i)
+    }
+
+    /// Move the cursor; shift keeps a selection going.
+    fn go(&mut self, to: Pos, select: bool, keep_want: bool) {
+        if select {
+            self.anchor.get_or_insert(self.cur);
+        } else {
+            self.anchor = None;
+        }
+        self.cur = to;
+        if !keep_want {
+            self.want = disp(&self.lines[to.0], to.1);
+        }
+        self.last_edit = None;
+    }
+
+    fn vertical(&mut self, rows: isize, select: bool) {
+        let r = (self.cur.0 as isize + rows).clamp(0, self.lines.len() as isize - 1) as usize;
+        let c = col_at(&self.lines[r], self.want);
+        self.go((r, c), select, true);
+    }
+
+    /// Put the cursor at a cell of the text area (a click).
+    pub fn click(&mut self, row: usize, x: usize, select: bool) {
+        let r = (self.top + row).min(self.lines.len() - 1);
+        let c = col_at(&self.lines[r], self.left + x);
+        self.go((r, c), select, false);
+    }
+
+    pub fn scroll(&mut self, by: isize) {
+        let max = self.lines.len().saturating_sub(1) as isize;
+        self.top = (self.top as isize + by).clamp(0, max) as usize;
+    }
+
+    /// Keep the cursor on screen.
+    pub fn follow(&mut self, rows: usize, cols: usize) {
+        let rows = rows.max(1);
+        if self.cur.0 < self.top {
+            self.top = self.cur.0;
+        } else if self.cur.0 >= self.top + rows {
+            self.top = self.cur.0 + 1 - rows;
+        }
+        let x = disp(&self.lines[self.cur.0], self.cur.1);
+        let cols = cols.max(4);
+        if x < self.left {
+            self.left = x.saturating_sub(cols / 4);
+        } else if x >= self.left + cols {
+            self.left = x + 1 - cols + cols / 4;
+        }
+    }
+
+    // ── find ──
+
+    /// The next match of `find` after (or before) the cursor, wrapping; selected.
+    pub fn find_next(&mut self, forward: bool, include_here: bool) -> bool {
+        if self.find.is_empty() {
+            return false;
+        }
+        let smart = !self.find.chars().any(char::is_uppercase);
+        let needle = if smart { self.find.to_lowercase() } else { self.find.clone() };
+        let hay = |l: &str| if smart { l.to_lowercase() } else { l.to_string() };
+        let n = self.lines.len();
+        let start = self.selection().map(|s| s.0).unwrap_or(self.cur);
+        for k in 0..=n {
+            let r = if forward { (start.0 + k) % n } else { (start.0 + n - k % n) % n };
+            let line = hay(&self.lines[r]);
+            // lowercasing can change byte lengths; match on chars
+            let found: Vec<usize> = line.match_indices(&needle).map(|(b, _)| line[..b].chars().count()).collect();
+            let pick = if forward {
+                found.into_iter().find(|&c| k > 0 || if include_here { c >= start.1 } else { c > start.1 })
+            } else {
+                found.into_iter().rev().find(|&c| k > 0 || c < start.1)
+            };
+            if let Some(c) = pick {
+                self.anchor = Some((r, c));
+                self.cur = (r, c + len(&needle));
+                self.want = disp(&self.lines[r], self.cur.1);
+                return true;
+            }
+        }
+        false
+    }
+
+    // ── keys ──
+
+    /// A key. Returns false when the editor should close. Clipboard text
+    /// to set comes back in `copy`; `paste` is the clipboard's text.
+    pub fn key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool, shift: bool, paste: Option<&str>, copy: &mut Option<String>) -> bool {
+        if self.prompt.is_some() {
+            self.prompt_key(sym, ch, shift);
+            return true;
+        }
+        let rows = self.rows.get().max(1) as isize;
+        if ctrl {
+            match sym {
+                Keysym::s | Keysym::S if shift => {
+                    self.prompt = Some(Prompt::SaveAs(self.path.to_string_lossy().into_owned()));
+                }
+                Keysym::s => {
+                    self.message = Some(match self.save() {
+                        Ok(()) => (format!("saved {}", self.path.display()), false),
+                        Err(e) => (format!("cannot save: {e}"), true),
+                    });
+                }
+                Keysym::z | Keysym::Z if shift => self.redo(),
+                Keysym::z => self.undo(),
+                Keysym::y => self.redo(),
+                Keysym::a => self.select_all(),
+                Keysym::c => *copy = self.selected_text(),
+                Keysym::x => {
+                    if let Some(t) = self.selected_text() {
+                        self.checkpoint(EditKind::Other);
+                        self.delete_selection();
+                        *copy = Some(t);
+                    }
+                }
+                Keysym::v => {
+                    if let Some(t) = paste.filter(|t| !t.is_empty()) {
+                        self.insert(t);
+                        self.last_edit = None;
+                    }
+                }
+                Keysym::k => *copy = Some(self.cut_line()),
+                Keysym::d => self.duplicate(),
+                Keysym::f => {
+                    let seed = self.selected_text().filter(|t| !t.contains('\n')).unwrap_or_else(|| self.find.clone());
+                    self.prompt = Some(Prompt::Find(seed));
+                }
+                Keysym::g => self.prompt = Some(Prompt::Goto(String::new())),
+                Keysym::q | Keysym::w => return self.close_request(),
+                Keysym::Home => self.go((0, 0), shift, false),
+                Keysym::End => {
+                    let last = self.lines.len() - 1;
+                    self.go((last, len(&self.lines[last])), shift, false);
+                }
+                Keysym::Left => self.go(self.word_left(self.cur), shift, false),
+                Keysym::Right => self.go(self.word_right(self.cur), shift, false),
+                Keysym::BackSpace => self.backspace(true),
+                Keysym::Delete => self.delete(true),
+                Keysym::Up => self.scroll(-1),
+                Keysym::Down => self.scroll(1),
+                _ => {}
+            }
+            return true;
+        }
+        match sym {
+            Keysym::Escape => {
+                if self.anchor.take().is_some() {
+                    return true;
+                }
+                return self.close_request();
+            }
+            Keysym::Left => {
+                let to = match self.selection() {
+                    Some((a, _)) if !shift => a,
+                    _ => self.step_left(self.cur),
+                };
+                self.go(to, shift, false);
+            }
+            Keysym::Right => {
+                let to = match self.selection() {
+                    Some((_, b)) if !shift => b,
+                    _ => self.step_right(self.cur),
+                };
+                self.go(to, shift, false);
+            }
+            Keysym::Up => self.vertical(-1, shift),
+            Keysym::Down => self.vertical(1, shift),
+            Keysym::Page_Up => {
+                self.scroll(-rows);
+                self.vertical(-rows, shift);
+            }
+            Keysym::Page_Down => {
+                self.scroll(rows);
+                self.vertical(rows, shift);
+            }
+            Keysym::Home => {
+                // first the indent's end, then the line's start
+                let line = &self.lines[self.cur.0];
+                let indent = line.chars().take_while(|c| c.is_whitespace()).count();
+                let c = if self.cur.1 == indent { 0 } else { indent };
+                self.go((self.cur.0, c), shift, false);
+            }
+            Keysym::End => self.go((self.cur.0, len(&self.lines[self.cur.0])), shift, false),
+            Keysym::Return | Keysym::KP_Enter => self.newline(),
+            Keysym::BackSpace => self.backspace(false),
+            Keysym::Delete => self.delete(false),
+            Keysym::Tab => self.tab(),
+            Keysym::ISO_Left_Tab => self.dedent(),
+            Keysym::F3 => {
+                self.find_next(!shift, false);
+            }
+            _ => {
+                if let Some(c) = ch.filter(|c| !c.is_control()) {
+                    self.insert(&c.to_string());
+                }
+            }
+        }
+        true
+    }
+
+    fn close_request(&mut self) -> bool {
+        if self.dirty && !self.quit_armed {
+            self.quit_armed = true;
+            self.message = Some(("unsaved changes: ctrl+s saves, esc again closes without saving".into(), true));
+            return true;
+        }
+        false
+    }
+
+    fn prompt_key(&mut self, sym: Keysym, ch: Option<char>, shift: bool) {
+        let Some(p) = self.prompt.as_mut() else { return };
+        let text = match p {
+            Prompt::Find(t) | Prompt::Goto(t) | Prompt::SaveAs(t) => t,
+        };
+        match sym {
+            Keysym::Escape => {
+                self.prompt = None;
+                return;
+            }
+            Keysym::BackSpace => {
+                text.pop();
+            }
+            Keysym::Return | Keysym::KP_Enter => {
+                match self.prompt.take() {
+                    Some(Prompt::Find(t)) => {
+                        self.find = t.clone();
+                        if !self.find_next(!shift, false) {
+                            self.message = Some((format!("no {t:?}"), true));
+                        }
+                        // stay in the prompt: enter again finds the next one
+                        self.prompt = Some(Prompt::Find(t));
+                    }
+                    Some(Prompt::Goto(t)) => match t.trim().parse::<usize>() {
+                        Ok(n) if n > 0 => {
+                            let r = (n - 1).min(self.lines.len() - 1);
+                            self.go((r, 0), false, false);
+                        }
+                        _ => self.message = Some(("a line number".into(), true)),
+                    },
+                    Some(Prompt::SaveAs(t)) => {
+                        let old = std::mem::replace(&mut self.path, PathBuf::from(crate::config::expand(t.trim())));
+                        self.message = Some(match self.save() {
+                            Ok(()) => (format!("saved {}", self.path.display()), false),
+                            Err(e) => {
+                                self.path = old;
+                                (format!("cannot save: {e}"), true)
+                            }
+                        });
+                    }
+                    None => {}
+                }
+                return;
+            }
+            _ => {
+                if let Some(c) = ch.filter(|c| !c.is_control()) {
+                    text.push(c);
+                }
+            }
+        }
+        // finding as you type
+        if let Some(Prompt::Find(t)) = &self.prompt {
+            self.find = t.clone();
+            if let Some((a, _)) = self.selection() {
+                self.cur = a;
+            }
+            self.anchor = None;
+            self.find_next(true, true);
+        }
+    }
+}
+
+// ── NaNDE side ──
+
+impl Nan {
+    /// Open the built-in editor on a file; with none, the scratch notes file.
+    pub fn open_editor(&mut self, path: Option<PathBuf>) {
+        let path = path.unwrap_or_else(notes_file);
+        match Editor::open(path) {
+            Ok(e) => self.editor = Some(e),
+            Err(e) => self.osd_text(&format!("cannot edit: {e}")),
+        }
+    }
+
+    pub fn editor_key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool, shift: bool) {
+        let paste = self.clips.last().cloned();
+        let mut copy = None;
+        let Some(e) = self.editor.as_mut() else { return };
+        if !(ctrl && matches!(sym, Keysym::s)) {
+            e.message = None;
+        }
+        let keep = e.key(sym, ch, ctrl, shift, paste.as_deref(), &mut copy);
+        let (rows, cols) = (e.rows.get(), e.cols.get());
+        // ctrl+up/down only scroll; every other key brings the cursor into view
+        if !(ctrl && matches!(sym, Keysym::Up | Keysym::Down)) {
+            e.follow(rows, cols);
+        }
+        if !keep {
+            self.editor = None;
+            // the file manager underneath shows what was saved
+            if let Some(f) = self.files.as_mut() {
+                f.reload();
+            }
+        }
+        if let Some(t) = copy.filter(|t| !t.is_empty()) {
+            self.set_clipboard(t);
+        }
+    }
+
+    /// Clicks go to the editor while it is open: it never closes on one.
+    pub fn editor_click(&mut self, button: u32, shift: bool) -> bool {
+        let Some(e) = self.editor.as_mut() else { return false };
+        let Some(s) = self.screens.get(self.active) else { return true };
+        let local = self.pointer_loc - s.origin.to_f64();
+        let (col, row) = ((local.x / self.cell_w as f64) as i32, (local.y / self.cell_h as f64) as i32);
+        let (area, gutter) = e.area.get();
+        if button == 0x110 && col >= area.x && col < area.x + area.w && row >= area.y && row < area.y + area.h {
+            e.prompt = None;
+            e.click((row - area.y) as usize, (col - area.x - gutter).max(0) as usize, shift);
+        }
+        true
+    }
+
+    pub fn editor_wheel(&mut self, amount: f64) -> bool {
+        let Some(e) = self.editor.as_mut() else { return false };
+        if amount != 0.0 {
+            e.scroll(if amount > 0.0 { 3 } else { -3 });
+        }
+        true
+    }
+}
+
+/// `$XDG_DATA_HOME/nande/notes.txt`: what `edit` with no file opens.
+pub fn notes_file() -> PathBuf {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".local/share"));
+    let dir = base.join("nande");
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join("notes.txt")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ed(text: &str) -> Editor {
+        Editor::from_text(PathBuf::from("/tmp/x"), text, None)
+    }
+
+    #[test]
+    fn round_trip() {
+        for t in ["a\nb\n", "a\nb", "", "x\r\ny\r\n", "\n\n"] {
+            assert_eq!(ed(t).text(), t, "{t:?}");
+        }
+    }
+
+    #[test]
+    fn typing_and_undo() {
+        let mut e = ed("hello\n");
+        e.cur = (0, 5);
+        e.insert(" world");
+        e.newline();
+        e.insert("x");
+        assert_eq!(e.text(), "hello world\nx\n");
+        // typing, enter and typing again are three steps
+        e.undo();
+        assert_eq!(e.text(), "hello world\n\n");
+        e.undo();
+        assert_eq!(e.text(), "hello world\n");
+        e.undo();
+        assert_eq!(e.text(), "hello\n");
+        e.redo();
+        assert_eq!(e.text(), "hello world\n");
+    }
+
+    #[test]
+    fn selection_and_delete() {
+        let mut e = ed("one\ntwo\nthree\n");
+        e.cur = (0, 1);
+        e.go((2, 2), true, false);
+        assert_eq!(e.selected_text().as_deref(), Some("ne\ntwo\nth"));
+        e.backspace(false);
+        assert_eq!(e.text(), "oree\n");
+        e.cur = (0, 4);
+        e.backspace(true);
+        assert_eq!(e.text(), "\n");
+    }
+
+    #[test]
+    fn indent_and_tabs() {
+        let mut e = ed("    fn x() {\n");
+        e.cur = (0, 12);
+        e.newline();
+        e.tab();
+        e.insert("y");
+        assert_eq!(e.lines[1], "        y");
+        e.dedent();
+        assert_eq!(e.lines[1], "    y");
+        assert_eq!(disp("\tab", 1), 4);
+        assert_eq!(col_at("\tab", 2), 0);
+        assert_eq!(col_at("\tab", 4), 1);
+    }
+
+    #[test]
+    fn find_wraps() {
+        let mut e = ed("foo\nbar Foo\nfoo\n");
+        e.find = "foo".into();
+        assert!(e.find_next(true, false));
+        assert_eq!(e.cur, (1, 7));
+        assert!(e.find_next(true, false));
+        assert_eq!(e.cur, (2, 3));
+        assert!(e.find_next(true, false));
+        assert_eq!(e.cur, (0, 3));
+        e.find = "Foo".into();
+        assert!(e.find_next(true, false));
+        assert_eq!(e.selection(), Some(((1, 4), (1, 7))));
+    }
+
+    #[test]
+    fn save_and_reopen() {
+        let dir = std::env::temp_dir().join(format!("nande-ed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("a.txt");
+        let mut e = Editor::open(p.clone()).unwrap();
+        e.insert("hi\nthere");
+        e.save().unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "hi\nthere\n");
+        assert!(!e.dirty);
+        let e = Editor::open(p).unwrap();
+        assert_eq!(e.lines, vec!["hi", "there"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

@@ -1051,8 +1051,14 @@ impl Nan {
     pub fn files_key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool) {
         let Some(f) = self.files.as_mut() else { return };
         if let Some(v) = f.viewer.as_mut() {
-            // e from the viewer: edit the same file
+            // e from the viewer: edit the same file here, E in $EDITOR
             if !v.typing && ch == Some('e') {
+                let path = v.path.clone();
+                f.viewer = None;
+                self.open_editor(Some(path));
+                return;
+            }
+            if !v.typing && ch == Some('E') {
                 let path = v.path.clone();
                 let dir = path.parent().map(Path::to_path_buf).unwrap_or_else(home);
                 let mut run = editor();
@@ -1428,8 +1434,14 @@ impl Nan {
                         Err(err) => f.say(err, true),
                     }
                 }
-                // edit in $EDITOR, in a terminal
-                Some('e') | Some('E') => {
+                // e: the built-in editor
+                Some('e') => {
+                    let Some(e) = f.selected().filter(|e| !e.dir) else { return };
+                    let path = f.dir.join(&e.name);
+                    self.open_editor(Some(path));
+                }
+                // E: $EDITOR, in a terminal
+                Some('E') => {
                     let Some(e) = f.selected().filter(|e| !e.dir) else { return };
                     let path = f.dir.join(&e.name).to_string_lossy().into_owned();
                     let mut run = editor();

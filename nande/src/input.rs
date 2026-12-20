@@ -43,6 +43,10 @@ pub enum Action {
     SettingsKey(Keysym, Option<char>),
     Files,
     FilesKey(Keysym, Option<char>, bool),
+    /// The built-in editor: the file, or the notes file.
+    Edit(Option<String>),
+    /// A key for the editor: keysym, text, ctrl, shift.
+    EditorKey(Keysym, Option<char>, bool, bool),
     Tasks,
     TasksKey(Keysym, Option<char>),
     ColorPicker,
@@ -363,6 +367,15 @@ impl Nan {
                                 FilterResult::Intercept(Action::Focus(0))
                             };
                         }
+                        // the editor takes every key, bindings too: it is where the typing goes
+                        if state.editor.is_some() && !matches!(bound, Some(Action::Lock)) {
+                            let typed = handle.modified_sym();
+                            return if pressed {
+                                FilterResult::Intercept(Action::EditorKey(typed, typed.key_char(), mods.ctrl, mods.shift))
+                            } else {
+                                FilterResult::Intercept(Action::Focus(0))
+                            };
+                        }
                         if state.files.is_some() && !matches!(bound, Some(Action::Files)) {
                             let typed = handle.modified_sym();
                             return if pressed {
@@ -573,6 +586,8 @@ impl Nan {
                 }
             }
             InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.editor_click(event.button_code(), self.seat.get_keyboard().is_some_and(|k| k.modifier_state().shift)) => {}
+            InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.overview_click() => {}
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.dashboard_click() => {}
@@ -656,7 +671,7 @@ impl Nan {
             InputEvent::PointerAxis { event, .. } => {
                 // over the bar: the wheel turns the volume or walks the workspaces
                 let v = event.amount_v120(Axis::Vertical).map(|v| v * 15.0 / 120.0).or_else(|| event.amount(Axis::Vertical)).unwrap_or(0.0);
-                if self.bar_scroll(v) || (v != 0.0 && (self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v))) {
+                if self.bar_scroll(v) || (v != 0.0 && (self.editor_wheel(v) || self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v))) {
                     return;
                 }
                 let source = event.source();
@@ -821,6 +836,14 @@ impl Nan {
             }
             Action::FilesKey(sym, ch, ctrl) => {
                 self.files_key(sym, ch, ctrl);
+                return;
+            }
+            Action::Edit(path) => {
+                self.open_editor(path.map(|p| std::path::PathBuf::from(crate::config::expand(&p))));
+                return;
+            }
+            Action::EditorKey(sym, ch, ctrl, shift) => {
+                self.editor_key(sym, ch, ctrl, shift);
                 return;
             }
             Action::Settings => {

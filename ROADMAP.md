@@ -199,6 +199,7 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
   Varsayılan terminal kitty kalır; `terminal = "nanterm"` ile seçilir
 - [x] Metin görüntüleyici (dosya yöneticisinde `i`: satır numaraları, arama, `n/N`); düzenleme `e` ile `$EDITOR`
 - [x] Görev yöneticisi (`ctrl+shift+esc`): süreçler, cpu/bellek, sıralama, filtre, sonlandır (TERM/KILL, onaylı)
+- [x] Yerleşik metin düzenleyici: dosya yöneticisinde `e` (`E` dış `$EDITOR`), `edit [YOL]` eylemi; seçim, geri al/yinele, bul, satıra git, farklı kaydet, güvenli (geçici dosya + rename) kaydetme
 - [x] nanterm sekme ve bölme: `ctrl+shift+t` sekme, `ctrl+shift+e/o` yan yana / alt alta böl, `ctrl+shift+ok` odak, `ctrl+shift+alt+ok` bölücüyü taşı, `ctrl+shift+w` kapat
 - [x] nanterm: `ctrl+click` bağlantı açar (OSC 8 dahil), `ctrl+shift+f` geçmişte arar, arka plandayken zil çalışma alanını acil işaretler
 - [x] Çalışma alanı genel görünümü (`mod+g`): dokuz alan 3x3, pencereyi `shift+ok` ile taşı

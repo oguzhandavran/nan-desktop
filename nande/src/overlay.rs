@@ -64,6 +64,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if let Some(s) = &state.settings {
             settings_panel(&mut g, s);
         }
+        if let Some(e) = &state.editor {
+            editor_panel(&mut g, e);
+        }
         if let Some(d) = state.polkit.first() {
             polkit_dialog(&mut g, d);
         }
@@ -185,7 +188,7 @@ fn viewer(g: &mut Grid, r: CellRect, v: &crate::files::Viewer) {
         let found = if v.search.is_some() { format!("   {} matches", v.hits.len()) } else { String::new() };
         g.text(r.x + 3, y, &format!("{name}   {} lines   {pct}%{found}", v.lines.len()), MID, None, right);
     }
-    crate::ui::hint(g, r, "j/k scroll  space/b page  g/G ends  / search  n/N next  e edit  esc back");
+    crate::ui::hint(g, r, "j/k scroll  space/b page  g/G ends  / search  n/N next  e edit  E $EDITOR  esc back");
 }
 
 // ── displays (mod+p) ──
@@ -345,6 +348,123 @@ fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
 }
 
 // ── files (mod+e) ──
+
+fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
+    use crate::editor::{disp, Prompt};
+    let w = (g.cols - 4).min(160);
+    let h = (g.rows - 2).min(60);
+    let Some(r) = crate::ui::open(g, w, h, 40, 10, "edit", LINE_C) else {
+        return;
+    };
+    let right = r.x + r.w - 2;
+    // header: the file, a dot when changed, where the cursor is
+    let home = crate::files::home();
+    let path = match e.path.strip_prefix(&home) {
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => e.path.display().to_string(),
+    };
+    let x = g.text(r.x + 3, r.y + 1, &path, ACCENT, None, right - 20);
+    if e.dirty {
+        g.text(x + 1, r.y + 1, "●", FG, None, right);
+    }
+    let pos = format!("ln {}, col {}  {} lines", e.cur.0 + 1, disp(&e.lines[e.cur.0], e.cur.1) + 1, e.lines.len());
+    g.text(right - pos.chars().count() as i32, r.y + 1, &pos, MID, None, right);
+    crate::ui::rule(g, r, r.y + 2);
+
+    // the text, with line numbers
+    let top = r.y + 3;
+    let rows = (r.h - 5).max(1) as usize;
+    let digits = e.lines.len().to_string().len().max(3) as i32;
+    let gutter = digits + 1;
+    let tx = r.x + 2;
+    let cols = (right - tx - gutter).max(4) as usize;
+    e.area.set((CellRect::new(tx, top, right - tx, rows as i32), gutter));
+    e.rows.set(rows);
+    e.cols.set(cols);
+    // the editor keeps its own scroll (keys follow the cursor, the wheel does not)
+    let (view_top, left) = (e.top, e.left);
+    let cx = disp(&e.lines[e.cur.0], e.cur.1);
+    let sel = e.selection();
+    let find = (!e.find.is_empty()).then(|| e.find.to_lowercase());
+    for i in 0..rows {
+        let ln = view_top + i;
+        let y = top + i as i32;
+        let Some(line) = e.lines.get(ln) else { break };
+        let num = format!("{:>w$}", ln + 1, w = digits as usize);
+        g.text(tx, y, &num, if ln == e.cur.0 { ACCENT } else { DIM }, None, tx + digits);
+        // find matches in this line, as char ranges
+        let mut marks: Vec<(usize, usize)> = Vec::new();
+        if let Some(q) = &find {
+            let low = line.to_lowercase();
+            if low.len() == line.len() {
+                for (b, _) in low.match_indices(q.as_str()) {
+                    let c = line[..b].chars().count();
+                    marks.push((c, c + q.chars().count()));
+                }
+            }
+        }
+        let mut d = 0usize;
+        for (ci, ch) in line.chars().enumerate() {
+            let w = if ch == '\t' { 4 - d % 4 } else { 1 };
+            let selected = sel.is_some_and(|((r0, c0), (r1, c1))| (ln, ci) >= (r0, c0) && (ln, ci) < (r1, c1));
+            let marked = marks.iter().any(|(a, b)| ci >= *a && ci < *b);
+            for k in 0..w {
+                let col = d + k;
+                if col >= left && col < left + cols {
+                    let x = tx + gutter + (col - left) as i32;
+                    let glyph = if ch == '\t' { ' ' } else { ch };
+                    if selected {
+                        g.put_bg(x, y, glyph, FG, LINE_C);
+                    } else if marked {
+                        g.put_bg(x, y, glyph, BG, crate::desktop::YELLOW);
+                    } else {
+                        g.put(x, y, glyph, FG);
+                    }
+                }
+            }
+            d += w;
+        }
+        // a selection over the line's end shows as one cell
+        if sel.is_some_and(|((r0, _), (r1, _))| ln >= r0 && ln < r1) && d >= left && d < left + cols {
+            g.put_bg(tx + gutter + (d - left) as i32, y, ' ', FG, LINE_C);
+        }
+        if left > 0 {
+            g.put(tx + gutter - 1, y, '‹', DIM);
+        }
+    }
+    // the cursor
+    if e.cur.0 >= view_top && e.cur.0 < view_top + rows && cx >= left && cx < left + cols {
+        let x = tx + gutter + (cx - left) as i32;
+        let y = top + (e.cur.0 - view_top) as i32;
+        let under = g.at(x, y);
+        g.put_bg(x, y, if under == '\0' { ' ' } else { under }, BG, ACCENT);
+    }
+
+    // the bottom line: a prompt, a message, or the keys
+    let by = r.y + r.h - 2;
+    match &e.prompt {
+        Some(p) => {
+            let (label, text) = match p {
+                Prompt::Find(t) => ("find: ", t),
+                Prompt::Goto(t) => ("go to line: ", t),
+                Prompt::SaveAs(t) => ("save as: ", t),
+            };
+            let x = g.text(r.x + 3, by, label, ACCENT, None, right);
+            let x = g.text(x, by, text, FG, None, right);
+            g.put_bg(x, by, ' ', BG, ACCENT);
+            let tip = if matches!(p, Prompt::Find(_)) { "enter next  shift+enter back  esc done" } else { "enter ok  esc cancel" };
+            g.text(right - tip.chars().count() as i32, by, tip, MID, None, right);
+        }
+        None => match &e.message {
+            Some((m, bad)) => {
+                g.text(r.x + 3, by, m, if *bad { RED } else { ACCENT }, None, right);
+            }
+            None => {
+                g.text(r.x + 3, by, "ctrl+s save  ctrl+z/y undo/redo  ctrl+f find  ctrl+g line  ctrl+k cut line  ctrl+d duplicate  esc close", MID, None, right);
+            }
+        },
+    }
+}
 
 fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     use crate::files::{human, places, when, Input, Pane};
@@ -516,7 +636,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     } else if f.pane == Pane::Places {
         crate::ui::hint(g, r, "enter open  u eject disk  tab back to the folder  esc close");
     } else {
-        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename  n folder  i view  e edit  o open with  a pack/extract  b bookmark  / filter  f find  . hidden  t terminal  tab places");
+        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename  n folder  i view  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  . hidden  t terminal  tab places");
     }
 }
 
