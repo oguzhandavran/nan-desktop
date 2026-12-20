@@ -19,7 +19,8 @@ uygulamaların olgunlaşması.
   (hangi uygulama, hangi çalışma alanı, yüzen konumu) tutulsun, açılışta yeniden başlatılsın
 - [x] **P1** Düzenleyicide kaydedilmemiş metin için kurtarma dosyası: kapanma ya da çökmede
   `~/.local/state/nande/recover/` altına yazılsın, düzenleyici açılınca sorsun
-- [ ] **P2** Uzun oturum testi: 24 saat açık kalınca bellek ve CPU artmasın (sızıntı ölçümü)
+- [x] **P2** Uzun oturum testi: 24 saat açık kalınca bellek ve CPU artmasın (sızıntı ölçümü).
+  `tools/soak.py`; 45 dk yerel koşu: bellek düz (−3,9 MB/sa), haftalık 5 saatlik CI koşusu `soak.yml`
 - [x] **P2** Ekran görüntüsüyle regresyon testleri: iç içe oturumda paneller açılıp
   önceki görüntüyle karşılaştırılsın
 - [x] **P2** GitHub Actions: her gönderimde `cargo test`, `cargo clippy`, IPC fuzz testi

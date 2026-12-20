@@ -1,0 +1,41 @@
+name: soak
+
+# the long session test: five hours of panels, workspaces and terminals,
+# failing when the compositor's memory keeps growing
+on:
+  schedule:
+    - cron: "17 2 * * 0"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "how long"
+        default: "300"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  soak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libudev-dev libinput-dev \
+            libgbm-dev libxkbcommon-dev libseat-dev libpam0g-dev libdrm-dev libdbus-1-dev \
+            libwayland-dev xvfb fonts-dejavu-core libegl1 libgl1-mesa-dri libwayland-server0 \
+            libwayland-client0 libwayland-egl1 libwayland-cursor0 libxcursor1 libxi6 libxrandr2 libx11-xcb1 libxkbcommon-x11-0
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - name: build
+        run: cargo build --release -p nande -p nanterm
+      - name: soak
+        run: python3 tools/soak.py --minutes "${{ github.event.inputs.minutes || '300' }}" --every 60 --bin-dir target/release --csv target/soak.csv
+      - name: samples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: soak
+          path: target/soak.csv
