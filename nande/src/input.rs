@@ -1656,6 +1656,14 @@ impl Nan {
         let Some(l) = self.launcher.as_mut() else { return };
         match sym {
             Keysym::Escape => self.launcher = None,
+            // ctrl+enter on a file: NaNDE's editor instead of its usual app
+            Keysym::Return | Keysym::KP_Enter
+                if ctrl && l.extra.get(l.selected).is_some_and(|e| e.cmd.first().is_some_and(|c| c == "xdg-open") && std::path::Path::new(&e.cmd[1]).is_file()) =>
+            {
+                let path = std::path::PathBuf::from(&l.extra[l.selected].cmd[1]);
+                self.launcher = None;
+                self.open_editor(Some(path));
+            }
             Keysym::Return | Keysym::KP_Enter => {
                 let terminal = self.config.terminal.clone();
                 let cmd = l.choose(&terminal);

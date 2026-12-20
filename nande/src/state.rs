@@ -205,6 +205,10 @@ pub struct Nan {
     pub files: Option<crate::files::Files>,
     /// The built-in text editor (over the file manager when opened from it).
     pub editor: Option<crate::editor::Editor>,
+    /// the other open files: tabs before the shown one, then after it
+    pub editor_tabs: Vec<crate::editor::Editor>,
+    /// where the shown file sits among the tabs
+    pub editor_pos: usize,
     /// The picture viewer, full screen over everything.
     pub image_view: Option<crate::imageview::ImageView>,
     pub tasks: Option<crate::tasks::Tasks>,
@@ -410,6 +414,8 @@ impl Nan {
             settings: None,
             files: None,
             editor: None,
+            editor_tabs: Vec::new(),
+            editor_pos: 0,
             image_view: None,
             tasks: None,
             displays: None,

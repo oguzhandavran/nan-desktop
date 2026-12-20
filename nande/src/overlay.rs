@@ -66,7 +66,7 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
             guard::draw(Panel::Settings, || settings_panel(&mut g, state, s));
         }
         if let Some(e) = &state.editor {
-            guard::draw(Panel::Editor, || editor_panel(&mut g, e));
+            guard::draw(Panel::Editor, || editor_panel(&mut g, e, &state.editor_tab_names()));
         }
         if let Some(v) = &state.image_view {
             guard::draw(Panel::ImageView, || image_caption(&mut g, state, v));
@@ -379,7 +379,7 @@ fn image_caption(g: &mut Grid, state: &Nan, v: &crate::imageview::ImageView) {
     g.text(kx, y, keys, MID, Some(BG), g.cols);
 }
 
-fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
+fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bool)>, usize)) {
     use crate::editor::{disp, Prompt};
     let w = (g.cols - 4).min(160);
     let h = (g.rows - 2).min(60);
@@ -396,6 +396,24 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
     let x = g.text(r.x + 3, r.y + 1, &path, ACCENT, None, right - 20);
     if e.dirty {
         g.text(x + 1, r.y + 1, "●", FG, None, right);
+    }
+    // more than one file: their names on the frame, the shown one lit
+    if tabs.0.len() > 1 {
+        let mut tx = r.x + 10;
+        for (i, (name, dirty)) in tabs.0.iter().enumerate() {
+            let label = format!(" {}{} ", name, if *dirty { " ●" } else { "" });
+            let w = label.chars().count() as i32;
+            if tx + w >= right - 2 {
+                g.text(tx, r.y, " … ", MID, Some(BG), right);
+                break;
+            }
+            if i == tabs.1 {
+                g.text(tx, r.y, &label, BG, Some(ACCENT), right);
+            } else {
+                g.text(tx, r.y, &label, MID, Some(BG), right);
+            }
+            tx += w + 1;
+        }
     }
     let pos = crate::i18n::tf("ln {}, col {}  {} lines", &[&(e.cur.0 + 1).to_string(), &(disp(&e.lines[e.cur.0], e.cur.1) + 1).to_string(), &e.lines.len().to_string()]);
     g.text(right - pos.chars().count() as i32, r.y + 1, &pos, MID, None, right);
@@ -492,6 +510,7 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
     let by = r.y + r.h - 2;
     match &e.prompt {
         Some(p) => {
+            let recent;
             let (label, text) = match p {
                 Prompt::Find(t) => (crate::i18n::t("find: "), t),
                 Prompt::Replace(t) => (crate::i18n::t("replace: "), t),
@@ -499,15 +518,29 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
                 Prompt::Goto(t) => (crate::i18n::t("go to line: "), t),
                 Prompt::SaveAs(t) => (crate::i18n::t("save as: "), t),
                 Prompt::Recover(when) => (crate::i18n::t("unsaved text from "), when),
+                Prompt::Open(t) => (crate::i18n::t("open: "), t),
+                Prompt::Recent(list) => {
+                    recent = list
+                        .iter()
+                        .enumerate()
+                        .map(|(i, p)| format!("{} {}", i + 1, p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))
+                        .collect::<Vec<_>>()
+                        .join("  ");
+                    (crate::i18n::t("recent: "), &recent)
+                }
             };
             let x = g.text(r.x + 3, by, label, ACCENT, None, right);
             let x = g.text(x, by, text, FG, None, right);
-            g.put_bg(x, by, ' ', BG, ACCENT);
+            if !matches!(p, Prompt::Recent(_)) {
+                g.put_bg(x, by, ' ', BG, ACCENT);
+            }
             let tip = match p {
                 Prompt::Find(_) => "enter next  shift+enter back  esc done",
                 Prompt::Recover(_) => "enter restore  esc discard",
                 Prompt::Replace(_) => "enter next field  esc cancel",
                 Prompt::With(..) => "enter replace one  tab replace all  esc done",
+                Prompt::Open(_) => "tab complete  enter open  esc cancel",
+                Prompt::Recent(_) => "1-9 open  esc cancel",
                 _ => "enter ok  esc cancel",
             };
             let tip = crate::i18n::t(tip);
@@ -518,7 +551,7 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
                 g.text(r.x + 3, by, crate::i18n::t(m), if *bad { RED } else { ACCENT }, None, right);
             }
             None => {
-                g.text(r.x + 3, by, crate::i18n::t("ctrl+s save  ctrl+z/y undo/redo  ctrl+f find  ctrl+h replace  ctrl+g line  ctrl+k cut line  ctrl+d duplicate  esc close"), MID, None, right);
+                g.text(r.x + 3, by, crate::i18n::t("ctrl+s save  ctrl+z/y undo/redo  ctrl+f find  ctrl+h replace  ctrl+g line  ctrl+o open  ctrl+r recent  ctrl+tab files  esc close"), MID, None, right);
             }
         },
     }

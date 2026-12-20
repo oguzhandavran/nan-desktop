@@ -155,7 +155,8 @@ impl Nan {
             Panel::Settings => self.settings = None,
             Panel::Editor => {
                 // keep the unsaved text if the editor's state still allows it
-                if let Some(mut e) = self.editor.take() {
+                let tabs = std::mem::take(&mut self.editor_tabs);
+                for mut e in self.editor.take().into_iter().chain(tabs) {
                     let _ = catch(move || e.write_recovery());
                 }
             }

@@ -241,7 +241,7 @@ fn files(q: &str) -> Vec<Entry> {
         let shown = format!("{shown_dir}{name}{}", if is_dir { "/" } else { "" });
         Entry {
             label: shown.clone(),
-            detail: if is_dir { "folder   tab into".into() } else { "file".into() },
+            detail: if is_dir { "folder   tab into".into() } else { "file   ctrl+enter edits".into() },
             cmd: vec!["xdg-open".into(), full],
             complete: is_dir.then_some(shown),
         }

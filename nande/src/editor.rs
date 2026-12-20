@@ -39,6 +39,10 @@ pub enum Prompt {
     SaveAs(String),
     /// Unsaved text of this file was found: restore it? (when it was written)
     Recover(String),
+    /// ctrl+o: a file to open in a new tab
+    Open(String),
+    /// ctrl+r: the files edited lately, a digit opens one
+    Recent(Vec<PathBuf>),
 }
 
 pub struct Editor {
@@ -75,6 +79,8 @@ pub struct Editor {
     recovery_at: Option<Instant>,
     /// recovered text waiting for an answer to Prompt::Recover
     recovered: Option<String>,
+    /// a file to open in a new tab (ctrl+o, ctrl+r), for NaNDE to pick up
+    pub open_request: Option<PathBuf>,
 }
 
 /// Display width of the first `col` chars of a line (tabs to the next stop).
@@ -170,6 +176,7 @@ impl Editor {
             unsynced: false,
             recovery_at: None,
             recovered: None,
+            open_request: None,
         }
     }
 
@@ -656,6 +663,18 @@ impl Editor {
                     self.prompt = Some(Prompt::Replace(seed));
                 }
                 Keysym::g => self.prompt = Some(Prompt::Goto(String::new())),
+                Keysym::o => {
+                    let dir = self.path.parent().map(|d| format!("{}/", d.display())).unwrap_or_default();
+                    self.prompt = Some(Prompt::Open(tilde(&dir)));
+                }
+                Keysym::r => {
+                    let list: Vec<PathBuf> = recent().into_iter().filter(|p| *p != self.path).take(9).collect();
+                    if list.is_empty() {
+                        self.message = Some(("no other files edited lately".into(), false));
+                    } else {
+                        self.prompt = Some(Prompt::Recent(list));
+                    }
+                }
                 Keysym::q | Keysym::w => return self.close_request(),
                 Keysym::Home => self.go((0, 0), shift, false),
                 Keysym::End => {
@@ -752,6 +771,39 @@ impl Editor {
             }
             return;
         }
+        if let Prompt::Recent(list) = p {
+            match (sym, ch.and_then(|c| c.to_digit(10))) {
+                (_, Some(d)) if d >= 1 && (d as usize) <= list.len() => {
+                    self.open_request = Some(list[d as usize - 1].clone());
+                    self.prompt = None;
+                }
+                (Keysym::Escape, _) | (Keysym::Return, _) => self.prompt = None,
+                _ => {}
+            }
+            return;
+        }
+        if let Prompt::Open(text) = p {
+            match sym {
+                Keysym::Tab => *text = complete_path(text),
+                Keysym::Return | Keysym::KP_Enter => {
+                    let path = PathBuf::from(crate::config::expand(text.trim()));
+                    self.prompt = None;
+                    if !path.as_os_str().is_empty() && !path.is_dir() {
+                        self.open_request = Some(path);
+                    }
+                }
+                Keysym::Escape => self.prompt = None,
+                Keysym::BackSpace => {
+                    text.pop();
+                }
+                _ => {
+                    if let Some(c) = ch.filter(|c| !c.is_control()) {
+                        text.push(c);
+                    }
+                }
+            }
+            return;
+        }
         if let Prompt::With(_, with) = p {
             if sym == Keysym::Tab {
                 let with = with.clone();
@@ -763,7 +815,7 @@ impl Editor {
         }
         let text = match p {
             Prompt::Find(t) | Prompt::Replace(t) | Prompt::With(_, t) | Prompt::Goto(t) | Prompt::SaveAs(t) => t,
-            Prompt::Recover(_) => return,
+            Prompt::Recover(_) | Prompt::Open(_) | Prompt::Recent(_) => return,
         };
         match sym {
             Keysym::Escape => {
@@ -812,7 +864,7 @@ impl Editor {
                             }
                         });
                     }
-                    Some(Prompt::Recover(_)) | None => {}
+                    Some(Prompt::Recover(_) | Prompt::Open(_) | Prompt::Recent(_)) | None => {}
                 }
                 return;
             }
@@ -941,25 +993,133 @@ impl Editor {
     }
 }
 
+/// "/home/me/x" → "~/x"
+fn tilde(p: &str) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    match p.strip_prefix(&home) {
+        Some(rest) if !home.is_empty() => format!("~{rest}"),
+        _ => p.to_string(),
+    }
+}
+
+/// Tab in the open prompt: the longest name that all matches share.
+fn complete_path(text: &str) -> String {
+    let full = crate::config::expand(text);
+    let (dir, prefix) = match full.rfind('/') {
+        Some(i) => (&full[..=i], &full[i + 1..]),
+        None => return text.to_string(),
+    };
+    let Ok(rd) = std::fs::read_dir(dir) else { return text.to_string() };
+    let names: Vec<(String, bool)> = rd
+        .flatten()
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path().is_dir()))
+        .filter(|(n, _)| n.starts_with(prefix) && (prefix.starts_with('.') || !n.starts_with('.')))
+        .collect();
+    let Some((first, _)) = names.first() else { return text.to_string() };
+    let mut common = first.clone();
+    for (n, _) in &names[1..] {
+        while !n.starts_with(&common) {
+            common.pop();
+        }
+    }
+    let slash = if names.len() == 1 && names[0].1 { "/" } else { "" };
+    tilde(&format!("{dir}{common}{slash}"))
+}
+
+fn recent_path() -> PathBuf {
+    crate::state_dir().join("edit-recent")
+}
+
+/// Files opened in the editor, newest first.
+pub fn recent() -> Vec<PathBuf> {
+    std::fs::read_to_string(recent_path()).unwrap_or_default().lines().map(PathBuf::from).filter(|p| p.is_file()).collect()
+}
+
+fn remember(path: &Path) {
+    let mut list = recent();
+    list.retain(|p| p != path);
+    list.insert(0, path.to_path_buf());
+    list.truncate(30);
+    let text: String = list.iter().map(|p| format!("{}\n", p.display())).collect();
+    if let Some(d) = recent_path().parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let _ = std::fs::write(recent_path(), text);
+}
+
 // ── NaNDE side ──
 
 impl Nan {
     /// Open the built-in editor on a file; with none, the scratch notes file.
     pub fn open_editor(&mut self, path: Option<PathBuf>) {
         let path = path.unwrap_or_else(notes_file);
-        match Editor::open(path) {
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
+        // open already: show that tab
+        if self.editor.as_ref().is_some_and(|e| e.path == path) {
+            return;
+        }
+        if let Some(i) = self.editor_tabs.iter().position(|e| e.path == path) {
+            let total = self.editor_tabs.len() + 1;
+            let target = if i < self.editor_pos { i } else { i + 1 };
+            let by = (target + total - self.editor_pos) as isize;
+            self.editor_switch(by);
+            return;
+        }
+        match Editor::open(path.clone()) {
             Ok(mut e) => {
                 e.offer_recovery();
-                self.editor = Some(e);
+                remember(&path);
+                // the new file opens next to the shown one
+                if let Some(old) = self.editor.replace(e) {
+                    self.editor_tabs.insert(self.editor_pos, old);
+                    self.editor_pos += 1;
+                }
             }
             Err(e) => self.osd_text(&crate::i18n::tf("cannot edit: {}", &[crate::i18n::t(&e)])),
         }
+    }
+
+    /// Show the tab `by` places on (wrapping).
+    pub fn editor_switch(&mut self, by: isize) {
+        let n = self.editor_tabs.len();
+        let Some(cur) = self.editor.take() else { return };
+        if n == 0 {
+            self.editor = Some(cur);
+            return;
+        }
+        let total = n + 1;
+        self.editor_tabs.insert(self.editor_pos, cur);
+        let next = (self.editor_pos as isize + by).rem_euclid(total as isize) as usize;
+        self.editor = Some(self.editor_tabs.remove(next));
+        self.editor_pos = next;
+    }
+
+    /// The tabs' names in order and which one is shown, for the header.
+    pub fn editor_tab_names(&self) -> (Vec<(String, bool)>, usize) {
+        let name = |e: &Editor| (e.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), e.dirty);
+        let mut out: Vec<(String, bool)> = self.editor_tabs.iter().map(name).collect();
+        if let Some(e) = &self.editor {
+            out.insert(self.editor_pos.min(out.len()), name(e));
+        }
+        (out, self.editor_pos)
     }
 
     pub fn editor_key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool, shift: bool) {
         let paste = self.clips.last().cloned();
         let mut copy = None;
         let Some(e) = self.editor.as_mut() else { return };
+        // ctrl+tab, ctrl+page up/down: the other open files
+        if ctrl && e.prompt.is_none() {
+            let by = match sym {
+                Keysym::Tab | Keysym::Page_Down => Some(1),
+                Keysym::ISO_Left_Tab | Keysym::Page_Up => Some(-1),
+                _ => None,
+            };
+            if let Some(by) = by {
+                self.editor_switch(by);
+                return;
+            }
+        }
         if !(ctrl && matches!(sym, Keysym::s)) {
             e.message = None;
         }
@@ -969,10 +1129,17 @@ impl Nan {
         if !(ctrl && matches!(sym, Keysym::Up | Keysym::Down)) {
             e.follow(rows, cols);
         }
+        let open = e.open_request.take();
         if !keep {
             // closed on purpose: unsaved text was thrown away by choice
             if let Some(mut e) = self.editor.take() {
                 e.drop_recovery();
+            }
+            // the next tab shows, if there is one
+            if !self.editor_tabs.is_empty() {
+                let at = self.editor_pos.min(self.editor_tabs.len() - 1);
+                self.editor = Some(self.editor_tabs.remove(at));
+                self.editor_pos = at;
             }
             // the file manager underneath shows what was saved
             if let Some(f) = self.files.as_mut() {
@@ -981,6 +1148,9 @@ impl Nan {
         }
         if let Some(t) = copy.filter(|t| !t.is_empty()) {
             self.set_clipboard(t);
+        }
+        if let Some(p) = open {
+            self.open_editor(Some(p));
         }
     }
 
@@ -999,7 +1169,7 @@ impl Nan {
     }
 
     pub fn editor_tick(&mut self) {
-        if let Some(e) = self.editor.as_mut() {
+        for e in self.editor.iter_mut().chain(self.editor_tabs.iter_mut()) {
             e.recovery_tick();
         }
     }
@@ -1114,6 +1284,20 @@ mod tests {
         e.find = "Foo".into();
         assert!(e.find_next(true, false));
         assert_eq!(e.selection(), Some(((1, 4), (1, 7))));
+    }
+
+    #[test]
+    fn completes_paths() {
+        let d = std::env::temp_dir().join(format!("nande-complete-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("notes")).unwrap();
+        std::fs::write(d.join("note-a.txt"), "").unwrap();
+        std::fs::write(d.join("note-b.txt"), "").unwrap();
+        let base = d.display().to_string();
+        assert_eq!(complete_path(&format!("{base}/note-")), format!("{base}/note-"));
+        assert_eq!(complete_path(&format!("{base}/note-a")), format!("{base}/note-a.txt"));
+        assert_eq!(complete_path(&format!("{base}/notes")), format!("{base}/notes/"));
+        assert_eq!(complete_path(&format!("{base}/noz")), format!("{base}/noz"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

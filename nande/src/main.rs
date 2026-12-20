@@ -740,7 +740,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     event_loop.run(None, &mut state, |state| state.close_failed_panels())?;
     // quitting or restarting with unsaved editor text: keep it aside
-    if let Some(e) = state.editor.as_mut() {
+    for e in state.editor.iter_mut().chain(state.editor_tabs.iter_mut()) {
         e.write_recovery();
     }
     if state.restart {
