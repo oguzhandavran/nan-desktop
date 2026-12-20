@@ -23,6 +23,23 @@ pub fn users() -> Vec<String> {
         .collect()
 }
 
+/// Full names from the GECOS field ("Ali Veli,,," → "Ali Veli"), as
+/// NaNDE's account settings (or chfn, or AccountsService) set them.
+pub fn real_names() -> std::collections::HashMap<String, String> {
+    let text = fs::read_to_string("/etc/passwd").unwrap_or_default();
+    parse_real_names(&text)
+}
+
+fn parse_real_names(text: &str) -> std::collections::HashMap<String, String> {
+    text.lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split(':').collect();
+            let name = f.get(4)?.split(',').next()?.trim();
+            (!name.is_empty() && name != f[0]).then(|| (f[0].to_string(), name.to_string()))
+        })
+        .collect()
+}
+
 pub fn hostname() -> String {
     fs::read_to_string("/etc/hostname")
         .map(|s| s.trim().to_string())
@@ -72,4 +89,17 @@ pub fn caps_lock() -> bool {
 pub fn keymap() -> Option<String> {
     let conf = std::fs::read_to_string("/etc/vconsole.conf").ok()?;
     conf.lines().find_map(|l| l.strip_prefix("KEYMAP=")).map(|v| v.trim_matches('"').to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_names() {
+        let m = parse_real_names("ali:x:1000:1000:Ali Veli,,,:/home/ali:/bin/bash\nbob:x:1001:1001::/home/bob:/bin/sh\nroot:x:0:0:root:/root:/bin/bash\n");
+        assert_eq!(m.get("ali").map(String::as_str), Some("Ali Veli"));
+        assert!(!m.contains_key("bob"));
+        assert!(!m.contains_key("root"));
+    }
 }

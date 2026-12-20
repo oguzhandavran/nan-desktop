@@ -82,7 +82,7 @@ uygulamaların olgunlaşması.
 ### Ayarlar
 - [x] **P2** Yazıcılar: ekleme, varsayılan yapma, kuyruk (CUPS): ayarlar → yazıcılar
 - [x] **P2** Başlangıç uygulamaları düzenleyicisi (`autostart` listesi)
-- [ ] **P3** Kullanıcı hesabı: ad, parola değiştirme, profil resmi (NaNDM'de de görünsün)
+- [x] **P3** Kullanıcı hesabı: ad, parola değiştirme, profil resmi (NaNDM'de de görünsün): ayarlar → hesap; NaNDM tam adı gösterir
 
 ## 5. NaNDM ve kilit ekranı
 

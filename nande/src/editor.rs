@@ -1050,7 +1050,7 @@ fn tilde(p: &str) -> String {
 }
 
 /// Tab in the open prompt: the longest name that all matches share.
-fn complete_path(text: &str) -> String {
+pub fn complete_path(text: &str) -> String {
     let full = crate::config::expand(text);
     let (dir, prefix) = match full.rfind('/') {
         Some(i) => (&full[..=i], &full[i + 1..]),

@@ -223,6 +223,16 @@ fn login(f: &mut Frame, app: &App, body: Rect, t: Theme) {
 
     let c = field(f, t, row(1), "user", &app.username, editing && app.focus == Focus::User);
     cursor = cursor.or(c);
+    // the full name, dim at the right of the user row
+    if let Some(real) = app.real_names.get(app.username.trim()) {
+        let rr = row(1);
+        let shown = format!(" {real} ");
+        let w = shown.chars().count() as u16;
+        let used = (LABEL_W + 4 + app.username.chars().count()) as u16;
+        if rr.width > used + w + 1 {
+            f.render_widget(Paragraph::new(Span::styled(shown, Style::new().fg(t.line))), Rect::new(rr.right() - w - 1, rr.y, w, 1));
+        }
+    }
     let masked = "*".repeat(app.password.chars().count());
     let c = field(f, t, row(2), "password", &masked, editing && app.focus == Focus::Pass);
     cursor = cursor.or(c);

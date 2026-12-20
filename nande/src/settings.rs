@@ -40,6 +40,9 @@ pub enum Sub {
     Keys { sel: usize, rows: Vec<crate::shortcuts::Row>, capture: bool, pending: Option<String> },
     /// xdg: general.xdg_autostart, off / user / all
     Autostart { sel: usize, rows: Vec<AutoRow>, input: Option<String>, xdg: String },
+    /// the user's account: name, password, picture. `input` is a field
+    /// being typed; `parts` the password answers so far.
+    Account { sel: usize, page: crate::account::Shared, input: Option<String>, parts: Vec<String> },
     /// CUPS: printers, then jobs; `adding` picks a device to add
     Printers { sel: usize, q: crate::printers::SharedQueue, adding: Option<usize> },
 }
@@ -60,12 +63,13 @@ impl Sub {
                 q.printers.len() + q.jobs.len()
             }
             Sub::Printers { q, adding: Some(_), .. } => q.lock().unwrap().devices.as_ref().map_or(0, |d| d.len()),
+            Sub::Account { .. } => 3,
         }
     }
 
     pub fn sel(&mut self) -> &mut usize {
         match self {
-            Sub::Keys { sel, .. } | Sub::Autostart { sel, .. } | Sub::Printers { sel, .. } => sel,
+            Sub::Keys { sel, .. } | Sub::Autostart { sel, .. } | Sub::Printers { sel, .. } | Sub::Account { sel, .. } => sel,
         }
     }
 }
@@ -133,6 +137,7 @@ pub const ITEMS: &[Item] = &[
     it("date & region", "time zone", "", Kind::Sys("timezone"), ""),
     it("date & region", "set time automatically", "", Kind::Sys("ntp"), ""),
     it("date & region", "system language", "", Kind::Sys("locale"), ""),
+    it("account", "user account", "", Kind::Sub("account"), ""),
     it("printers", "printers & jobs", "", Kind::Sub("printers"), ""),
     it("apps", "terminal", "general.terminal", Kind::Choice(&["kitty", "alacritty", "foot", "nanterm", "wezterm"], 0), ""),
     it("apps", "mount usb disks", "general.automount", Kind::Bool(true), ""),
@@ -208,6 +213,11 @@ impl Settings {
     pub fn open_sub(&mut self, name: &str, modkey: crate::state::ModKey) {
         self.sub = Some(match name {
             "keys" => Sub::Keys { sel: 0, rows: crate::shortcuts::rows(&self.doc, modkey), capture: false, pending: None },
+            "account" => {
+                let page = crate::account::Shared::default();
+                crate::account::load(page.clone());
+                Sub::Account { sel: 0, page, input: None, parts: Vec::new() }
+            }
             "printers" => {
                 let q = crate::printers::SharedQueue::default();
                 crate::printers::refresh(q.clone());
@@ -299,6 +309,73 @@ impl Settings {
                         return true;
                     }
                     _ => {}
+                }
+                false
+            }
+            Sub::Account { sel, page, input, parts } => {
+                use crate::account::apply;
+                let Some(text) = input.as_mut() else {
+                    match sym {
+                        K::Escape | K::q => self.sub = None,
+                        K::Up | K::k => *sel = (*sel + 2) % 3,
+                        K::Down | K::j => *sel = (*sel + 1) % 3,
+                        K::Return | K::KP_Enter | K::space => {
+                            parts.clear();
+                            page.lock().unwrap().msg = None;
+                            *input = Some(match *sel {
+                                0 => page.lock().unwrap().info.real.clone(),
+                                2 => "~/Pictures/".into(),
+                                _ => String::new(),
+                            });
+                        }
+                        _ => {}
+                    }
+                    return false;
+                };
+                match sym {
+                    K::Escape => {
+                        *input = None;
+                        parts.clear();
+                    }
+                    K::BackSpace => {
+                        text.pop();
+                    }
+                    K::Tab if *sel == 2 => *text = crate::editor::complete_path(text),
+                    K::Return | K::KP_Enter => {
+                        let t = std::mem::take(text);
+                        let user = page.lock().unwrap().info.user.clone();
+                        match *sel {
+                            0 => {
+                                *input = None;
+                                apply(page.clone(), "name changed", move || crate::account::set_real_name(&user, t.trim()));
+                            }
+                            1 => {
+                                parts.push(t);
+                                if parts.len() < 3 {
+                                    return false;
+                                }
+                                *input = None;
+                                let p = std::mem::take(parts);
+                                if p[1] != p[2] {
+                                    page.lock().unwrap().msg = Some((crate::i18n::t("the new passwords differ").into(), true));
+                                } else if p[1].is_empty() {
+                                    page.lock().unwrap().msg = Some((crate::i18n::t("the new password is empty").into(), true));
+                                } else {
+                                    apply(page.clone(), "password changed", move || crate::account::change_password(&p[0], &p[1]));
+                                }
+                            }
+                            _ => {
+                                *input = None;
+                                let path = std::path::PathBuf::from(crate::config::expand(t.trim()));
+                                apply(page.clone(), "picture set", move || crate::account::set_picture(&user, &path).map(|_| ()));
+                            }
+                        }
+                    }
+                    _ => {
+                        if let Some(c) = ch.filter(|c| !c.is_control()) {
+                            text.push(c);
+                        }
+                    }
                 }
                 false
             }

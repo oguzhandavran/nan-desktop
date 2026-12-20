@@ -1084,6 +1084,54 @@ fn settings_sub(g: &mut Grid, r: CellRect, left: i32, right: i32, sub: &crate::s
             };
             crate::ui::hint(g, r, hint);
         }
+        Sub::Account { sel, page, input, parts } => {
+            let p = page.lock().unwrap();
+            g.text(left, r.y + 2, t("user account"), ACCENT, None, right);
+            let real = if p.info.real.is_empty() { t("(none)").to_string() } else { p.info.real.clone() };
+            let pic = match &p.info.picture {
+                Some(f) => match f.strip_prefix(crate::files::home()) {
+                    Ok(rel) => format!("~/{}", rel.display()),
+                    Err(_) => f.display().to_string(),
+                },
+                None => t("(none)").to_string(),
+            };
+            let rows: [(&str, String); 3] = [("full name", real), ("password", "••••••••".into()), ("picture", pic)];
+            for (k, (label, value)) in rows.iter().enumerate() {
+                let y = top + k as i32;
+                let on = k == *sel;
+                hits.push((CellRect::new(left - 1, y, right - left + 2, 1), k, false));
+                if on {
+                    g.fill(CellRect::new(left - 1, y, right - left + 2, 1), ' ', BG, FG);
+                }
+                let bg = if on { Some(FG) } else { None };
+                g.text(left, y, t(label), if on { BG } else { MID }, bg, left + 16);
+                g.text(left + 16, y, value, if on { BG } else { FG }, bg, right);
+            }
+            g.text(left, top + 4, &crate::i18n::tf("login name: {}   uid {}", &[&p.info.user, &p.info.uid.to_string()]), DIM, None, right);
+            if let Some(th) = &p.info.thumb {
+                half_blocks(g, CellRect::new(left, top + 6, 16, 8), th);
+            }
+            if let Some((msg, bad)) = &p.msg {
+                g.text(left, r.y + r.h - 3, msg, if *bad { crate::desktop::ORANGE } else { ACCENT }, None, right);
+            }
+            if let Some(text) = input {
+                let y = r.y + r.h - 2;
+                let label = match (*sel, parts.len()) {
+                    (0, _) => "full name: ",
+                    (1, 0) => "current password: ",
+                    (1, 1) => "new password: ",
+                    (1, _) => "new password again: ",
+                    _ => "picture file: ",
+                };
+                let shown = if *sel == 1 { "•".repeat(text.chars().count()) } else { text.clone() };
+                let x = g.text(left, y, t(label), ACCENT, None, right);
+                let x = g.text(x, y, &shown, FG, None, right);
+                g.put_bg(x, y, ' ', BG, ACCENT);
+                crate::ui::hint(g, r, if *sel == 2 { "enter set  tab complete  esc cancel" } else { "enter next  esc cancel" });
+            } else {
+                crate::ui::hint(g, r, "enter change  esc back");
+            }
+        }
         Sub::Printers { sel, q, adding } => {
             let q = q.lock().unwrap();
             g.text(left, r.y + 2, t(if adding.is_some() { "add a printer" } else { "printers & jobs" }), ACCENT, None, right);

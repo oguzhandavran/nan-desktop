@@ -86,6 +86,8 @@ pub struct App {
     pub theme: Theme,
     pub hostname: String,
     pub users: Vec<String>,
+    /// full names by login name, shown beside the user field
+    pub real_names: std::collections::HashMap<String, String>,
     pub sessions: Vec<Session>,
     pub session_idx: usize,
     pub username: String,
@@ -146,6 +148,7 @@ impl App {
             theme,
             hostname: system::hostname(),
             users,
+            real_names: system::real_names(),
             sessions,
             session_idx,
             username,

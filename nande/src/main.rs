@@ -1,5 +1,6 @@
 //! NaNDE: a Wayland desktop where everything but the apps is ASCII.
 
+mod account;
 mod annotate;
 mod brain;
 mod calc;
