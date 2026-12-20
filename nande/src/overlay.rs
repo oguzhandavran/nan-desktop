@@ -1926,7 +1926,13 @@ fn lock_screen(state: &Nan, cols: i32, rows: i32) -> Grid {
         let n = l.fails;
         (crate::i18n::tf("{} - {} failed", &[&e.to_lowercase(), &n.to_string()]), RED)
     } else {
-        (crate::i18n::t("type your password, enter to unlock").to_string(), DIM)
+        use crate::fingerprint::State;
+        match l.finger.as_ref().map(|f| f.state()) {
+            Some(State::Ready) => (crate::i18n::t("type your password, or touch the fingerprint reader").to_string(), DIM),
+            Some(State::Retry(why)) => (why, crate::desktop::ORANGE),
+            Some(State::Failed(why)) => (crate::i18n::tf("fingerprint: {} - type your password", &[&why]), DIM),
+            _ => (crate::i18n::t("type your password, enter to unlock").to_string(), DIM),
+        }
     };
     g.text((cols - msg.chars().count() as i32) / 2 + shake, r.y + 6, &msg, col, None, cols);
 

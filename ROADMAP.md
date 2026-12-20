@@ -86,7 +86,7 @@ uygulamaların olgunlaşması.
 
 ## 5. NaNDM ve kilit ekranı
 
-- [ ] **P2** Parmak izi (`fprintd`): kilit ekranı ve giriş için
+- [x] **P2** Parmak izi (`fprintd`): kilit ekranı ve giriş için (kilit fprintd D-Bus ile, giriş pam_fprintd ile)
 - [x] **P3** Kilit ekranında medya kontrolü ve okunmamış bildirim sayısı (ctrl+space, ctrl+← →)
 - [ ] **P3** Çoklu ekranda giriş ekranı her ekranda
 

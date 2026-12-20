@@ -13,11 +13,23 @@ pub struct Lock {
     pub fails: u32,
     pub error: Option<(String, Instant)>,
     pub since: Instant,
+    /// the fingerprint reader, claimed while locked (fprintd)
+    pub finger: Option<crate::fingerprint::Finger>,
 }
 
 impl Lock {
     pub fn new() -> Self {
-        Self { input: String::new(), busy: false, fails: 0, error: None, since: Instant::now() }
+        Self { input: String::new(), busy: false, fails: 0, error: None, since: Instant::now(), finger: None }
+    }
+
+    /// Lock, and listen for a finger too when there is a reader with prints.
+    pub fn with_finger(tx: Option<Sender<Result<(), String>>>) -> Self {
+        let mut l = Self::new();
+        if let Some(tx) = tx {
+            let user = std::env::var("USER").unwrap_or_default();
+            l.finger = Some(crate::fingerprint::start(user, tx));
+        }
+        l
     }
 
     /// Start a PAM check; the result arrives on `tx`.

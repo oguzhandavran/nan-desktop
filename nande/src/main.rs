@@ -3,6 +3,7 @@
 mod account;
 mod annotate;
 mod brain;
+mod fingerprint;
 mod calc;
 mod clock;
 mod calendar;

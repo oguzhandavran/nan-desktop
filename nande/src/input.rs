@@ -1058,7 +1058,7 @@ impl Nan {
             }
             Action::Lock => {
                 if self.lock.is_none() {
-                    self.lock = Some(crate::lock::Lock::new());
+                    self.lock = Some(crate::lock::Lock::with_finger(self.lock_tx.clone()));
                     self.launcher = None;
                     self.dashboard = false;
                     // panels that show files or processes close behind the lock

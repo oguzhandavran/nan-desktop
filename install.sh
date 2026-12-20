@@ -18,6 +18,12 @@ if [ -f /etc/pam.d/greetd ] && ! grep -q pam_gnome_keyring /etc/pam.d/greetd; th
     sudo sed -i -e '/^auth.*system-local-login/a auth       optional     pam_gnome_keyring.so' \
         -e '/^session.*system-local-login/a session    optional     pam_gnome_keyring.so auto_start' /etc/pam.d/greetd
 fi
+# fingerprint at login (NaNDM shows fprintd's prompts); the lock screen
+# talks to fprintd itself
+if [ -f /etc/pam.d/greetd ] && ls /usr/lib*/security/pam_fprintd.so /lib*/security/pam_fprintd.so >/dev/null 2>&1 \
+    && ! grep -q pam_fprintd /etc/pam.d/greetd; then
+    sudo sed -i '0,/^auth/s//auth       sufficient   pam_fprintd.so\nauth/' /etc/pam.d/greetd
+fi
 # screen sharing / screenshots through xdg-desktop-portal-wlr
 sudo install -Dm644 dist/nande-portals.conf /usr/share/xdg-desktop-portal/nande-portals.conf
 [ -f "$HOME/.config/xdg-desktop-portal-wlr/config" ] || install -Dm644 dist/xdpw-config "$HOME/.config/xdg-desktop-portal-wlr/config"
