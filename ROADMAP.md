@@ -40,7 +40,9 @@ Gerçek, her gün kullanılabilir bir masaüstü ortamında olması gerekenler.
   pencerelerin kaybolmaması (gerçek donanımda denenmeli)
 - [x] **P2** Ekran ayarları (`[[output]]` yapılandırması ve `wlr-randr`; ölçek ayrı madde): çözünürlük, yenileme hızı, konum, döndürme, ölçek;
   kalıcı ve kısayolla değişebilir
-- [ ] **P2** Kesirli ölçekleme (1.25×, 1.5×), yüksek DPI ekranlar için
+- [ ] **P2** Kesirli ölçekleme (1.25×, 1.5×), yüksek DPI ekranlar için. *Ertelendi:* NaNDE her yerde
+  mantıksal piksel = fiziksel piksel varsayıyor (hücre ızgarası, yakalama, imleç); ölçek bütün koordinatları
+  değiştirir. Şimdilik arayüz `font_size` / `mod+=` ile büyür; uygulamalar için `QT_SCALE_FACTOR`, `GDK_DPI_SCALE`
 - [x] **P3** Çalışma alanlarına isim verme (`workspace_names`)
 - [x] **P3** Önceki çalışma alanına dönme (`mod+backspace` ya da aynı numaraya tekrar basmak)
 
