@@ -151,7 +151,11 @@ impl Nan {
     /// A button on one of NaNDE's own toasts.
     fn own_toast_action(&mut self, key: &str) {
         if let Some(path) = key.strip_prefix("open:") {
-            self.spawn(&["xdg-open".into(), path.into()]);
+            if crate::imageview::is_image(std::path::Path::new(path)) {
+                self.open_image(std::path::Path::new(path));
+            } else {
+                self.spawn(&["xdg-open".into(), path.into()]);
+            }
         } else if let Some(path) = key.strip_prefix("files:") {
             let path = std::path::PathBuf::from(path);
             let (dir, name) = match path.parent() {

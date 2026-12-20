@@ -844,7 +844,7 @@ fn free_name(dir: &Path, name: &str) -> PathBuf {
 }
 
 /// Move to the freedesktop trash: files/ plus an info/ record.
-fn trash(path: &Path) -> std::io::Result<()> {
+pub fn trash(path: &Path) -> std::io::Result<()> {
     let base = home().join(".local/share/Trash");
     let (files, info) = (base.join("files"), base.join("info"));
     std::fs::create_dir_all(&files)?;
@@ -1425,10 +1425,14 @@ impl Nan {
                         f.open_with = Some(OpenWith { path, mime, apps, sel: 0 });
                     }
                 }
-                // view a text file here
+                // view a text file or a picture here
                 Some('i') | Some('I') => {
                     let Some(e) = f.selected().filter(|e| !e.dir) else { return };
                     let path = f.dir.join(&e.name);
+                    if crate::imageview::is_image(&path) {
+                        self.open_image(&path);
+                        return;
+                    }
                     match Viewer::open(path) {
                         Ok(v) => f.viewer = Some(v),
                         Err(err) => f.say(err, true),

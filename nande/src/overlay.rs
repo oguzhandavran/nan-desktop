@@ -67,6 +67,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if let Some(e) = &state.editor {
             editor_panel(&mut g, e);
         }
+        if let Some(v) = &state.image_view {
+            image_caption(&mut g, state, v);
+        }
         if let Some(d) = state.polkit.first() {
             polkit_dialog(&mut g, d);
         }
@@ -348,6 +351,29 @@ fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
 }
 
 // ── files (mod+e) ──
+
+/// The picture viewer's caption: the picture itself is a texture under the grid.
+fn image_caption(g: &mut Grid, state: &Nan, v: &crate::imageview::ImageView) {
+    // the grid is cleared over the screen so nothing else shows through
+    g.clear(CellRect::new(0, 0, g.cols, g.rows));
+    let y = g.rows - 1;
+    let name = v.path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut info = format!(" {}/{}  {name}", v.index + 1, v.files.len());
+    let screen = state.screens.get(state.active).map(|s| s.size).unwrap_or((1920, 1080));
+    if let Some(l) = &v.loaded {
+        let pct = (v.zoom.unwrap_or_else(|| v.fit(screen)) * 100.0).round();
+        info.push_str(&format!("  {}×{}  {pct}%", l.orig.0, l.orig.1));
+    } else if let Some(e) = &v.error {
+        info.push_str(&format!("  cannot show it: {e}"));
+    } else {
+        info.push_str("  loading…");
+    }
+    g.fill(CellRect::new(0, y, g.cols, 1), ' ', FG, BG);
+    let x = g.text(0, y, &info, FG, Some(BG), g.cols);
+    let keys = "←/→ previous/next  +/- zoom  0 fit  1 actual size  d trash  esc close ";
+    let kx = (g.cols - keys.chars().count() as i32).max(x + 2);
+    g.text(kx, y, keys, MID, Some(BG), g.cols);
+}
 
 fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
     use crate::editor::{disp, Prompt};

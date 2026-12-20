@@ -7,6 +7,7 @@ mod claude;
 mod config;
 mod dropdown;
 mod editor;
+mod imageview;
 mod files;
 mod disks;
 mod displays;
@@ -432,6 +433,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.night_light_tick();
         state.recording_tick();
         state.files_tick();
+        state.image_tick();
         state.tasks_tick();
         state.printers_tick();
         state.displays_tick();
@@ -526,6 +528,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 smithay::reexports::calloop::timer::TimeoutAction::Drop
             });
+        }
+        if let Some(path) = v.split_whitespace().find_map(|w| w.strip_prefix("image=")) {
+            state.open_image(std::path::Path::new(path));
         }
         if let Some(path) = v.split_whitespace().find_map(|w| w.strip_prefix("edit=")) {
             state.open_editor(Some(path.into()));

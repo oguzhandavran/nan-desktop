@@ -199,6 +199,8 @@ pub struct Nan {
     pub files: Option<crate::files::Files>,
     /// The built-in text editor (over the file manager when opened from it).
     pub editor: Option<crate::editor::Editor>,
+    /// The picture viewer, full screen over everything.
+    pub image_view: Option<crate::imageview::ImageView>,
     pub tasks: Option<crate::tasks::Tasks>,
     pub displays: Option<crate::displays::Displays>,
     pub overview: Option<crate::overview::Overview>,
@@ -394,6 +396,7 @@ impl Nan {
             settings: None,
             files: None,
             editor: None,
+            image_view: None,
             tasks: None,
             displays: None,
             overview: None,
@@ -756,6 +759,7 @@ impl Nan {
             || self.settings.is_some()
             || self.files.is_some()
             || self.editor.is_some()
+            || self.image_view.is_some()
             || self.tasks.is_some()
             || self.displays.is_some()
             || self.overview.is_some()

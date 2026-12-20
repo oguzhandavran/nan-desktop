@@ -187,6 +187,25 @@ pub fn elements(
         return out;
     }
 
+    // the picture viewer covers the active screen: picture, then a dark backdrop
+    if let (Some(v), true) = (&state.image_view, si == state.active) {
+        if let Some((x, y, w, h)) = v.placement(screen.size) {
+            if let Some(l) = &v.loaded {
+                // the whole texture, stretched to the placement
+                let src = Rectangle::from_size((l.size.0 as f64, l.size.1 as f64).into());
+                match MemoryRenderBufferRenderElement::from_buffer(renderer, (x, y), &l.buffer, None, Some(src), Some((w, h).into()), Kind::Unspecified) {
+                    Ok(e) => out.push(NanElement::Memory(e)),
+                    Err(e) => tracing::warn!("picture upload failed: {e:?}"),
+                }
+            }
+        }
+        let one = Rectangle::from_size((1.0, 1.0).into());
+        if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, (0.0, 0.0), &v.backdrop, None, Some(one), Some(screen.size.into()), Kind::Unspecified) {
+            out.push(NanElement::Memory(e));
+        }
+        return out;
+    }
+
     let mut popups = Vec::new();
     let mut windows = Vec::new();
     for t in &screen.tiles {

@@ -64,10 +64,11 @@ what is done and what is next is in [ROADMAP.md](ROADMAP.md).
 | `ctrl+Print` | start / stop screen recording (wf-recorder, desktop audio) |
 | `mod+-`, `mod+=` (`mod+*` on tr), `mod+0` | smaller, bigger, default font |
 | `mod+s` | settings: touchpad, keyboard, idle, look, night light (written to config.toml); click a value to change it |
-| `mod+e` | files: browse, open, view (i), edit in the built-in editor (e) or $EDITOR (E), open with (o), pack into zip / extract archive (a), bookmark folder (b, shared with GTK), copy/cut/paste, copy path (Y), trash (in the trash: r restores, d deletes for good), rename, new folder, filter (/), find below (f), terminal here, eject (u) |
+| `mod+e` | files: browse, open, view text or pictures (i), edit in the built-in editor (e) or $EDITOR (E), open with (o), pack into zip / extract archive (a), bookmark folder (b, shared with GTK), copy/cut/paste, copy path (Y), trash (in the trash: r restores, d deletes for good), rename, new folder, filter (/), find below (f), terminal here, eject (u) |
 | `ctrl+shift+esc` | tasks: running programs by cpu or memory, filter, end one |
 | `mod+shift+x` | color picker: click a pixel, its `#rrggbb` is copied |
 | `mod+p` | displays: resolution, rotation, placement, on/off (reverts in 15 s unless kept) |
+| picture viewer | `i` on a picture in files, or "open" on a screenshot toast: ←/→ (wheel, click) previous/next in the folder, +/- (ctrl+wheel) zoom, 0 fit, 1 actual size, arrows pan when zoomed, d trash, esc / right click close; png, jpeg, webp, gif, bmp |
 | `edit [PATH]` action | built-in text editor (no path: notes file): shift+arrows select, ctrl+s save, ctrl+shift+s save as, ctrl+z/y undo/redo, ctrl+c/x/v, ctrl+f find, ctrl+g go to line, ctrl+k cut line, ctrl+d duplicate, esc close |
 | `mod+shift+s` | pin the focused window (it floats) to every workspace, or unpin it |
 | `mod+g` | workspace overview: all nine at once; enter or a click goes, shift+arrows carry a window |
