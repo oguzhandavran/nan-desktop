@@ -88,10 +88,13 @@ def shoot(case: str, tmp: Path, display: str) -> Path:
         "NANDE_TEST_TIME": "2026-01-02 12:00",
         "NANDE_DEBUG_OVERLAY": words.replace("FIXTURE", str(home / "fixture")) + " shotnow",
     }
-    subprocess.run(["timeout", "10", str(BIN)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    log = tmp / case / "nande.log"
+    with open(log, "w") as out:
+        subprocess.run(["timeout", "10", str(BIN)], env=env, stdout=out, stderr=out)
     shots = sorted((home / "Pictures/Screenshots").glob("*.png"))
     if not shots:
-        raise RuntimeError(f"{case}: no screenshot taken")
+        tail = "\n".join(log.read_text(errors="replace").splitlines()[-15:])
+        raise RuntimeError(f"{case}: no screenshot taken; the session said:\n{tail}")
     return shots[-1]
 
 
