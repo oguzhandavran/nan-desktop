@@ -174,7 +174,7 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
   En azından çökme kaydı ve bildirim
 - [x] **P1** Kurtarma yolu: NaNDE açılmazsa TTY'ye ya da yedek oturuma düşmek
 - [x] **P2** Testler: yerleşim, yapılandırma (gelen config.toml ve tüm örnek satırlar), hesap makinesi, gece ışığı, ayarlar
-- [ ] **P2** AUR paketi (`nan-desktop-git`)
+- [x] **P2** AUR paketi (`nan-desktop-git`; `dist/aur/PKGBUILD`, yerelde derlendi; AUR'a yükleme senin kararın)
 - [x] **P2** Performans: boşta ~%2 CPU; sadece değişen hücreler yeniden çiziliyor, DRM tarafında damage
 - [ ] **P3** Belgeler: kurulum, yapılandırma referansı, kısayol listesi (man sayfası)
 
