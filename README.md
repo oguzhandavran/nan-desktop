@@ -136,6 +136,7 @@ NaNDE's own terminal, in the desktop's font and palette. Set `terminal = "nanter
 | `ctrl+plus` / `ctrl+minus` / `ctrl+0` | font size |
 | `ctrl+click` | open the link under the pointer (OSC 8 links too) |
 | `ctrl+shift+f` | search the scrollback (enter older, shift+enter newer) |
+| `ctrl+shift+n` | new window in the shell's current folder |
 
 Selecting with the mouse copies to the primary selection; double click selects a word,
 triple click a line. `nanterm -d DIR -e COMMAND ARGS...` starts in a folder or runs a command.

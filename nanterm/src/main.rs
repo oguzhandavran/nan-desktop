@@ -222,6 +222,8 @@ struct App {
     font: font::Font,
     term: Arc<FairMutex<Term<Proxy>>>,
     pty: Option<EventLoopSender>,
+    /// the shell's pid, to open a new window where it is
+    shell_pid: Option<u32>,
     /// The shell starts once the window has its size, so it sees the real one.
     shell: Option<(tty::Options, Proxy)>,
     mods: Modifiers,
@@ -281,6 +283,7 @@ impl App {
             eprintln!("nanterm: cannot start the shell: {e}");
             std::process::exit(1)
         });
+        self.shell_pid = Some(pty.child().id());
         let pty_loop = PtyLoop::new(self.term.clone(), proxy, pty, true, false).expect("pty loop");
         self.pty = Some(pty_loop.channel());
         pty_loop.spawn();
@@ -722,6 +725,18 @@ impl App {
                 Keysym::V | Keysym::v => {
                     let t = Self::clipboard(false);
                     self.paste(&t);
+                    return;
+                }
+                // a new window in the shell's current folder
+                Keysym::N | Keysym::n => {
+                    let dir = self.shell_pid.and_then(|p| std::fs::read_link(format!("/proc/{p}/cwd")).ok());
+                    let mut cmd = std::process::Command::new(std::env::current_exe().unwrap_or_else(|_| "nanterm".into()));
+                    if let Some(d) = dir {
+                        cmd.current_dir(d);
+                    }
+                    if let Ok(mut c) = cmd.spawn() {
+                        std::thread::spawn(move || c.wait());
+                    }
                     return;
                 }
                 _ => {}
@@ -1349,6 +1364,7 @@ fn main() {
         font,
         term,
         pty: None,
+        shell_pid: None,
         shell: Some((opts, proxy)),
         mods: Modifiers::default(),
         width: 0,
