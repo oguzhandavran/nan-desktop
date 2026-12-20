@@ -37,6 +37,10 @@ pub enum Input {
     Find,
     /// in the trash: "delete N for good? y/n"
     Purge,
+    /// a network address to mount (places pane, c)
+    Connect,
+    /// its password, shown as dots; empty for key or guest login
+    Password(String),
 }
 
 /// A text file read whole, shown in place of the folder (i).
@@ -360,6 +364,9 @@ pub fn places() -> Vec<(String, PathBuf)> {
     }
     for (name, path) in crate::disks::mounted() {
         out.push((format!("⏏ {name}"), path));
+    }
+    for (name, path) in crate::netmount::mounted() {
+        out.push((format!("⇄ {name}"), path));
     }
     out.push(("root /".into(), PathBuf::from("/")));
     out
@@ -1467,7 +1474,9 @@ impl Nan {
                     f.input = None;
                 }
                 Keysym::Return | Keysym::KP_Enter => {
-                    let text = text.trim().to_string();
+                    // a password keeps its spaces
+                    let raw = std::mem::take(text);
+                    let text = raw.trim().to_string();
                     f.input = None;
                     match kind {
                         Input::Filter => {}
@@ -1500,6 +1509,11 @@ impl Nan {
                                 }
                             }
                         }
+                        Input::Connect => match crate::netmount::normalize(&text) {
+                            Some(uri) => f.input = Some((Input::Password(uri), String::new())),
+                            None => f.say(crate::i18n::t("not a network address"), true),
+                        },
+                        Input::Password(uri) => self.files_worker("connecting", move || crate::netmount::mount(&uri, &raw)),
                         Input::Confirm | Input::Purge => {}
                     }
                 }
@@ -1559,18 +1573,25 @@ impl Nan {
                 Keysym::Up | Keysym::k => f.place = f.place.saturating_sub(1),
                 Keysym::Down | Keysym::j => f.place = (f.place + 1).min(places.len() - 1),
                 Keysym::Tab | Keysym::Right | Keysym::l => f.pane = Pane::List,
-                // eject a mounted disk
+                // eject a mounted disk, disconnect a network share
                 Keysym::u => {
                     let Some((name, path)) = places.get(f.place).cloned() else { return };
-                    if !name.starts_with('⏏') {
+                    let net = name.starts_with('⇄');
+                    if !name.starts_with('⏏') && !net {
                         return;
                     }
                     if f.dir.starts_with(&path) {
                         f.go(home());
                         f.pane = Pane::Places;
                     }
-                    self.files_worker("ejecting", move || crate::disks::eject(&path));
+                    if net {
+                        self.files_worker("disconnecting", move || crate::netmount::unmount(&path));
+                    } else {
+                        self.files_worker("ejecting", move || crate::disks::eject(&path));
+                    }
                 }
+                // connect to a server: sftp://, smb://, ftp://, dav://
+                Keysym::c => f.input = Some((Input::Connect, String::new())),
                 Keysym::Return | Keysym::KP_Enter => {
                     if let Some((name, p)) = places.get(f.place) {
                         if name == RECENT {

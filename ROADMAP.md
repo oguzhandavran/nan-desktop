@@ -68,7 +68,8 @@ uygulamaların olgunlaşması.
 - [x] **P2** Uygulamalara ve uygulamalardan sürükle-bırak (dosyayı tarayıcıya bırakmak): satırdan sürükle → `text/uri-list`; uygulamadan panele bırakılan dosyalar klasöre kopyalanır
 - [x] **P2** Özellikler: izinleri ve sahibi değiştirme, klasör boyutu
 - [ ] **P3** Küçük resimli ızgara görünümü, sekmeler ya da çift bölme
-- [ ] **P3** Ağ konumları (sftp, smb) `gio mount` ile
+- [x] **P3** Ağ konumları (sftp, smb) `gio mount` ile: dosyalarda yerlerde `c` sunucuya bağlanır (şifre maskeli,
+  yanlış şifre yakalanır), `⇄` ile listelenir, `u` ayırır
 
 ### Resim görüntüleyici
 - [x] **P2** Döndürme ve çevirme, duvar kâğıdı yapma
@@ -116,5 +117,6 @@ Kodda var, gerçek oturumda henüz denenmedi. Sorun çıkanları bildir, düzelt
 - [ ] VR gözlüğü kiralama (drm-lease, Monado/SteamVR)
 - [ ] VRR (`vrr = "games"`): tam ekran oyunda monitörün değişken yenilemeye geçmesi
 - [ ] Çoklu ekranda NaNDM giriş ekranı
+- [ ] Dosyalar → `c` ile gerçek bir sftp/smb sunucusuna bağlanma (gvfs-backends ve gvfs-fuse kurulu olmalı)
 - [ ] Girişte gnome-keyring açılması, polkit şifre penceresi, gece ışığı (gamma)
 - [ ] Panodaki hızlı ayarlarla wifi ve bluetooth aç/kapat

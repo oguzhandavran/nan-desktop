@@ -835,9 +835,12 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
             Input::Rename => crate::i18n::t("rename to: ").to_string(),
             Input::NewFolder => crate::i18n::t("new folder: ").to_string(),
             Input::Confirm => crate::i18n::tf("move {} to the trash? y/n ", &[&(if f.marked.is_empty() { 1 } else { f.marked.len() }).to_string()]),
+            Input::Connect => crate::i18n::t("server (sftp://, smb://, ftp://, user@host): ").to_string(),
+            Input::Password(uri) => crate::i18n::tf("password for {} (empty for key or guest): ", &[uri]),
         };
+        let shown = if matches!(kind, Input::Password(_)) { "•".repeat(text.chars().count()) } else { text.clone() };
         let x = g.text(r.x + 3, y, &label, FG, None, right_edge);
-        let x = g.text(x, y, text, ACCENT, None, right_edge);
+        let x = g.text(x, y, &shown, ACCENT, None, right_edge);
         g.put_bg(x, y, ' ', BG, ACCENT);
     } else if let Some(p) = f.progress.lock().unwrap().clone() {
         // a copy: bar, share, amounts, speed, the file, how to stop it
@@ -885,7 +888,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     } else if f.pane == Pane::List && crate::files::in_trash(&f.dir) {
         crate::ui::hint(g, r, "r restore  d delete for good  space mark  enter open  ← up  esc close");
     } else if f.pane == Pane::Places {
-        crate::ui::hint(g, r, "enter open  u eject disk  tab back to the folder  esc close");
+        crate::ui::hint(g, r, "enter open  c connect to server  u eject / disconnect  tab back to the folder  esc close");
     } else {
         crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  s sizes  . hidden  t terminal  tab places");
     }

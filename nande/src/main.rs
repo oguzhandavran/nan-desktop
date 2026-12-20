@@ -65,6 +65,7 @@ mod lease;
 mod lock;
 mod media;
 mod net;
+mod netmount;
 mod pam;
 mod notify;
 mod overlay;
