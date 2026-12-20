@@ -39,6 +39,8 @@ pub struct Tasks {
     pub cpu_total: f32,
     pub mem_used: u64,
     pub mem_total: u64,
+    /// the last samples, oldest first: (cpu 0..1, memory 0..1)
+    pub history: std::collections::VecDeque<(f32, f32)>,
     /// pid -> cpu ticks at the last sample
     last: HashMap<i32, u64>,
     last_total: u64,
@@ -97,6 +99,7 @@ impl Tasks {
             last: HashMap::new(),
             last_total: 0,
             last_at: None,
+            history: Default::default(),
             users: users(),
             my_uid,
         };
@@ -148,6 +151,8 @@ impl Tasks {
         }
         self.last = seen;
         self.last_total = total;
+        // the first sample has nothing to compare with: no cpu numbers yet
+        let first = self.last_at.is_none();
         self.last_at = Some(Instant::now());
         // whole-machine numbers
         let busy: f32 = procs.iter().map(|p| p.cpu).sum::<f32>() / ncpu;
@@ -162,6 +167,13 @@ impl Tasks {
             };
             self.mem_total = get("MemTotal:");
             self.mem_used = self.mem_total.saturating_sub(get("MemAvailable:"));
+        }
+        if !first {
+            let mem = if self.mem_total > 0 { self.mem_used as f32 / self.mem_total as f32 } else { 0.0 };
+            self.history.push_back((self.cpu_total / 100.0, mem));
+            while self.history.len() > 120 {
+                self.history.pop_front();
+            }
         }
         self.procs = procs;
         self.resort();

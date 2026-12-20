@@ -262,10 +262,24 @@ fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
     let mem_frac = if t.mem_total > 0 { t.mem_used as f32 / t.mem_total as f32 } else { 0.0 };
     let gb = |b: u64| b as f64 / 1024.0 / 1024.0 / 1024.0;
     bar(g, left + inner / 2, r.y + 1, "mem ", mem_frac, &format!("{:.1}/{:.1}G", gb(t.mem_used), gb(t.mem_total)), half);
-    crate::ui::rule(g, r, r.y + 2);
+    // the last minutes as a sparkline under each bar, newest on the right
+    let spark = |g: &mut Grid, x: i32, width: i32, pick: &dyn Fn(&(f32, f32)) -> f32| {
+        const STEPS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+        let n = width.max(1) as usize;
+        let skip = t.history.len().saturating_sub(n);
+        let pad = n.saturating_sub(t.history.len()) as i32;
+        for (i, s) in t.history.iter().skip(skip).enumerate() {
+            let v = pick(s).clamp(0.0, 1.0);
+            let color = if v > 0.85 { RED } else if v > 0.6 { ORANGE_C } else { DIM_TEXT };
+            g.put(x + pad + i as i32, r.y + 2, STEPS[((v * 7.0).round() as usize).min(7)], color);
+        }
+    };
+    spark(g, left + 5, half, &|s| s.0);
+    spark(g, left + inner / 2 + 5, half, &|s| s.1);
+    crate::ui::rule(g, r, r.y + 3);
 
     // columns
-    let y0 = r.y + 3;
+    let y0 = r.y + 4;
     let col_pid = left;
     let col_user = left + 8;
     let col_cpu = left + 19;
@@ -282,7 +296,7 @@ fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
         g.text(x, y0, &label, color, None, right);
     }
     let shown = t.shown();
-    let rows = (r.h - 7).max(1) as usize;
+    let rows = (r.h - 8).max(1) as usize;
     let first = t.sel.saturating_sub(rows.saturating_sub(1));
     for (i, p) in shown.iter().enumerate().skip(first).take(rows) {
         let y = y0 + 1 + (i - first) as i32;
