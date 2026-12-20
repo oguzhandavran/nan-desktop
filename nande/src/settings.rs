@@ -112,6 +112,7 @@ pub const ITEMS: &[Item] = &[
     it("display", "night light warmth", "night_light.temperature", Kind::Int(4000, 1000, 6500, 250), "K"),
     it("display", "night light from", "night_light.from", Kind::Text(""), ""),
     it("display", "night light to", "night_light.to", Kind::Text(""), ""),
+    it("display", "variable refresh (vrr)", "general.vrr", Kind::Choice(&["off", "on", "games"], 0), ""),
     it("display", "screens", "", Kind::Open("displays"), ""),
     it("sound", "volume", "", Kind::Live("volume"), ""),
     it("sound", "outputs and inputs", "", Kind::Open("sound"), ""),

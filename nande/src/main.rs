@@ -47,6 +47,7 @@ mod defaults;
 mod session;
 mod shortcuts;
 mod syntax;
+mod tearing;
 mod settings;
 mod switcher;
 mod weather;

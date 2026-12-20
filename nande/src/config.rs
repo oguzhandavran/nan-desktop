@@ -145,6 +145,8 @@ pub struct General {
     pub xdg_autostart: Option<String>,
     /// Interface language: "tr", "en"; unset follows LANG.
     pub language: Option<String>,
+    /// Variable refresh rate: "off" (default), "on", or "games" (fullscreen windows).
+    pub vrr: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]

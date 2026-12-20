@@ -56,6 +56,8 @@ struct Surface {
     overlay: GridLayer,
     /// A frame is queued and waiting for vblank.
     pending: bool,
+    /// variable refresh can be switched without a modeset
+    vrr_ok: bool,
 }
 
 struct Backend {
@@ -360,9 +362,15 @@ fn add_output(
     state.gamma.dirty = true;
     tracing::info!("output {name} {}x{}@{} at {at:?} {transform:?}", wl_mode.size.w, wl_mode.size.h, wl_mode.refresh);
 
+    // VRR only where it switches without a modeset (no blank flash)
+    let vrr_ok = matches!(compositor.vrr_supported(conn.handle()), Ok(smithay::backend::drm::VrrSupport::Supported));
+    if vrr_ok {
+        tracing::info!("output {name} supports variable refresh");
+    }
     b.surfaces.insert(
         crtc,
         Surface {
+            vrr_ok,
             connector: conn.handle(),
             compositor,
             output,
@@ -490,6 +498,18 @@ fn render_all(b: &mut Backend, state: &mut Nan) {
     } = b;
     for s in surfaces.values_mut() {
         let Some(si) = state.screen_of(&s.output) else { continue };
+        if s.vrr_ok {
+            let want = state.vrr_wanted(si);
+            if want != s.compositor.vrr_enabled() {
+                match s.compositor.use_vrr(want) {
+                    Ok(()) => tracing::info!("vrr {} on {}", if want { "on" } else { "off" }, s.output.name()),
+                    Err(e) => {
+                        tracing::warn!("vrr on {}: {e:?}", s.output.name());
+                        s.vrr_ok = false;
+                    }
+                }
+            }
+        }
         if !s.pending {
             s.layer.update(state, si);
             let show_overlay = s.overlay.update_overlay(state, si);

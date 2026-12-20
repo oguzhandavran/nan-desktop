@@ -57,6 +57,7 @@ pub struct Protocols {
     /// One handle per window for ext-foreign-toplevel-list.
     pub toplevel_handles: Vec<(smithay::desktop::Window, ForeignToplevelHandle)>,
     pub fractional_scale: FractionalScaleManagerState,
+    pub tearing: smithay::reexports::wayland_server::backend::GlobalId,
     pub xdg_foreign: XdgForeignState,
     pub single_pixel: SinglePixelBufferState,
     pub bell: XdgSystemBellState,
@@ -89,6 +90,7 @@ impl Protocols {
             toplevel_list: ForeignToplevelListState::new::<Nan>(dh),
             toplevel_handles: Vec::new(),
             fractional_scale: FractionalScaleManagerState::new::<Nan>(dh),
+            tearing: crate::tearing::global(dh),
             xdg_foreign: XdgForeignState::new::<Nan>(dh),
             single_pixel: SinglePixelBufferState::new::<Nan>(dh),
             bell: XdgSystemBellState::new::<Nan>(dh),
