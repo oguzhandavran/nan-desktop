@@ -106,8 +106,9 @@ data-device, primary-selection.
 - [x] **P2** `ext-foreign-toplevel-list`: pencere listesi isteyen araçlar
 - [x] **P2** `wlr-output-management`: `wlr-randr`, `kanshi` ile ekran ayarı
 - [x] **P2** `wlr-gamma-control`: gece ışığı programları (`wlsunset`)
-- [ ] **P3** `xdg-dialog`, `xdg-toplevel-icon`, `tearing-control`, `content-type`,
-  (`xdg-foreign`, `single-pixel-buffer`, `xdg-system-bell`, `virtual-keyboard` yapıldı) `linux-drm-syncobj`, `drm-lease` (VR)
+- [x] **P3** `xdg-dialog` (modal pencereler yüzer), `xdg-toplevel-icon`, `content-type`, `alpha-modifier`,
+  `xdg-foreign`, `single-pixel-buffer`, `xdg-system-bell`, `virtual-keyboard`. Kalan: `tearing-control`,
+  `linux-drm-syncobj`, `drm-lease` (VR)
 
 ---
 

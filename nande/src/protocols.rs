@@ -63,6 +63,10 @@ pub struct Protocols {
     pub virtual_keyboard: VirtualKeyboardManagerState,
     pub layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState,
     pub presentation: smithay::wayland::presentation::PresentationState,
+    pub dialog: smithay::wayland::shell::xdg::dialog::XdgDialogState,
+    pub toplevel_icon: smithay::wayland::xdg_toplevel_icon::XdgToplevelIconManager,
+    pub content_type: smithay::wayland::content_type::ContentTypeState,
+    pub alpha_modifier: smithay::wayland::alpha_modifier::AlphaModifierState,
 }
 
 impl Protocols {
@@ -93,6 +97,10 @@ impl Protocols {
             layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState::new::<Nan>(dh),
             // CLOCK_MONOTONIC, the clock vblank times are given in
             presentation: smithay::wayland::presentation::PresentationState::new::<Nan>(dh, 1),
+            dialog: smithay::wayland::shell::xdg::dialog::XdgDialogState::new::<Nan>(dh),
+            toplevel_icon: smithay::wayland::xdg_toplevel_icon::XdgToplevelIconManager::new::<Nan>(dh),
+            content_type: smithay::wayland::content_type::ContentTypeState::new::<Nan>(dh),
+            alpha_modifier: smithay::wayland::alpha_modifier::AlphaModifierState::new::<Nan>(dh),
         }
     }
 }
@@ -324,3 +332,27 @@ smithay::delegate_xdg_system_bell!(Nan);
 smithay::delegate_virtual_keyboard_manager!(Nan);
 
 smithay::delegate_presentation!(Nan);
+
+// ── xdg-dialog: modal dialogs float over their parent ──
+
+impl smithay::wayland::shell::xdg::dialog::XdgDialogHandler for Nan {
+    fn modal_changed(&mut self, toplevel: smithay::wayland::shell::xdg::ToplevelSurface, is_modal: bool) {
+        if !is_modal {
+            return;
+        }
+        let Some((wsi, w)) = self.find_window(toplevel.wl_surface()) else { return };
+        if self.workspaces[wsi].float_rect(&w).is_none() {
+            if let Some(area) = self.screens.get(self.active).map(|s| s.work_area()) {
+                let rect = self.float_frame(&w, area);
+                self.workspaces[wsi].set_float(&w, rect);
+                self.relayout();
+            }
+        }
+    }
+}
+smithay::delegate_xdg_dialog!(Nan);
+
+impl smithay::wayland::xdg_toplevel_icon::XdgToplevelIconHandler for Nan {}
+smithay::delegate_xdg_toplevel_icon!(Nan);
+smithay::delegate_content_type!(Nan);
+smithay::delegate_alpha_modifier!(Nan);
