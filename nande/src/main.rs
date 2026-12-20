@@ -45,6 +45,7 @@ mod weather;
 mod wallpaper;
 mod grid;
 mod guard;
+mod i18n;
 mod handlers;
 mod input;
 mod launcher;

@@ -143,6 +143,8 @@ pub struct General {
     pub theme: Option<String>,
     /// XDG autostart entries to start: "off" (default), "user" or "all".
     pub xdg_autostart: Option<String>,
+    /// Interface language: "tr", "en"; unset follows LANG.
+    pub language: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]

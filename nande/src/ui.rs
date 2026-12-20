@@ -26,13 +26,13 @@ pub fn draw(g: &mut Grid, r: CellRect, title: &str, frame: Rgb) {
     g.fill(r, ' ', FG, BG);
     g.frame(r, Line::Single, frame);
     if !title.is_empty() {
-        g.text(r.x + 2, r.y, &format!(" {title} "), FG, None, r.x + r.w - 2);
+        g.text(r.x + 2, r.y, &format!(" {} ", crate::i18n::t(title)), FG, None, r.x + r.w - 2);
     }
 }
 
 /// Key hints on the bottom border: " enter pick  esc close ".
 pub fn hint(g: &mut Grid, r: CellRect, text: &str) {
-    g.text(r.x + 2, r.y + r.h - 1, &format!(" {} ", text.trim()), MID, None, r.x + r.w - 2);
+    g.text(r.x + 2, r.y + r.h - 1, &format!(" {} ", crate::i18n::t(text.trim())), MID, None, r.x + r.w - 2);
 }
 
 /// A horizontal rule inside the panel.

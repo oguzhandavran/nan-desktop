@@ -118,7 +118,7 @@ impl Nan {
         self.close_panel(panel);
         let short: String = msg.lines().next().unwrap_or("").chars().take(160).collect();
         self.toast(
-            &format!("{} crashed and was closed", panel.name()),
+            &crate::i18n::tf("{} crashed and was closed", &[crate::i18n::t(panel.name())]),
             &format!("{short}\nlog: ~/.local/state/nande/crash.log"),
             true,
         );

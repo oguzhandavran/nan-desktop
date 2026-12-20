@@ -54,11 +54,11 @@ impl Viewer {
     pub fn open(path: PathBuf) -> Result<Self, String> {
         let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
         if meta.len() > 32 * 1024 * 1024 {
-            return Err("over 32 MB: open it in an editor (e)".into());
+            return Err(crate::i18n::t("over 32 MB: open it in an editor (e)").into());
         }
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
         if bytes.iter().take(8192).any(|b| *b == 0) {
-            return Err("not a text file".into());
+            return Err(crate::i18n::t("not a text file").into());
         }
         let text = String::from_utf8_lossy(&bytes);
         let lines = text.lines().map(|l| l.replace('\t', "    ")).collect();
@@ -400,9 +400,9 @@ pub fn when(t: Option<SystemTime>) -> String {
     let dt: chrono::DateTime<chrono::Local> = t.into();
     let now = chrono::Local::now();
     if chrono::Datelike::year(&dt) == chrono::Datelike::year(&now) {
-        dt.format("%d %b %H:%M").to_string().to_lowercase()
+        crate::i18n::date(&dt.format("%d %b %H:%M").to_string()).to_lowercase()
     } else {
-        dt.format("%d %b  %Y").to_string().to_lowercase()
+        crate::i18n::date(&dt.format("%d %b  %Y").to_string()).to_lowercase()
     }
 }
 
@@ -519,7 +519,7 @@ impl Files {
         self.reload();
         let (root, hidden) = (self.dir.clone(), self.hidden);
         let (found, stale, status, gens) = (self.found.clone(), self.stale.clone(), self.status.clone(), self.find_gen.clone());
-        *status.lock().unwrap() = Some((format!("finding '{text}'.."), false));
+        *status.lock().unwrap() = Some((crate::i18n::tf("finding '{}'..", &[&text]), false));
         std::thread::spawn(move || {
             let needle = text.to_lowercase();
             let mut stack = vec![root.clone()];
@@ -565,8 +565,8 @@ impl Files {
                 }
             }
             if gens.load(Ordering::SeqCst) == gen {
-                let more = if hits >= 2000 || seen >= 500_000 { " (stopped early)" } else { "" };
-                *status.lock().unwrap() = Some((format!("{hits} found for '{text}'{more}   esc back to the folder"), false));
+                let more = if hits >= 2000 || seen >= 500_000 { crate::i18n::t(" (stopped early)") } else { "" };
+                *status.lock().unwrap() = Some((crate::i18n::tf("{} found for '{}'{}   esc back to the folder", &[&hits.to_string(), &text, more]), false));
                 *stale.lock().unwrap() = true;
             }
         });
@@ -599,7 +599,7 @@ impl Files {
         self.marked.clear();
         self.reload();
         // keep the newest-first order: reload sorted nothing, the list is as found
-        *self.status.lock().unwrap() = Some((format!("{n} recent files   esc back"), false));
+        *self.status.lock().unwrap() = Some((crate::i18n::tf("{} recent files   esc back", &[&n.to_string()]), false));
     }
 
     /// Leave the find results for the plain folder.
@@ -691,7 +691,7 @@ impl Files {
         if in_trash(&self.dir) {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             if let (Some(from), Some(slot)) = (trashed_from(&name), lines.get_mut(1)) {
-                *slot = format!("from {}", from.display());
+                *slot = crate::i18n::tf("from {}", &[&from.display().to_string()]);
             }
         }
         *self.preview.borrow_mut() = Some((path, lines.clone()));
@@ -722,7 +722,7 @@ fn owner_and_mode(meta: &std::fs::Metadata) -> String {
 }
 
 fn preview(path: &Path, max: usize) -> Vec<String> {
-    let Ok(meta) = std::fs::metadata(path) else { return vec!["(unreadable)".into()] };
+    let Ok(meta) = std::fs::metadata(path) else { return vec![crate::i18n::t("(unreadable)").into()] };
     if meta.is_dir() {
         let mut v: Vec<String> = match std::fs::read_dir(path) {
             Ok(rd) => rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect(),
@@ -730,7 +730,7 @@ fn preview(path: &Path, max: usize) -> Vec<String> {
         };
         v.sort_by_key(|n| n.to_lowercase());
         let n = v.len();
-        let mut out = vec![format!("{n} items   {}", owner_and_mode(&meta))];
+        let mut out = vec![crate::i18n::tf("{} items   {}", &[&n.to_string(), &owner_and_mode(&meta)])];
         out.push(String::new());
         out.extend(v.into_iter().take(max.saturating_sub(2)));
         return out;
@@ -977,7 +977,7 @@ impl Nan {
     fn files_worker(&mut self, label: &str, job: impl FnOnce() -> Result<String, String> + Send + 'static) {
         let Some(f) = self.files.as_ref() else { return };
         let (status, stale) = (f.status.clone(), f.stale.clone());
-        *status.lock().unwrap() = Some((format!("{label}.."), false));
+        *status.lock().unwrap() = Some((format!("{}..", crate::i18n::t(label)), false));
         std::thread::spawn(move || {
             let r = job();
             *status.lock().unwrap() = Some(match r {
@@ -1089,7 +1089,7 @@ impl Nan {
                     // d: also make it the default for this type
                     if sym == Keysym::d {
                         let ok = crate::launcher::xdg_mime(&["default", &format!("{}.desktop", app.id), &mime]).is_some();
-                        f.say(if ok { format!("{} opens {mime} from now on", app.name) } else { "xdg-mime failed".into() }, !ok);
+                        f.say(if ok { crate::i18n::tf("{} opens {} from now on", &[&app.name, &mime]) } else { crate::i18n::t("xdg-mime failed").into() }, !ok);
                     }
                     let cmd = crate::launcher::exec_with_file(&app.exec, &path);
                     if app.terminal {
@@ -1133,7 +1133,7 @@ impl Nan {
                                         f.reload();
                                         f.select_name(&text);
                                     }
-                                    Err(e) => f.say(format!("rename: {e}"), true),
+                                    Err(e) => f.say(crate::i18n::tf("rename: {}", &[&e.to_string()]), true),
                                 }
                             }
                         }
@@ -1144,7 +1144,7 @@ impl Nan {
                                         f.reload();
                                         f.select_name(&text);
                                     }
-                                    Err(e) => f.say(format!("new folder: {e}"), true),
+                                    Err(e) => f.say(crate::i18n::tf("new folder: {}", &[&e.to_string()]), true),
                                 }
                             }
                         }
@@ -1168,7 +1168,7 @@ impl Nan {
                             for p in &targets {
                                 purge(p).map_err(|e| format!("{}: {e}", p.display()))?;
                             }
-                            Ok(format!("{} deleted for good", targets.len()))
+                            Ok(crate::i18n::tf("{} deleted for good", &[&targets.len().to_string()]))
                         });
                     }
                 }
@@ -1182,7 +1182,7 @@ impl Nan {
                             for p in &targets {
                                 trash(p).map_err(|e| format!("{}: {e}", p.display()))?;
                             }
-                            Ok(format!("{} moved to the trash", targets.len()))
+                            Ok(crate::i18n::tf("{} moved to the trash", &[&targets.len().to_string()]))
                         });
                     }
                 }
@@ -1286,13 +1286,13 @@ impl Nan {
                 Some('-') => f.back(),
                 Some('c') | Some('y') => {
                     let t = f.targets();
-                    f.say(format!("{} copied", t.len()), false);
+                    f.say(crate::i18n::tf("{} copied", &[&t.len().to_string()]), false);
                     f.clip = Some((t, false));
                     f.marked.clear();
                 }
                 Some('x') => {
                     let t = f.targets();
-                    f.say(format!("{} cut", t.len()), false);
+                    f.say(crate::i18n::tf("{} cut", &[&t.len().to_string()]), false);
                     f.clip = Some((t, true));
                     f.marked.clear();
                 }
@@ -1313,7 +1313,7 @@ impl Nan {
                             };
                             r.map_err(|e| format!("{}: {e}", p.display()))?;
                         }
-                        Ok(format!("{} {}", paths.len(), if cut { "moved" } else { "copied" }))
+                        Ok(crate::i18n::tf(if cut { "{} moved" } else { "{} copied" }, &[&paths.len().to_string()]))
                     });
                 }
                 Some('d') | Some('D') => {
@@ -1335,8 +1335,8 @@ impl Nan {
                                 last = restore(p).map_err(|e| format!("{}: {e}", p.display()))?;
                             }
                             Ok(match targets.len() {
-                                1 => format!("restored to {}", last.display()),
-                                n => format!("{n} restored"),
+                                1 => crate::i18n::tf("restored to {}", &[&last.display().to_string()]),
+                                n => crate::i18n::tf("{} restored", &[&n.to_string()]),
                             })
                         });
                     }
@@ -1367,7 +1367,7 @@ impl Nan {
                         (Some(file), Some(stem)) => {
                             self.files_worker("extracting", move || {
                                 let to = extract(&file, &dir, &stem)?;
-                                Ok(format!("extracted {}", to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))
+                                Ok(crate::i18n::tf("extracted {}", &[&to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]))
                             });
                         }
                         _ => {
@@ -1380,7 +1380,7 @@ impl Nan {
                                 let mut args: Vec<std::ffi::OsString> = vec!["-a".into(), "-cf".into(), out.clone().into_os_string(), "-C".into(), dir.clone().into_os_string(), "--".into()];
                                 args.extend(targets.iter().filter_map(|p| p.file_name().map(|n| n.to_os_string())));
                                 bsdtar(&args)?;
-                                Ok(format!("packed into {}", out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))
+                                Ok(crate::i18n::tf("packed into {}", &[&out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]))
                             });
                         }
                     }
@@ -1390,7 +1390,7 @@ impl Nan {
                     let paths: Vec<String> = f.targets().iter().map(|p| p.to_string_lossy().into_owned()).collect();
                     if !paths.is_empty() {
                         let text = paths.join("\n");
-                        f.say(if paths.len() == 1 { format!("copied {text}") } else { format!("{} paths copied", paths.len()) }, false);
+                        f.say(if paths.len() == 1 { crate::i18n::tf("copied {}", &[&text]) } else { crate::i18n::tf("{} paths copied", &[&paths.len().to_string()]) }, false);
                         self.spawn(&["wl-copy".into(), "--".into(), text]);
                     }
                 }
@@ -1398,9 +1398,9 @@ impl Nan {
                 Some('b') | Some('B') => {
                     let dir = f.dir.clone();
                     match toggle_bookmark(&dir) {
-                        Ok(true) => f.say(format!("{} bookmarked", dir.display()), false),
-                        Ok(false) => f.say(format!("{} no longer bookmarked", dir.display()), false),
-                        Err(e) => f.say(format!("bookmark: {e}"), true),
+                        Ok(true) => f.say(crate::i18n::tf("{} bookmarked", &[&dir.display().to_string()]), false),
+                        Ok(false) => f.say(crate::i18n::tf("{} no longer bookmarked", &[&dir.display().to_string()]), false),
+                        Err(e) => f.say(crate::i18n::tf("bookmark: {}", &[&e.to_string()]), true),
                     }
                 }
                 // open with: pick an app for this file type
@@ -1420,7 +1420,7 @@ impl Nan {
                         }
                     }
                     if apps.is_empty() {
-                        f.say(format!("no app opens {mime}"), true);
+                        f.say(crate::i18n::tf("no app opens {}", &[&mime]), true);
                     } else {
                         f.open_with = Some(OpenWith { path, mime, apps, sel: 0 });
                     }

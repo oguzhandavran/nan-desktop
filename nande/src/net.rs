@@ -386,21 +386,21 @@ fn finish(slot: &Slot, r: Result<String, String>) {
 /// Run an action on a worker thread.
 pub fn act(slot: Slot, op: Op) {
     let label = match &op {
-        Op::WifiPower(true) => "turning wifi on".to_string(),
-        Op::WifiPower(false) => "turning wifi off".to_string(),
-        Op::WifiRescan => "scanning".to_string(),
-        Op::Connect { ssid, .. } => format!("connecting to {ssid}"),
-        Op::Disconnect(s) => format!("disconnecting {s}"),
-        Op::Up(s) => format!("connecting {s}"),
-        Op::Forget(s) => format!("forgetting {s}"),
-        Op::BtPower(true) => "turning bluetooth on".to_string(),
-        Op::BtPower(false) => "turning bluetooth off".to_string(),
-        Op::BtScan => "looking for devices".to_string(),
-        Op::BtConnect(_) => "connecting".to_string(),
-        Op::BtDisconnect(_) => "disconnecting".to_string(),
-        Op::BtPair(_) => "pairing".to_string(),
-        Op::BtRemove(_) => "removing".to_string(),
-        Op::AudioDefault { .. } => "switching output".to_string(),
+        Op::WifiPower(true) => crate::i18n::t("turning wifi on").to_string(),
+        Op::WifiPower(false) => crate::i18n::t("turning wifi off").to_string(),
+        Op::WifiRescan => crate::i18n::t("scanning").to_string(),
+        Op::Connect { ssid, .. } => crate::i18n::tf("connecting to {}", &[ssid]),
+        Op::Disconnect(s) => crate::i18n::tf("disconnecting {}", &[s]),
+        Op::Up(s) => crate::i18n::tf("connecting {}", &[s]),
+        Op::Forget(s) => crate::i18n::tf("forgetting {}", &[s]),
+        Op::BtPower(true) => crate::i18n::t("turning bluetooth on").to_string(),
+        Op::BtPower(false) => crate::i18n::t("turning bluetooth off").to_string(),
+        Op::BtScan => crate::i18n::t("looking for devices").to_string(),
+        Op::BtConnect(_) => crate::i18n::t("connecting").to_string(),
+        Op::BtDisconnect(_) => crate::i18n::t("disconnecting").to_string(),
+        Op::BtPair(_) => crate::i18n::t("pairing").to_string(),
+        Op::BtRemove(_) => crate::i18n::t("removing").to_string(),
+        Op::AudioDefault { .. } => crate::i18n::t("switching output").to_string(),
         Op::AudioVolume { .. } | Op::AudioMute { .. } | Op::AudioPort { .. } => String::new(),
     };
     // quick audio tweaks: no busy line, no message, just a fresh poll
@@ -443,7 +443,7 @@ pub fn act(slot: Slot, op: Op) {
                     let _ = run("rfkill", &["unblock", "wlan"]);
                 }
                 run("nmcli", &["radio", "wifi", if on { "on" } else { "off" }])
-                    .map(|_| format!("wifi {}", if on { "on" } else { "off" }))
+                    .map(|_| crate::i18n::t(if on { "wifi on" } else { "wifi off" }).to_string())
             }
             Op::WifiRescan => {
                 let r = run("nmcli", &["device", "wifi", "rescan"]);
@@ -466,7 +466,7 @@ pub fn act(slot: Slot, op: Op) {
                 if r.is_err() && !known {
                     let _ = run("nmcli", &["connection", "delete", "id", &ssid]);
                 }
-                r.map(|_| format!("connected to {ssid}"))
+                r.map(|_| crate::i18n::tf("connected to {}", &[&ssid]))
             }
             Op::Disconnect(ssid) => run("nmcli", &["connection", "down", "id", &ssid]).map(|_| format!("{ssid} disconnected")),
             Op::Forget(ssid) => run("nmcli", &["connection", "delete", "id", &ssid]).map(|_| format!("{ssid} forgotten")),
@@ -476,7 +476,7 @@ pub fn act(slot: Slot, op: Op) {
                     let _ = run("rfkill", &["unblock", "bluetooth"]);
                 }
                 run("bluetoothctl", &["power", if on { "on" } else { "off" }])
-                    .map(|_| format!("bluetooth {}", if on { "on" } else { "off" }))
+                    .map(|_| crate::i18n::t(if on { "bluetooth on" } else { "bluetooth off" }).to_string())
             }
             Op::BtScan => {
                 // poll while discovery runs so devices show up as they are found
@@ -501,7 +501,7 @@ pub fn act(slot: Slot, op: Op) {
             Op::BtPair(mac) => run("bluetoothctl", &["pair", &mac])
                 .and_then(|_| run("bluetoothctl", &["trust", &mac]))
                 .and_then(|_| run("bluetoothctl", &["connect", &mac]))
-                .map(|_| "paired and connected".to_string()),
+                .map(|_| crate::i18n::t("paired and connected").to_string()),
             Op::BtRemove(mac) => run("bluetoothctl", &["remove", &mac]).map(|_| "device removed".to_string()),
             Op::AudioDefault { name, input } => {
                 let (set, list, mv) = if input {
@@ -518,7 +518,7 @@ pub fn act(slot: Slot, op: Op) {
                     {
                         let _ = run("pactl", &[mv, id, &name]);
                     }
-                    format!("{} switched", if input { "input" } else { "output" })
+                    crate::i18n::t(if input { "input switched" } else { "output switched" }).to_string()
                 })
             }
             Op::AudioPort { name, input, port } => {

@@ -212,7 +212,7 @@ fn fetch(city: &str) -> Result<Weather, String> {
             let name = t
                 .as_str()
                 .and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
-                .map(|dt| if i == 0 { "Today".to_string() } else { dt.format("%a").to_string() })
+                .map(|dt| if i == 0 { crate::i18n::t("Today").to_string() } else { crate::i18n::date(&dt.format("%a").to_string()) })
                 .unwrap_or_default();
             (
                 name,

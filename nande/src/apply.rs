@@ -45,6 +45,7 @@ impl Nan {
 
     /// Push settings into the seat and devices. `old` = previous config (None at start).
     pub fn apply_config(&mut self, old: Option<&Config>) {
+        crate::i18n::set(&crate::i18n::detect(self.config.general.language.as_deref()));
         let theme_changed = old.is_some_and(|o| o.general.theme != self.config.general.theme);
         if theme_changed {
             if let Err(e) = crate::theme::set(self.config.general.theme.as_deref()) {
@@ -230,8 +231,8 @@ impl Nan {
         self.notification(notify::Msg::Show(notify::Notification {
             id,
             app: "nande".into(),
-            summary: summary.into(),
-            body: body.into(),
+            summary: crate::i18n::t(summary).into(),
+            body: crate::i18n::t(body).into(),
             critical,
             created: std::time::Instant::now(),
             expires: Some(std::time::Instant::now() + std::time::Duration::from_secs(if critical || !actions.is_empty() { 12 } else { 5 })),

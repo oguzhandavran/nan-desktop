@@ -185,7 +185,7 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
     x = g.text(x + 1, 0, "│", LINE, None, cols);
 
     // right side, built from the edge inwards
-    let clock = chrono::Local::now().format("%a %d %b  %H:%M").to_string().to_lowercase();
+    let clock = crate::i18n::date(&chrono::Local::now().format("%a %d %b  %H:%M").to_string()).to_lowercase();
     let cx = cols - 1 - clock.chars().count() as i32;
     g.text(cx, 0, &clock, TEXT, None, cols);
     hits.push((si, cx - 1, cols, BarHit::Clock));
@@ -384,7 +384,7 @@ fn empty_workspace(g: &mut Grid, state: &Nan, ws: usize) {
     for xx in cx..cx + tw {
         g.put(xx, ry, '·', FAINT);
     }
-    let date = now.format("%a  %d %b %Y").to_string().to_lowercase();
+    let date = crate::i18n::date(&now.format("%a  %d %b %Y").to_string()).to_lowercase();
     g.text(cx, ry + 1, &date, TEXT, None, cx + tw);
     let week = now.format("week %V").to_string();
     g.text(cx + tw - week.chars().count() as i32, ry + 1, &week, SUBTLE, None, cx + tw);

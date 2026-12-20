@@ -84,7 +84,7 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         }
     }
     if state.color_pick && !state.captures_pending_pick() {
-        let hint = " click a pixel to copy its color   esc: cancel ";
+        let hint = crate::i18n::t(" click a pixel to copy its color   esc: cancel ");
         let w = hint.chars().count() as i32;
         let x = (g.cols - w) / 2;
         let r = CellRect::new(x - 1, 2, w + 2, 3);
@@ -183,14 +183,14 @@ fn viewer(g: &mut Grid, r: CellRect, v: &crate::files::Viewer) {
     crate::ui::rule(g, r, bottom);
     let y = bottom + 1;
     if v.typing {
-        let x = g.text(r.x + 3, y, "search: ", FG, None, right);
+        let x = g.text(r.x + 3, y, crate::i18n::t("search: "), FG, None, right);
         let x = g.text(x, y, v.search.as_deref().unwrap_or(""), ACCENT, None, right);
         g.put_bg(x, y, ' ', BG, ACCENT);
     } else {
         let name = v.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let pct = if v.lines.len() <= rows { 100 } else { ((v.top + rows).min(v.lines.len()) * 100 / v.lines.len()) as i32 };
-        let found = if v.search.is_some() { format!("   {} matches", v.hits.len()) } else { String::new() };
-        g.text(r.x + 3, y, &format!("{name}   {} lines   {pct}%{found}", v.lines.len()), MID, None, right);
+        let found = if v.search.is_some() { crate::i18n::tf("   {} matches", &[&v.hits.len().to_string()]) } else { String::new() };
+        g.text(r.x + 3, y, &crate::i18n::tf("{}   {} lines   {}%{}", &[&name.to_string(), &v.lines.len().to_string(), &pct.to_string(), &found]), MID, None, right);
     }
     crate::ui::hint(g, r, "j/k scroll  space/b page  g/G ends  / search  n/N next  e edit  E $EDITOR  esc back");
 }
@@ -214,10 +214,10 @@ fn displays_panel(g: &mut Grid, d: &crate::displays::Displays) {
             let val = match fi {
                 0 => row.modes.get(row.mode).map(|m| mode_label(*m)).unwrap_or_else(|| "-".into()),
                 1 => ROTATIONS[row.rotation].to_string(),
-                2 => PLACES[row.place].to_string(),
-                _ => if row.on { "on".into() } else { "off".into() },
+                2 => crate::i18n::t(PLACES[row.place]).to_string(),
+                _ => crate::i18n::t(if row.on { "on" } else { "off" }).into(),
             };
-            let x = g.text(left + 2, y, field, if sel { FG } else { MID }, None, right);
+            let x = g.text(left + 2, y, crate::i18n::t(field), if sel { FG } else { MID }, None, right);
             let _ = x;
             let vx = left + 14;
             if sel {
@@ -233,9 +233,9 @@ fn displays_panel(g: &mut Grid, d: &crate::displays::Displays) {
     let sy = r.y + r.h - 2;
     if let Some((t, _)) = &d.pending {
         let left_s = REVERT_SECS.saturating_sub(t.elapsed().as_secs());
-        g.text(left, sy, &format!("keep these settings?  enter keep  esc go back  ({left_s})"), ORANGE_C, None, right);
+        g.text(left, sy, &crate::i18n::tf("keep these settings?  enter keep  esc go back  ({})", &[&left_s.to_string()]), ORANGE_C, None, right);
     } else if let Some((m, err)) = &d.status {
-        g.text(left, sy, m, if *err { RED } else { MID }, None, right);
+        g.text(left, sy, crate::i18n::t(m), if *err { RED } else { MID }, None, right);
     }
     crate::ui::hint(g, r, "up/down field  left/right change  enter apply  esc close");
 }
@@ -295,7 +295,7 @@ fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
     let head = |s: Sort, label: &str| -> (String, Rgb) { (label.to_string(), if t.sort == s { ACCENT } else { MID }) };
     for (x, (label, color)) in [
         (col_pid, head(Sort::Pid, "pid")),
-        (col_user, ("user".to_string(), MID)),
+        (col_user, (crate::i18n::t("user").to_string(), MID)),
         (col_cpu, head(Sort::Cpu, " cpu%")),
         (col_mem, head(Sort::Mem, "    mem")),
         (col_name, head(Sort::Name, "command")),
@@ -335,17 +335,17 @@ fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
     crate::ui::rule(g, r, y - 1);
     if let Some((pid, sig)) = t.confirm {
         let name = t.procs.iter().find(|p| p.pid == pid).map(|p| p.name.clone()).unwrap_or_default();
-        let how = if sig == 9 { "force end (KILL)" } else { "end" };
-        g.text(left, y, &format!("{how} {name} ({pid})? y/n"), ORANGE_C, None, right);
+        let how = crate::i18n::t(if sig == 9 { "force end (KILL)" } else { "end" });
+        g.text(left, y, &crate::i18n::tf("{} {} ({})? y/n", &[how, &name.to_string(), &pid.to_string()]), ORANGE_C, None, right);
     } else if t.typing || !t.filter.is_empty() {
-        let x = g.text(left, y, "filter: ", FG, None, right);
+        let x = g.text(left, y, crate::i18n::t("filter: "), FG, None, right);
         let x = g.text(x, y, &t.filter, ACCENT, None, right);
         if t.typing {
             g.put_bg(x, y, ' ', BG, ACCENT);
         }
     } else {
-        let scope = if t.mine_only { "mine" } else { "all users" };
-        let msg = t.status.clone().unwrap_or_else(|| format!("{} processes, {scope}", shown.len()));
+        let scope = crate::i18n::t(if t.mine_only { "mine" } else { "all users" });
+        let msg = t.status.clone().unwrap_or_else(|| crate::i18n::tf("{} processes, {}", &[&shown.len().to_string(), scope]));
         g.text(left, y, &msg, MID, None, right);
     }
     crate::ui::hint(g, r, "x end  X kill  c/m/p/n sort  / filter  u mine/all  esc close");
@@ -365,13 +365,13 @@ fn image_caption(g: &mut Grid, state: &Nan, v: &crate::imageview::ImageView) {
         let pct = (v.zoom.unwrap_or_else(|| v.fit(screen)) * 100.0).round();
         info.push_str(&format!("  {}×{}  {pct}%", l.orig.0, l.orig.1));
     } else if let Some(e) = &v.error {
-        info.push_str(&format!("  cannot show it: {e}"));
+        info.push_str(&crate::i18n::tf("  cannot show it: {}", &[&e.to_string()]));
     } else {
-        info.push_str("  loading…");
+        info.push_str(crate::i18n::t("  loading…"));
     }
     g.fill(CellRect::new(0, y, g.cols, 1), ' ', FG, BG);
     let x = g.text(0, y, &info, FG, Some(BG), g.cols);
-    let keys = "←/→ previous/next  +/- zoom  0 fit  1 actual size  d trash  esc close ";
+    let keys = crate::i18n::t("←/→ previous/next  +/- zoom  0 fit  1 actual size  d trash  esc close ");
     let kx = (g.cols - keys.chars().count() as i32).max(x + 2);
     g.text(kx, y, keys, MID, Some(BG), g.cols);
 }
@@ -394,7 +394,7 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
     if e.dirty {
         g.text(x + 1, r.y + 1, "●", FG, None, right);
     }
-    let pos = format!("ln {}, col {}  {} lines", e.cur.0 + 1, disp(&e.lines[e.cur.0], e.cur.1) + 1, e.lines.len());
+    let pos = crate::i18n::tf("ln {}, col {}  {} lines", &[&(e.cur.0 + 1).to_string(), &(disp(&e.lines[e.cur.0], e.cur.1) + 1).to_string(), &e.lines.len().to_string()]);
     g.text(right - pos.chars().count() as i32, r.y + 1, &pos, MID, None, right);
     crate::ui::rule(g, r, r.y + 2);
 
@@ -472,10 +472,10 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
     match &e.prompt {
         Some(p) => {
             let (label, text) = match p {
-                Prompt::Find(t) => ("find: ", t),
-                Prompt::Goto(t) => ("go to line: ", t),
-                Prompt::SaveAs(t) => ("save as: ", t),
-                Prompt::Recover(when) => ("unsaved text from ", when),
+                Prompt::Find(t) => (crate::i18n::t("find: "), t),
+                Prompt::Goto(t) => (crate::i18n::t("go to line: "), t),
+                Prompt::SaveAs(t) => (crate::i18n::t("save as: "), t),
+                Prompt::Recover(when) => (crate::i18n::t("unsaved text from "), when),
             };
             let x = g.text(r.x + 3, by, label, ACCENT, None, right);
             let x = g.text(x, by, text, FG, None, right);
@@ -485,14 +485,15 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
                 Prompt::Recover(_) => "enter restore  esc discard",
                 _ => "enter ok  esc cancel",
             };
+            let tip = crate::i18n::t(tip);
             g.text(right - tip.chars().count() as i32, by, tip, MID, None, right);
         }
         None => match &e.message {
             Some((m, bad)) => {
-                g.text(r.x + 3, by, m, if *bad { RED } else { ACCENT }, None, right);
+                g.text(r.x + 3, by, crate::i18n::t(m), if *bad { RED } else { ACCENT }, None, right);
             }
             None => {
-                g.text(r.x + 3, by, "ctrl+s save  ctrl+z/y undo/redo  ctrl+f find  ctrl+g line  ctrl+k cut line  ctrl+d duplicate  esc close", MID, None, right);
+                g.text(r.x + 3, by, crate::i18n::t("ctrl+s save  ctrl+z/y undo/redo  ctrl+f find  ctrl+g line  ctrl+k cut line  ctrl+d duplicate  esc close"), MID, None, right);
             }
         },
     }
@@ -515,12 +516,12 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     };
     g.text(r.x + 3, r.y + 1, &path, ACCENT, None, right_edge);
     if let Some(text) = f.find.as_ref().filter(|_| f.filter.is_empty()) {
-        let tag = format!(" find: {text} ");
+        let tag = crate::i18n::tf(" find: {} ", &[&text.to_string()]);
         let x = right_edge - tag.chars().count() as i32;
         g.text(x, r.y + 1, &tag, BG, Some(ACCENT), right_edge);
     }
     if !f.filter.is_empty() {
-        let tag = format!(" filter: {} ", f.filter);
+        let tag = crate::i18n::tf(" filter: {} ", &[&f.filter]);
         let x = right_edge - tag.chars().count() as i32;
         g.text(x, r.y + 1, &tag, BG, Some(ACCENT), right_edge);
     }
@@ -562,7 +563,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         if sel {
             g.fill(CellRect::new(r.x + 2, y, pw, 1), ' ', BG, FG);
         }
-        g.text(r.x + 3, y, name, color, if sel { Some(FG) } else { None }, r.x + 2 + pw);
+        g.text(r.x + 3, y, crate::i18n::t(name), color, if sel { Some(FG) } else { None }, r.x + 2 + pw);
     }
 
     // the folder
@@ -595,7 +596,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         g.text(lx + lw - 13, y, &when(e.modified), dim, bg, lx + lw);
     }
     if f.shown.is_empty() {
-        let msg = if f.filter.is_empty() { "empty folder" } else { "nothing matches" };
+        let msg = crate::i18n::t(if f.filter.is_empty() { "empty folder" } else { "nothing matches" });
         g.text(lx + 1, top, msg, MID, None, lx + lw);
     }
 
@@ -606,7 +607,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
             g.text(px, top, &e.name, FG, None, right_edge);
         }
         if let Some(o) = &f.open_with {
-            g.text(px, top + 1, &format!("open with ({})", o.mime), MID, None, right_edge);
+            g.text(px, top + 1, &crate::i18n::tf("open with ({})", &[&o.mime]), MID, None, right_edge);
             let first = o.sel.saturating_sub(rows.saturating_sub(5));
             for (i, app) in o.apps.iter().enumerate().skip(first).take(rows.saturating_sub(4)) {
                 let y = top + 3 + (i - first) as i32;
@@ -614,7 +615,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
                 if sel {
                     g.fill(CellRect::new(px, y, right_edge - px, 1), ' ', BG, FG);
                 }
-                let label = if app.default { format!("{}  (default)", app.name) } else { app.name.clone() };
+                let label = if app.default { crate::i18n::tf("{}  (default)", &[&app.name]) } else { app.name.clone() };
                 g.text(px + 1, y, &label, if sel { BG } else { FG }, if sel { Some(FG) } else { None }, right_edge);
             }
         }
@@ -624,7 +625,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
                 Some(pic) => half_blocks(g, CellRect::new(px, top + 2, right_edge - px, rows as i32 - 2), &pic),
                 None => {
                     let failed = f.picture.lock().unwrap().failed;
-                    g.text(px, top + 2, if failed { "cannot read this picture" } else { "loading.." }, MID, None, right_edge);
+                    g.text(px, top + 2, crate::i18n::t(if failed { "cannot read this picture" } else { "loading.." }), MID, None, right_edge);
                 }
             }
         }
@@ -640,12 +641,12 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     let y = bottom + 1;
     if let Some((kind, text)) = &f.input {
         let label = match kind {
-            Input::Filter => "filter: ".to_string(),
-            Input::Find => "find below this folder: ".to_string(),
-            Input::Purge => format!("delete {} for good? y/n ", if f.marked.is_empty() { 1 } else { f.marked.len() }),
-            Input::Rename => "rename to: ".to_string(),
-            Input::NewFolder => "new folder: ".to_string(),
-            Input::Confirm => format!("move {} to the trash? y/n ", if f.marked.is_empty() { 1 } else { f.marked.len() }),
+            Input::Filter => crate::i18n::t("filter: ").to_string(),
+            Input::Find => crate::i18n::t("find below this folder: ").to_string(),
+            Input::Purge => crate::i18n::tf("delete {} for good? y/n ", &[&(if f.marked.is_empty() { 1 } else { f.marked.len() }).to_string()]),
+            Input::Rename => crate::i18n::t("rename to: ").to_string(),
+            Input::NewFolder => crate::i18n::t("new folder: ").to_string(),
+            Input::Confirm => crate::i18n::tf("move {} to the trash? y/n ", &[&(if f.marked.is_empty() { 1 } else { f.marked.len() }).to_string()]),
         };
         let x = g.text(r.x + 3, y, &label, FG, None, right_edge);
         let x = g.text(x, y, text, ACCENT, None, right_edge);
@@ -655,9 +656,9 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     } else {
         let n = f.shown.len();
         let info = match (&f.clip, f.marked.len()) {
-            (_, m) if m > 0 => format!("{n} items, {m} marked"),
-            (Some((c, cut)), _) => format!("{n} items   {} {} (v pastes)", c.len(), if *cut { "cut" } else { "copied" }),
-            _ => format!("{n} items"),
+            (_, m) if m > 0 => crate::i18n::tf("{} items, {} marked", &[&n.to_string(), &m.to_string()]),
+            (Some((c, cut)), _) => crate::i18n::tf("{} items   {} {} (v pastes)", &[&n.to_string(), &c.len().to_string(), crate::i18n::t(if *cut { "cut" } else { "copied" })]),
+            _ => crate::i18n::tf("{} items", &[&n.to_string()]),
         };
         g.text(r.x + 3, y, &info, MID, None, right_edge);
     }
@@ -702,14 +703,14 @@ fn settings_panel(g: &mut Grid, state: &Nan, s: &crate::settings::Settings) {
         if on {
             g.fill(CellRect::new(sx, y, side_w, 1), ' ', BG, ACCENT);
         }
-        g.text(sx + 1, y, name, if on { BG } else { FG }, on.then_some(ACCENT), sx + side_w);
+        g.text(sx + 1, y, crate::i18n::t(name), if on { BG } else { FG }, on.then_some(ACCENT), sx + side_w);
         hits.push((CellRect::new(sx, y, side_w, 1), *first, false));
     }
 
     // the section's items on the right
     let left = sx + side_w + 2;
     let right = r.x + r.w - 3;
-    g.text(left, r.y + 2, current, ACCENT, None, right);
+    g.text(left, r.y + 2, crate::i18n::t(current), ACCENT, None, right);
     let label_w = 22;
     let vx = left + label_w + 1;
     let first = secs.iter().find(|x| x.0 == current).map(|x| x.1).unwrap_or(0);
@@ -726,7 +727,7 @@ fn settings_panel(g: &mut Grid, state: &Nan, s: &crate::settings::Settings) {
         if sel {
             g.fill(CellRect::new(left - 1, y, right - left + 2, 1), ' ', BG, FG);
         }
-        g.text(left, y, item.label, fg, bg, vx);
+        g.text(left, y, crate::i18n::t(item.label), fg, bg, vx);
         let editing = sel && s.input.is_some();
         let (shown, frac) = match item.kind {
             Kind::Live(name) => state.live_value(name),
@@ -740,23 +741,23 @@ fn settings_panel(g: &mut Grid, state: &Nan, s: &crate::settings::Settings) {
                 let ch = if t == k { '●' } else { '─' };
                 g.put_bg(vx + t, y, ch, if sel { BG } else if t <= k { ACCENT } else { DIM }, bg.unwrap_or(BG));
             }
-            g.text(vx + w + 2, y, shown, if sel { BG } else { MID }, bg, right);
+            g.text(vx + w + 2, y, crate::i18n::t(shown), if sel { BG } else { MID }, bg, right);
         };
         match (item.kind, frac) {
             (Kind::Int(..) | Kind::Float(..) | Kind::Live(_), Some(f)) if !editing => slider(g, f, &shown),
             (Kind::Bool(_), _) | (Kind::Live(_), None) if shown == "on" || shown == "off" => {
                 let on = shown == "on";
                 let c = if sel { BG } else if on { ACCENT } else { MID };
-                g.text(vx, y, if on { "[x] on" } else { "[ ] off" }, c, bg, right);
+                g.text(vx, y, crate::i18n::t(if on { "[x] on" } else { "[ ] off" }), c, bg, right);
             }
             (Kind::Choice(..), _) => {
-                g.text(vx, y, &format!("< {shown} >"), if sel { BG } else { ACCENT }, bg, right);
+                g.text(vx, y, &format!("< {} >", crate::i18n::t(&shown)), if sel { BG } else { ACCENT }, bg, right);
             }
             (Kind::Info(_), _) => {
                 g.text(vx, y, &shown, if sel { BG } else { FG }, bg, right);
             }
             _ => {
-                let x = g.text(vx, y, &shown, if sel { BG } else { ACCENT }, bg, right);
+                let x = g.text(vx, y, if editing { &shown } else { crate::i18n::t(&shown) }, if sel { BG } else { ACCENT }, bg, right);
                 if editing {
                     g.put_bg(x, y, ' ', BG, ACCENT);
                 }
@@ -787,13 +788,13 @@ fn polkit_dialog(g: &mut Grid, d: &crate::polkit::Dialog) {
         g.text(left, r.y + 2 + i as i32, l, FG, None, right);
     }
     let y = r.y + 3 + lines.len() as i32;
-    g.text(left, y, &format!("password for {}:", d.user), MID, None, right);
+    g.text(left, y, &crate::i18n::tf("password for {}:", &[&d.user]), MID, None, right);
     let x = g.text(left, y + 1, &"*".repeat(d.password.chars().count().min(40)), ACCENT, None, right);
     if !d.busy {
         g.put_bg(x, y + 1, ' ', BG, ACCENT);
     }
     if d.busy {
-        g.text(left, y + 3, "checking..", MID, None, right);
+        g.text(left, y + 3, crate::i18n::t("checking.."), MID, None, right);
     } else if let Some(e) = &d.error {
         g.text(left, y + 3, e, RED, None, right);
     }
@@ -849,14 +850,14 @@ fn overview(g: &mut Grid, state: &Nan, o: &crate::overview::Overview) {
         let w = &state.workspaces[ws];
         let mut title = format!(" {} ", ws + 1);
         if shown.contains(&ws) {
-            title.push_str("· on screen ");
+            title.push_str(crate::i18n::t("· on screen "));
         }
         if !w.windows.is_empty() {
             title.push_str(&format!("· {} ", w.layout.name()));
         }
         g.text(bx + 2, by, &title, if picked { ACCENT } else { MID }, Some(BG), bx + bw - 2);
         if w.windows.is_empty() {
-            g.text(bx + 3, by + 2, "empty", DIM, None, bx + bw - 2);
+            g.text(bx + 3, by + 2, crate::i18n::t("empty"), DIM, None, bx + bw - 2);
             continue;
         }
         let room = (bh - 3).max(1) as usize;
@@ -895,7 +896,7 @@ fn shot_select(g: &mut Grid, state: &Nan, si: usize) {
             g.text(r.x + 1, r.y, &format!(" {w}x{h} "), ACCENT, Some(BG), r.x + r.w);
         }
         None => {
-            let hint = " drag to select   click / enter: whole screen   w: window   esc: cancel ";
+            let hint = crate::i18n::t(" drag to select   click / enter: whole screen   w: window   esc: cancel ");
             let w = hint.chars().count() as i32;
             let x = (g.cols - w) / 2;
             let y = g.rows / 2;
@@ -927,7 +928,7 @@ fn launcher(g: &mut Grid, state: &Nan) {
     let lines: Vec<(String, String, bool)> = l
         .extra
         .iter()
-        .map(|e| (e.label.clone(), e.detail.clone(), true))
+        .map(|e| (crate::i18n::t(&e.label).to_string(), crate::i18n::t(&e.detail).to_string(), true))
         .chain(l.results.iter().map(|&ai| {
             let a = l.app(ai);
             (a.name.clone(), a.comment.clone(), false)
@@ -947,13 +948,13 @@ fn launcher(g: &mut Grid, state: &Nan) {
         g.text(cx, y, detail, if sel { BG } else { MID }, Some(bg), right);
     }
     if lines.is_empty() {
-        let msg = if l.query.trim().is_empty() { "no applications found" } else { "no match: enter runs it as a command" };
+        let msg = crate::i18n::t(if l.query.trim().is_empty() { "no applications found" } else { "no match: enter runs it as a command" });
         g.text(r.x + 2, r.y + 3, msg, MID, None, right);
     }
     let foot = if l.query.is_empty() {
-        format!(" {} apps   = sums   ~/ files   > command   :emoji   esc close ", l.results.len())
+        crate::i18n::tf(" {} apps   = sums   ~/ files   > command   :emoji   esc close ", &[&l.results.len().to_string()])
     } else {
-        format!(" {} apps  enter run  tab into folder  esc close ", l.results.len())
+        crate::i18n::tf(" {} apps  enter run  tab into folder  esc close ", &[&l.results.len().to_string()])
     };
     crate::ui::hint(g, r, &foot);
 }
@@ -1017,10 +1018,10 @@ fn toasts(g: &mut Grid, state: &Nan) {
         let color = if n.critical { RED } else { FG };
         g.fill(r, ' ', FG, BG);
         g.frame(r, Line::Single, color);
-        let app = if n.app.is_empty() { "notification" } else { &n.app };
+        let app = if n.app.is_empty() { crate::i18n::t("notification") } else { &n.app };
         g.text(x + 2, y, &format!(" {app} "), color, None, x + w - 2);
         let age = n.created.elapsed().as_secs();
-        let age = if age < 60 { "now".to_string() } else { format!("{}m", age / 60) };
+        let age = if age < 60 { crate::i18n::t("now").to_string() } else { crate::i18n::tf("{}m", &[&(age / 60).to_string()]) };
         let ax = x + w - 3 - age.chars().count() as i32;
         g.text(ax, y, &format!(" {age} "), MID, None, x + w - 1);
         g.text(x + 2, y + 1, &n.summary, ACCENT, None, x + w - 2);
@@ -1074,7 +1075,7 @@ enum Alarm {
 #[allow(clippy::too_many_arguments)]
 fn meter(g: &mut Grid, x: i32, y: i32, label: &str, frac: f32, text: &str, width: i32, alarm: Alarm) {
     let bar_w = (width - 8 - 2 - text.chars().count() as i32 - 1).max(4);
-    g.text(x, y, label, MID, None, x + 8);
+    g.text(x, y, crate::i18n::t(label), MID, None, x + 8);
     let filled = ((frac.clamp(0.0, 1.0) * bar_w as f32).round()) as i32;
     let alert = match alarm {
         Alarm::High => frac > 0.9,
@@ -1103,9 +1104,9 @@ fn dashboard(g: &mut Grid, state: &Nan) {
     let blink = now.timestamp_subsec_millis() < 500;
     let cw = crate::segclock::SMALL.draw(g, x0, r.y + 2, &now.format("%H:%M").to_string(), ACCENT, DIM, blink);
     let ix = x0 + cw + 3;
-    g.text(ix, r.y + 2, &now.format("%A").to_string(), ACCENT, None, right);
-    g.text(ix, r.y + 3, &now.format("%d %B %Y").to_string(), FG, None, right);
-    g.text(ix, r.y + 4, &format!("up {}", uptime(st.uptime_s)), MID, None, right);
+    g.text(ix, r.y + 2, &crate::i18n::date(&now.format("%A").to_string()), ACCENT, None, right);
+    g.text(ix, r.y + 3, &crate::i18n::date(&now.format("%d %B %Y").to_string()), FG, None, right);
+    g.text(ix, r.y + 4, &crate::i18n::tf("up {}", &[&uptime(st.uptime_s)]), MID, None, right);
     g.text(ix, r.y + 5, &st.user_host, MID, None, right);
     g.text(ix, r.y + 6, &format!("linux {}", st.kernel), MID, None, right);
 
@@ -1134,7 +1135,7 @@ fn dashboard(g: &mut Grid, state: &Nan) {
         meter(g, x0, y, "wifi", *q as f32 / 100.0, &format!("{q}% {iface}"), mw, Alarm::None);
         y += 1;
     }
-    g.text(x0, y, &format!("load {}", st.load), MID, None, right);
+    g.text(x0, y, &crate::i18n::tf("load {}", &[&st.load.to_string()]), MID, None, right);
     y += 2;
 
     // quick toggles: a click or 1-5
@@ -1142,7 +1143,7 @@ fn dashboard(g: &mut Grid, state: &Nan) {
     hits.clear();
     let mut tx = x0;
     for (i, (label, on)) in state.quick_toggles().iter().enumerate() {
-        let text = format!("{} {label}", if *on { "[x]" } else { "[ ]" });
+        let text = format!("{} {}", if *on { "[x]" } else { "[ ]" }, crate::i18n::t(label));
         let w = text.chars().count() as i32;
         if tx + w > right {
             break;
@@ -1159,7 +1160,7 @@ fn dashboard(g: &mut Grid, state: &Nan) {
         g.put(split - 2, cy, '│', DIM);
     }
     calendar(g, x0, y, now.date_naive());
-    g.text(split, y, "workspaces", ACCENT, None, right);
+    g.text(split, y, crate::i18n::t("workspaces"), ACCENT, None, right);
     let mut wy = y + 1;
     for i in 0..WORKSPACES {
         if wy >= r.y + r.h - 1 {
@@ -1176,13 +1177,13 @@ fn dashboard(g: &mut Grid, state: &Nan) {
         wy += 1;
     }
     if wy == y + 1 {
-        g.text(split, wy, "no windows", MID, None, right);
+        g.text(split, wy, crate::i18n::t("no windows"), MID, None, right);
     }
     // what window rules match against
     if let Some(w) = state.ws().focused() {
         let app = crate::state::window_app_id(w);
         if wy + 2 < r.y + r.h - 1 {
-            let x = g.text(split, wy + 1, "app_id ", MID, None, right);
+            let x = g.text(split, wy + 1, crate::i18n::t("app_id "), MID, None, right);
             g.text(x, wy + 1, if app.is_empty() { "-" } else { &app }, FG, None, right);
         }
     }
@@ -1199,13 +1200,13 @@ fn calendar(g: &mut Grid, x: i32, y: i32, today: NaiveDate) {
 fn month(g: &mut Grid, x: i32, y: i32, first: NaiveDate, today: NaiveDate, weeks: bool) {
     let x0 = x;
     let x = if weeks { x + 3 } else { x };
-    let title = first.format("%B %Y").to_string();
+    let title = crate::i18n::date(&crate::i18n::date(&first.format("%B %Y").to_string()));
     let tx = x + (20 - title.chars().count() as i32) / 2;
     g.text(tx, y, &title, if first.month() == today.month() && first.year() == today.year() { ACCENT } else { FG }, None, x + 21);
-    g.text(x, y + 1, "Mo Tu We Th Fr ", MID, None, x + 21);
-    g.text(x + 15, y + 1, "Sa Su", DIM, None, x + 21);
+    g.text(x, y + 1, crate::i18n::t("Mo Tu We Th Fr "), MID, None, x + 21);
+    g.text(x + 15, y + 1, crate::i18n::t("Sa Su"), DIM, None, x + 21);
     if weeks {
-        g.text(x0, y + 1, "wk", DIM, None, x0 + 2);
+        g.text(x0, y + 1, crate::i18n::t("wk"), DIM, None, x0 + 2);
     }
     let next = if first.month() == 12 {
         NaiveDate::from_ymd_opt(first.year() + 1, 1, 1)
@@ -1268,13 +1269,14 @@ fn calendar_panel(g: &mut Grid, c: &crate::calendar::Calendar) {
     let (ox, oy, right) = (r.x, r.y, r.x + w - 2);
     let x = g.text(ox + 2, oy + 1, &first.format("%B %Y").to_string(), W_TEXT, None, right);
     g.text(x + 2, oy + 1, "<  >", W_DIM, None, right);
-    g.text(ox + gx + 7 * cw - 9, oy + 1, &format!("week {}", c.sel.iso_week().week()), W_BLUE, None, right);
+    g.text(ox + gx + 7 * cw - 9, oy + 1, &crate::i18n::tf("week {}", &[&c.sel.iso_week().week().to_string()]), W_BLUE, None, right);
     for cx in ox + 1..ox + w - 1 {
         g.put(cx, oy + 2, '─', W_LINE);
     }
     for (i, d) in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].iter().enumerate() {
-        let d = if cw >= 7 { &d[..] } else { &d[..2] };
-        g.text(ox + gx + i as i32 * cw + 2, oy + 3, d, if i > 4 { W_GRAY } else { W_DIM }, None, right);
+        let d = crate::i18n::t(d);
+        let d: String = if cw >= 7 { d.to_string() } else { d.chars().take(2).collect() };
+        g.text(ox + gx + i as i32 * cw + 2, oy + 3, &d, if i > 4 { W_GRAY } else { W_DIM }, None, right);
     }
     // grid lines
     for row in 0..=weeks {
@@ -1322,20 +1324,20 @@ fn calendar_panel(g: &mut Grid, c: &crate::calendar::Calendar) {
     for yy in oy + 3..oy + h - 1 {
         g.put(ax - 2, yy, '│', W_LINE);
     }
-    g.text(ax, oy + 4, &c.sel.format("%a %d %B").to_string(), W_TEXT, None, right);
+    g.text(ax, oy + 4, &crate::i18n::date(&c.sel.format("%a %d %B").to_string()), W_TEXT, None, right);
     let delta = (c.sel - today).num_days();
     let (rel, rc) = match delta {
-        0 => ("Today".to_string(), W_ORANGE),
-        1 => ("Tomorrow".to_string(), W_DIM),
-        -1 => ("Yesterday".to_string(), W_DIM),
-        n if n < 0 => (format!("{} days ago", -n), W_DIM),
-        n => (format!("in {n} days"), W_DIM),
+        0 => (crate::i18n::t("Today").to_string(), W_ORANGE),
+        1 => (crate::i18n::t("Tomorrow").to_string(), W_DIM),
+        -1 => (crate::i18n::t("Yesterday").to_string(), W_DIM),
+        n if n < 0 => (crate::i18n::tf("{} days ago", &[&(-n).to_string()]), W_DIM),
+        n => (crate::i18n::tf("in {} days", &[&n.to_string()]), W_DIM),
     };
     g.text(ax, oy + 5, &rel, rc, None, right);
     let evs = c.on(c.sel);
     let mut y = oy + 7;
     if evs.is_empty() && c.input.is_none() {
-        g.text(ax, y, "No events", W_GRAY, None, right);
+        g.text(ax, y, crate::i18n::t("No events"), W_GRAY, None, right);
     }
     for e in &evs {
         if y + 1 >= oy + h - 4 {
@@ -1344,24 +1346,25 @@ fn calendar_panel(g: &mut Grid, c: &crate::calendar::Calendar) {
         let col = ev_color(e);
         g.put(ax, y, '│', col);
         g.put(ax, y + 1, '│', col);
+        let holiday = e.title.starts_with("holiday: ");
         let title = e.title.trim_start_matches("holiday: ");
-        g.text(ax + 2, y, title, W_TEXT, None, right);
+        g.text(ax + 2, y, if holiday { crate::i18n::t(title) } else { title }, W_TEXT, None, right);
         let when = match (&e.time, e.title.starts_with("holiday:")) {
-            (_, true) => "Public holiday",
+            (_, true) => crate::i18n::t("Public holiday"),
             (Some(t), _) => t.as_str(),
-            (None, _) => "All day",
+            (None, _) => crate::i18n::t("All day"),
         };
         g.text(ax + 2, y + 1, when, W_DIM, None, right);
         y += 3;
     }
     if let Some(text) = &c.input {
         let iy = oy + h - 5;
-        g.text(ax, iy, "new event  [HH:MM] title", W_DIM, None, right);
+        g.text(ax, iy, crate::i18n::t("new event  [HH:MM] title"), W_DIM, None, right);
         let end = g.text(ax, iy + 1, &format!("> {text}"), W_TEXT, None, right);
         g.put_bg(end, iy + 1, ' ', BG, W_BLUE);
-        g.text(ax, iy + 2, "enter save  esc cancel", W_GRAY, None, right);
+        g.text(ax, iy + 2, crate::i18n::t("enter save  esc cancel"), W_GRAY, None, right);
     } else {
-        g.text(ax, oy + h - 3, "+ New event (n)", W_BLUE, None, right);
+        g.text(ax, oy + h - 3, crate::i18n::t("+ New event (n)"), W_BLUE, None, right);
     }
     crate::ui::hint(g, CellRect::new(ox, oy, right - ox + 3, h), "arrows day  </> month  t today  n new  x delete  esc close");
 }
@@ -1383,7 +1386,7 @@ fn osd(g: &mut Grid, state: &Nan) {
     let color = if o.muted { RED } else { FG };
     g.fill(r, ' ', FG, BG);
     g.frame(r, Line::Single, color);
-    let title = if o.muted { format!(" {} muted ", o.label) } else { format!(" {} ", o.label) };
+    let title = if o.muted { crate::i18n::tf(" {} muted ", &[crate::i18n::t(&o.label)]) } else { format!(" {} ", crate::i18n::t(&o.label)) };
     g.text(r.x + 2, r.y, &title, ACCENT, None, r.x + w - 2);
     let right = r.x + w - 2;
     match o.value {
@@ -1420,15 +1423,15 @@ fn lock_screen(state: &Nan, cols: i32, rows: i32) -> Grid {
     let cw = 7 * clock.chars().count() as i32 - 1;
     let top = (rows / 2 - 9).max(1);
     big_clock(&mut g, (cols - cw) / 2, top, &clock, tone);
-    let date = now.format("%A  %d %B %Y").to_string().to_lowercase();
+    let date = crate::i18n::date(&now.format("%A  %d %B %Y").to_string()).to_lowercase();
     g.text((cols - date.chars().count() as i32) / 2, top + 6, &date, MID, None, cols);
 
     let user = std::env::var("USER").unwrap_or_default();
     let w = 40.min(cols - 4);
     let r = CellRect::new((cols - w) / 2 + shake, top + 9, w, 5);
     g.frame(r, Line::Single, tone);
-    g.text(r.x + 2, r.y, &format!(" locked - {user} "), ACCENT, None, r.x + w - 2);
-    let field_x = g.text(r.x + 2, r.y + 2, "password ", FG, None, r.x + w - 2);
+    g.text(r.x + 2, r.y, &crate::i18n::tf(" locked - {} ", &[&user.to_string()]), ACCENT, None, r.x + w - 2);
+    let field_x = g.text(r.x + 2, r.y + 2, crate::i18n::t("password "), FG, None, r.x + w - 2);
     let dots: String = "*".repeat(l.input.chars().count().min((r.x + w - 4 - field_x).max(0) as usize));
     let end = g.text(field_x, r.y + 2, &dots, ACCENT, None, r.x + w - 2);
     if !l.busy && (state.start_time.elapsed().as_millis() / 500) % 2 == 0 {
@@ -1437,7 +1440,7 @@ fn lock_screen(state: &Nan, cols: i32, rows: i32) -> Grid {
     // caps lock, or else the keyboard layout, at the right of the field: the
     // two usual reasons a right password fails
     let caps = state.seat.get_keyboard().is_some_and(|k| k.modifier_state().caps_lock);
-    let tag = if caps { Some((" CAPS LOCK ".to_string(), BG, Some(RED))) } else { state.layout_label().or_else(|| state.config.xkb_layout.split(',').next().map(str::trim).filter(|l| !l.is_empty()).map(String::from)).map(|l| (format!(" {l} "), MID, None)) };
+    let tag = if caps { Some((crate::i18n::t(" CAPS LOCK ").to_string(), BG, Some(RED))) } else { state.layout_label().or_else(|| state.config.xkb_layout.split(',').next().map(str::trim).filter(|l| !l.is_empty()).map(String::from)).map(|l| (format!(" {l} "), MID, None)) };
     if let Some((tag, fg, bg)) = tag {
         let tx = r.x + w - 2 - tag.chars().count() as i32;
         if tx > end + 1 {
@@ -1446,16 +1449,16 @@ fn lock_screen(state: &Nan, cols: i32, rows: i32) -> Grid {
     }
 
     let (msg, col) = if l.busy {
-        ("checking...".to_string(), MID)
+        (crate::i18n::t("checking...").to_string(), MID)
     } else if let Some((e, _)) = &l.error {
         let n = l.fails;
-        (format!("{} - {n} failed", e.to_lowercase()), RED)
+        (crate::i18n::tf("{} - {} failed", &[&e.to_lowercase(), &n.to_string()]), RED)
     } else {
-        ("type your password, enter to unlock".to_string(), DIM)
+        (crate::i18n::t("type your password, enter to unlock").to_string(), DIM)
     };
     g.text((cols - msg.chars().count() as i32) / 2 + shake, r.y + 6, &msg, col, None, cols);
     let since = l.since.elapsed().as_secs();
-    let info = format!("locked {}m ago", since / 60);
+    let info = crate::i18n::tf("locked {}m ago", &[&(since / 60).to_string()]);
     g.text(cols - info.len() as i32 - 2, rows - 2, &info, DIM, None, cols);
     g
 }
@@ -1574,17 +1577,17 @@ fn weather_panel(g: &mut Grid, state: &Nan) {
     let r = CellRect::new((g.cols - w) / 2, (g.rows - h) / 2, w, h);
     g.fill(r, ' ', W_TEXT, BG);
     g.frame(r, Line::Single, W_GRAY);
-    g.text(r.x + 2, r.y, " Weather ", W_TEXT, None, r.x + w);
-    let clock = Local::now().format(" %H:%M local ").to_string();
+    g.text(r.x + 2, r.y, crate::i18n::t(" Weather "), W_TEXT, None, r.x + w);
+    let clock = crate::i18n::tf(" {} local ", &[&Local::now().format("%H:%M").to_string()]);
     g.text(r.x + w - 14, r.y, &clock, W_DIM, None, r.x + w - 1);
     let (x0, y0, right) = (r.x + 3, r.y, r.x + w - 2);
 
     let st = state.weather.lock().unwrap();
     let Some(d) = &st.data else {
         let msg = match (&st.error, st.busy) {
-            (_, true) => "fetching weather...".to_string(),
-            (Some(e), _) => format!("no weather: {e}"),
-            _ => "waiting for data...".to_string(),
+            (_, true) => crate::i18n::t("fetching weather...").to_string(),
+            (Some(e), _) => crate::i18n::tf("no weather: {}", &[&e.to_string()]),
+            _ => crate::i18n::t("waiting for data...").to_string(),
         };
         g.text(r.x + (w - msg.chars().count() as i32) / 2, r.y + h / 2, &msg, W_DIM, None, right);
         return;
@@ -1614,7 +1617,7 @@ fn weather_panel(g: &mut Grid, state: &Nan) {
     .iter()
     .enumerate()
     {
-        g.text(rx, y0 + 4 + i as i32, &format!("{k:<10}{v}"), W_DIM, None, right);
+        g.text(rx, y0 + 4 + i as i32, &format!("{:<10}{v}", crate::i18n::t(k)), W_DIM, None, right);
     }
 
     // hourly
@@ -1653,9 +1656,9 @@ fn weather_panel(g: &mut Grid, state: &Nan) {
         }
     }
     let mins = d.fetched.elapsed().as_secs() / 60;
-    let upd = if mins == 0 { "Updated just now".to_string() } else { format!("Updated {mins} min ago") };
+    let upd = if mins == 0 { crate::i18n::t("Updated just now").to_string() } else { crate::i18n::tf("Updated {} min ago", &[&mins.to_string()]) };
     g.text(x0, r.y + h - 2, &upd, W_GRAY, None, right);
-    g.text(r.x + w - 17, r.y + h - 2, "open-meteo.com", W_GRAY, None, right);
+    g.text(r.x + w - 17, r.y + h - 2, crate::i18n::t("open-meteo.com"), W_GRAY, None, right);
     crate::ui::hint(g, CellRect::new(r.x, r.y, w, h), "esc close");
 }
 
@@ -1681,7 +1684,8 @@ fn power_menu(g: &mut Grid, sel: usize, state: &Nan) {
     for (i, (label, key, verb)) in POWER_ITEMS.iter().enumerate() {
         let y = r.y + 2 + i as i32;
         let danger = matches!(*verb, "reboot" | "poweroff");
-        let onoff = |b: bool| if b { "on" } else { "off" };
+        let onoff = |b: bool| crate::i18n::t(if b { "on" } else { "off" });
+        let label = crate::i18n::t(label);
         let shown = match *verb {
             "caffeine" => format!("{label}: {}", onoff(state.caffeine)),
             "night" => format!("{label}: {}", onoff(state.gamma.night)),
@@ -1754,14 +1758,14 @@ fn help(g: &mut Grid, state: &Nan) {
             cx += colw + 2;
             cy = r.y + 2;
         }
-        g.text(cx, cy, title, ACCENT, None, cx + colw);
+        g.text(cx, cy, crate::i18n::t(title), ACCENT, None, cx + colw);
         cy += 1;
         for (k, what) in keys {
             if cy >= bottom {
                 break;
             }
             g.text(cx, cy, &label(k), FG, None, cx + colw);
-            g.text(cx + keyw, cy, what, MID, None, cx + colw);
+            g.text(cx + keyw, cy, crate::i18n::t(what), MID, None, cx + colw);
             cy += 1;
         }
         cy += 1;
@@ -1797,13 +1801,13 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
     let on_off = |g: &mut Grid, have: bool, on: bool, missing: &str| -> i32 {
         let (t, c) = match (have, on) {
             (false, _) => (missing, RED),
-            (true, true) => ("on", GREEN),
-            (true, false) => ("off", MID),
+            (true, true) => (crate::i18n::t("on"), GREEN),
+            (true, false) => (crate::i18n::t("off"), MID),
         };
         g.text(left, r.y + 2, t, c, None, right)
     };
     let scanning = |g: &mut Grid| {
-        g.text(right - 10, r.y + 2, "scanning..", MID, None, right + 1);
+        g.text(right - 10, r.y + 2, crate::i18n::t("scanning.."), MID, None, right + 1);
     };
     // header line (state + summary), a rule, then the list
     let y0 = r.y + 4;
@@ -1836,17 +1840,17 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
                     }
                     g.text(right - 20, y, &format!("{:>3}%", a.signal), on(MID), bg, right + 1);
                     if a.secure {
-                        g.text(right - 14, y, "lock", on(MID), bg, right + 1);
+                        g.text(right - 14, y, crate::i18n::t("lock"), on(MID), bg, right + 1);
                     }
                     if a.known {
-                        g.text(right - 8, y, "saved", on(MID), bg, right + 1);
+                        g.text(right - 8, y, crate::i18n::t("saved"), on(MID), bg, right + 1);
                     }
                 }
                 if n.aps.is_empty() {
-                    g.text(left + 1, y0, if n.polled.is_some() { "no networks — r to scan" } else { "reading.." }, MID, None, right);
+                    g.text(left + 1, y0, crate::i18n::t(if n.polled.is_some() { "no networks — r to scan" } else { "reading.." }), MID, None, right);
                 }
             } else if n.has_nm {
-                g.text(left + 1, y0, "wifi is off — space turns it on", MID, None, right);
+                g.text(left + 1, y0, crate::i18n::t("wifi is off — space turns it on"), MID, None, right);
             }
             " enter join  d drop  x forget  r scan  space on/off "
         }
@@ -1854,7 +1858,7 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
             let x = on_off(g, n.has_bt, n.bt_on, "bluetoothctl missing");
             let conn = n.bt_connected().count();
             if conn > 0 {
-                g.text(x + 3, r.y + 2, &format!("{conn} connected"), FG, None, right - 11);
+                g.text(x + 3, r.y + 2, &crate::i18n::tf("{} connected", &[&conn.to_string()]), FG, None, right - 11);
             }
             if n.bt_scanning {
                 scanning(g);
@@ -1871,27 +1875,27 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
                     }
                     g.text(left + 1, y, &d.name, on(if d.connected { ACCENT } else { FG }), bg, right - 12);
                     let (what, c) = match (d.connected, d.paired) {
-                        (true, _) => ("connected", ACCENT),
-                        (false, true) => ("paired", MID),
-                        (false, false) => ("new", DIM),
+                        (true, _) => (crate::i18n::t("connected"), ACCENT),
+                        (false, true) => (crate::i18n::t("paired"), MID),
+                        (false, false) => (crate::i18n::t("new"), DIM),
                     };
                     g.text(right - 10, y, what, on(c), bg, right + 1);
                 }
                 if n.bt.is_empty() {
-                    g.text(left + 1, y0, "no devices — r to search", MID, None, right);
+                    g.text(left + 1, y0, crate::i18n::t("no devices — r to search"), MID, None, right);
                 }
             } else if n.has_bt {
-                g.text(left + 1, y0, "bluetooth is off — space turns it on", MID, None, right);
+                g.text(left + 1, y0, crate::i18n::t("bluetooth is off — space turns it on"), MID, None, right);
             }
             " enter connect/pair  d drop  x remove  r search  space on/off "
         }
         _ => {
             if let Some(o) = n.default_output() {
-                let t = if o.mute { "muted".to_string() } else { format!("{}%", o.volume) };
+                let t = if o.mute { crate::i18n::t("muted").to_string() } else { format!("{}%", o.volume) };
                 let x = g.text(left, r.y + 2, &t, if o.mute { ORANGE } else { GREEN }, None, right);
                 g.text(x + 3, r.y + 2, &o.label(), FG, None, right);
             } else if n.polled.is_some() && !n.has_audio {
-                g.text(left, r.y + 2, "pactl missing / no sound server", RED, None, right);
+                g.text(left, r.y + 2, crate::i18n::t("pactl missing / no sound server"), RED, None, right);
             }
             let f = first(n.audio.len());
             for (i, d) in n.audio.iter().enumerate().skip(f).take(rows) {
@@ -1902,7 +1906,7 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
                 if d.default {
                     g.text(left - 1, y, "*", on(ACCENT), bg, left);
                 }
-                g.text(left + 1, y, if d.input { "in " } else { "out" }, on(MID), bg, right);
+                g.text(left + 1, y, crate::i18n::t(if d.input { "in " } else { "out" }), on(MID), bg, right);
                 g.text(left + 5, y, &d.label(), on(if d.default { ACCENT } else { FG }), bg, right - 25);
                 let ticks = ((d.volume.min(100) + 5) / 10) as i32;
                 for t in 0..10 {
@@ -1910,16 +1914,16 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
                     g.put_bg(right - 23 + t, y, ch, c, bg.unwrap_or(BG));
                 }
                 if d.mute {
-                    g.text(right - 12, y, "mute", on(ORANGE), bg, right + 1);
+                    g.text(right - 12, y, crate::i18n::t("mute"), on(ORANGE), bg, right + 1);
                 } else {
                     g.text(right - 12, y, &format!("{:>3}%", d.volume), on(MID), bg, right + 1);
                 }
                 if d.default {
-                    g.text(right - 5, y, "used", on(ACCENT), bg, right + 1);
+                    g.text(right - 5, y, crate::i18n::t("used"), on(ACCENT), bg, right + 1);
                 }
             }
             if n.audio.is_empty() && n.polled.is_some() {
-                g.text(left + 1, y0, "no audio devices", MID, None, right);
+                g.text(left + 1, y0, crate::i18n::t("no audio devices"), MID, None, right);
             }
             " enter use  ←/→ volume  space mute  p port "
         }
@@ -1929,7 +1933,7 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
     let y = r.y + r.h - 3;
     crate::ui::rule(g, r, y);
     if let Some((ssid, text)) = &p.input {
-        let x = g.text(left, y + 1, &format!("password for {ssid}: "), FG, None, right);
+        let x = g.text(left, y + 1, &crate::i18n::tf("password for {}: ", &[&ssid.to_string()]), FG, None, right);
         let x = g.text(x, y + 1, &"*".repeat(text.chars().count()), ACCENT, None, right);
         g.put_bg(x, y + 1, ' ', BG, ACCENT);
     } else if let Some(b) = &n.busy {
@@ -1940,8 +1944,8 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
     } else if p.section == 0 && !n.vpns.is_empty() {
         let (name, on) = n.vpns.iter().find(|v| v.1).or(n.vpns.first()).cloned().unwrap_or_default();
         let x = g.text(left, y + 1, &format!("vpn {name} "), FG, None, right);
-        let x = g.text(x, y + 1, if on { "on" } else { "off" }, if on { GREEN } else { MID }, None, right);
-        g.text(x, y + 1, "   v toggle", MID, None, right);
+        let x = g.text(x, y + 1, crate::i18n::t(if on { "on" } else { "off" }), if on { GREEN } else { MID }, None, right);
+        g.text(x, y + 1, crate::i18n::t("   v toggle"), MID, None, right);
     }
     let hint = if p.input.is_some() { " enter connect  esc cancel " } else { hint };
     crate::ui::hint(g, r, hint);
@@ -1959,7 +1963,7 @@ fn notification_center(g: &mut Grid, state: &Nan, sel: usize) {
     let visible = (r.h - 5).max(1) as usize;
     let first = crate::ui::scroll(state.history.len(), visible, sel);
     if state.history.is_empty() {
-        g.text(left, r.y + 2, "nothing yet", MID, None, right);
+        g.text(left, r.y + 2, crate::i18n::t("nothing yet"), MID, None, right);
     }
     for (row, n) in state.history.iter().rev().enumerate().skip(first).take(visible) {
         let y = r.y + 2 + (row - first) as i32;
@@ -1968,7 +1972,7 @@ fn notification_center(g: &mut Grid, state: &Nan, sel: usize) {
         let on = |c: Rgb| if selected { BG } else { c };
         let age = n.created.elapsed().as_secs();
         let age = match age {
-            0..=59 => "now".to_string(),
+            0..=59 => crate::i18n::t("now").to_string(),
             60..=3599 => format!("{}m", age / 60),
             _ => format!("{}h", age / 3600),
         };
@@ -1981,8 +1985,8 @@ fn notification_center(g: &mut Grid, state: &Nan, sel: usize) {
         }
         g.text(right - 4, y, &format!("{age:>4}"), on(DIM), bg, right + 1);
     }
-    let dnd = if state.dnd { "d dnd off" } else { "d dnd on" };
-    crate::ui::hint(g, r, &format!(" enter open  x delete  c clear  {dnd}  esc "));
+    let dnd = crate::i18n::t(if state.dnd { "d dnd off" } else { "d dnd on" });
+    crate::ui::hint(g, r, &format!(" {}  {dnd}  esc ", crate::i18n::t("enter open  x delete  c clear")));
 }
 
 fn clipboard_panel(g: &mut Grid, state: &Nan, sel: usize) {
@@ -1994,7 +1998,7 @@ fn clipboard_panel(g: &mut Grid, state: &Nan, sel: usize) {
     let visible = (r.h - 5).max(1) as usize;
     let first = crate::ui::scroll(state.clips.len(), visible, sel);
     if state.clips.is_empty() {
-        g.text(left, r.y + 2, "nothing copied yet", MID, None, right);
+        g.text(left, r.y + 2, crate::i18n::t("nothing copied yet"), MID, None, right);
     }
     for (row, c) in state.clips.iter().rev().enumerate().skip(first).take(visible) {
         let y = r.y + 2 + (row - first) as i32;
@@ -2072,7 +2076,7 @@ fn media_panel(g: &mut Grid, state: &Nan, si: usize) {
     let Some(p) = m.current() else {
         let r = drop_rect(g, state.drop_x, 40, 5);
         crate::ui::draw(g, r, "media", LINE_C);
-        g.text(r.x + 3, r.y + 2, "nothing playing", MID, None, r.x + r.w - 2);
+        g.text(r.x + 3, r.y + 2, crate::i18n::t("nothing playing"), MID, None, r.x + r.w - 2);
         crate::ui::hint(g, r, "esc close");
         state.drop_rect.set(Some((si, r)));
         return;
@@ -2081,9 +2085,9 @@ fn media_panel(g: &mut Grid, state: &Nan, si: usize) {
     let r = drop_rect(g, state.drop_x, 70, VIZ_H + 14);
     let title = if m.players.len() > 1 {
         let i = m.players.iter().position(|x| x.bus == p.bus).unwrap_or(0);
-        format!("media · {} {}/{}", p.identity.to_lowercase(), i + 1, m.players.len())
+        format!("{} · {} {}/{}", crate::i18n::t("media"), p.identity.to_lowercase(), i + 1, m.players.len())
     } else {
-        format!("media · {}", p.identity.to_lowercase())
+        format!("{} · {}", crate::i18n::t("media"), p.identity.to_lowercase())
     };
     crate::ui::draw(g, r, &title, LINE_C);
     if m.players.len() > 1 {
@@ -2177,7 +2181,7 @@ fn media_panel(g: &mut Grid, state: &Nan, si: usize) {
     // player volume, when it has one
     if let Some(v) = p.volume {
         let vy = cy + 2;
-        g.text(x0, vy, "vol", MID, None, right);
+        g.text(x0, vy, crate::i18n::t("vol"), MID, None, right);
         let vw = (w - 11).max(4);
         g.put(x0 + 4, vy, '[', DIM);
         let f = (v.clamp(0.0, 1.0) * vw as f64).round() as i32;
@@ -2205,7 +2209,7 @@ fn claude_panel(g: &mut Grid, state: &Nan, si: usize) {
     state.drop_rect.set(Some((si, r)));
     let (x0, right) = (r.x + 3, r.x + r.w - 3);
     let Some(q) = &state.claude else {
-        g.text(x0, r.y + 2, "no data yet: use claude code once", MID, None, right);
+        g.text(x0, r.y + 2, crate::i18n::t("no data yet: use claude code once"), MID, None, right);
         crate::ui::hint(g, r, "esc close");
         return;
     };
@@ -2216,13 +2220,13 @@ fn claude_panel(g: &mut Grid, state: &Nan, si: usize) {
         let used = l.now();
         meter(g, x0, y, label, (used / 100.0) as f32, &format!("{used:>3.0}%"), mw, Alarm::High);
         let when = if l.reset_passed() {
-            "reset since last update".to_string()
+            crate::i18n::t("reset since last update").to_string()
         } else if l.resets_at > 0 {
             let at = chrono::DateTime::from_timestamp(l.resets_at, 0)
                 .map(|t| t.with_timezone(&Local))
-                .map(|t| if t.date_naive() == Local::now().date_naive() { t.format("%H:%M") } else { t.format("%a %H:%M") }.to_string().to_lowercase())
+                .map(|t| if t.date_naive() == Local::now().date_naive() { t.format("%H:%M") } else { t.format("%a %H:%M") }.to_string()).map(|s| crate::i18n::date(&s).to_lowercase())
                 .unwrap_or_default();
-            format!("resets in {} · {at}", crate::claude::until(l.resets_at))
+            crate::i18n::tf("resets in {} · {}", &[&crate::claude::until(l.resets_at), &at])
         } else {
             String::new()
         };
@@ -2243,9 +2247,9 @@ fn claude_panel(g: &mut Grid, state: &Nan, si: usize) {
     if let Some(t) = q.updated.and_then(|t| t.elapsed().ok()) {
         let m = t.as_secs() / 60;
         let ago = match m {
-            0 => "updated just now".to_string(),
-            1..=59 => format!("updated {m}m ago"),
-            _ => format!("updated {}h ago", m / 60),
+            0 => crate::i18n::t("updated just now").to_string(),
+            1..=59 => crate::i18n::tf("updated {}m ago", &[&m.to_string()]),
+            _ => crate::i18n::tf("updated {}h ago", &[&(m / 60).to_string()]),
         };
         g.text(x0, y + 1, &ago, DIM, None, right);
     }

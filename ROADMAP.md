@@ -39,7 +39,7 @@ uygulamaların olgunlaşması.
 
 ## 3. Günlük araçlar
 
-- [ ] **P1** Türkçe arayüz: bütün paneller, ipuçları ve bildirimler için `tr` / `en` dil dosyaları,
+- [x] **P1** Türkçe arayüz: bütün paneller, ipuçları ve bildirimler için `tr` / `en` dil dosyaları,
   `LANG`'a göre seçilsin
 - [ ] **P2** Güncelleme bildirimi: `checkupdates` ile barda `upd N`, tıklayınca terminalde
   `sudo pacman -Syu` (ya da `paru`)

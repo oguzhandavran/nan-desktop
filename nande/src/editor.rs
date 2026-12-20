@@ -556,8 +556,8 @@ impl Editor {
                 }
                 Keysym::s => {
                     self.message = Some(match self.save() {
-                        Ok(()) => (format!("saved {}", self.path.display()), false),
-                        Err(e) => (format!("cannot save: {e}"), true),
+                        Ok(()) => (crate::i18n::tf("saved {}", &[&self.path.display().to_string()]), false),
+                        Err(e) => (crate::i18n::tf("cannot save: {}", &[&e.to_string()]), true),
                     });
                 }
                 Keysym::z | Keysym::Z if shift => self.redo(),
@@ -698,7 +698,7 @@ impl Editor {
                     Some(Prompt::Find(t)) => {
                         self.find = t.clone();
                         if !self.find_next(!shift, false) {
-                            self.message = Some((format!("no {t:?}"), true));
+                            self.message = Some((crate::i18n::tf("no {}", &[&format!("{t:?}")]), true));
                         }
                         // stay in the prompt: enter again finds the next one
                         self.prompt = Some(Prompt::Find(t));
@@ -713,7 +713,7 @@ impl Editor {
                     Some(Prompt::SaveAs(t)) => {
                         let old = std::mem::replace(&mut self.path, PathBuf::from(crate::config::expand(t.trim())));
                         self.message = Some(match self.save() {
-                            Ok(()) => (format!("saved {}", self.path.display()), false),
+                            Ok(()) => (crate::i18n::tf("saved {}", &[&self.path.display().to_string()]), false),
                             Err(e) => {
                                 self.path = old;
                                 (format!("cannot save: {e}"), true)
@@ -829,7 +829,7 @@ impl Editor {
             return;
         }
         let when = chrono::DateTime::from_timestamp(rec.at as i64, 0)
-            .map(|t| t.with_timezone(&chrono::Local).format("%d %b %H:%M").to_string())
+            .map(|t| t.with_timezone(&chrono::Local).format("%d %b %H:%M").to_string()).map(|s| crate::i18n::date(&s))
             .unwrap_or_default();
         self.recovered = Some(rec.text);
         self.prompt = Some(Prompt::Recover(when));
@@ -860,7 +860,7 @@ impl Nan {
                 e.offer_recovery();
                 self.editor = Some(e);
             }
-            Err(e) => self.osd_text(&format!("cannot edit: {e}")),
+            Err(e) => self.osd_text(&crate::i18n::tf("cannot edit: {}", &[crate::i18n::t(&e)])),
         }
     }
 

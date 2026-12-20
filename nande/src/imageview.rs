@@ -218,7 +218,7 @@ impl Nan {
                         f.reload();
                     }
                 }
-                Err(e) => self.osd_text(&format!("cannot trash: {e}")),
+                Err(e) => self.osd_text(&crate::i18n::tf("cannot trash: {}", &[&e.to_string()])),
             }
             return;
         }

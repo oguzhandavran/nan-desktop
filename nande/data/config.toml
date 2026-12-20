@@ -23,6 +23,7 @@
 # automount = true             # mount USB sticks and SD cards when plugged in
 # theme = "nan"                # nan | light | amber | ice | mono | ~/.config/nande/theme.toml
 # xdg_autostart = "off"        # off | user (~/.config/autostart) | all (also /etc/xdg/autostart)
+# language = "auto"           # auto (LANG) | tr | en; ~/.config/nande/lang/<code>.toml adds lines
 # animations = true            # short wipe on workspace switch
 
 [keyboard]
