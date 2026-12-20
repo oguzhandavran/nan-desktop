@@ -133,6 +133,8 @@ pub struct General {
     pub ratio: Option<f32>,
     /// Names shown next to workspace numbers in the bar, in order.
     pub workspace_names: Vec<String>,
+    /// GTK and Qt apps in NaNDE's colours (adds an import to gtk.css).
+    pub theme_apps: bool,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]

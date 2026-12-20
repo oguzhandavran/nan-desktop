@@ -147,7 +147,7 @@ Tasarım kararlarını yazıya dökmek, her yeni panelin aynı kurallara uyması
   başlık, seçili satır, ipucu satırı, hata/uyarı rengi kuralları
 - [x] **P1** Ortak panel bileşeni: tüm paneller (wifi, ses, takvim, güç…) aynı başlık,
   liste, seçim ve ipucu kodunu kullansın
-- [ ] **P2** GTK ve Qt temalarını palete uydurma (koyu tema, vurgu rengi). İmleç teması yapıldı: her yerde aynı `nande` imleci
+- [x] **P2** GTK ve Qt temalarını palete uydurma (`theme_apps = true`; gtk.css korunur, sona `nande.css` eklenir) (koyu tema, vurgu rengi). İmleç teması yapıldı: her yerde aynı `nande` imleci
 - [ ] **P2** Açılış/kapanış için hafif geçişler (karakter tabanlı, abartısız)
 - [x] **P2** Font boyutunu kısayolla büyütme/küçültme (`mod+-`, `mod+*`/`mod+=`, `mod+0`)
 - [ ] **P3** Açık tema

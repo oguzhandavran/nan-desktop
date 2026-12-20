@@ -45,6 +45,9 @@ impl Nan {
 
     /// Push settings into the seat and devices. `old` = previous config (None at start).
     pub fn apply_config(&mut self, old: Option<&Config>) {
+        if old.is_some_and(|o| o.general.theme_apps != self.config.general.theme_apps) {
+            crate::apptheme::apply(self.config.general.theme_apps);
+        }
         if old.is_some_and(|o| o.outputs != self.config.outputs) {
             self.outputs_changed = true;
         }

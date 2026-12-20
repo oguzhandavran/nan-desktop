@@ -22,6 +22,7 @@ mod center;
 mod idle;
 mod protocols;
 mod apply;
+mod apptheme;
 mod shot;
 mod desktop;
 mod figlet;
@@ -154,6 +155,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(e) => tracing::warn!("cursor theme not written: {e}"),
     }
     let font_px = config.font_px();
+    // before any app starts, so they all pick it up
+    apptheme::apply(config.general.theme_apps);
     autostart.splice(0..0, config.autostart.iter().cloned());
 
     let mut event_loop: EventLoop<Nan> = EventLoop::try_new()?;
