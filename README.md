@@ -95,3 +95,18 @@ Arch Linux packages: `rust greetd xwayland-satellite` (plus `wpctl`, `brightness
 ## License
 
 MIT, see [LICENSE](LICENSE). Third-party notices in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## Scripting
+
+`nande msg` talks to the running session:
+
+```sh
+nande msg workspaces          # JSON: num, name, focused, visible, layout, windows
+nande msg windows             # JSON: app_id, title, workspace, floating, geometry
+nande msg focused             # the focused window
+nande msg outputs             # monitors
+nande msg workspace 3         # any [[bind]] action: move_to 2, cycle_layout, lock ...
+```
+
+Monitors: `[[output]]` in the config (mode, position, transform, enabled), or
+`wlr-randr` / `kanshi` at runtime.

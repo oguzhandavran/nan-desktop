@@ -5,6 +5,7 @@ mod calendar;
 mod claude;
 mod config;
 mod dropdown;
+mod ipc;
 mod mpris;
 mod outman;
 mod screensaver;
@@ -59,6 +60,7 @@ const HELP: &str = "\
 nande - NaN desktop environment
 
 usage: nande [-c COMMAND]...
+       nande msg REQUEST   (nande msg help)
 
   -c COMMAND   run COMMAND at startup (repeatable)
   -h, --help   show this help
@@ -85,6 +87,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
+            // nande msg <request>: talk to the running session
+            "msg" => ipc::client(args.collect()),
             "-c" | "--command" => autostart.extend(args.next()),
             // nande --preview-wallpaper out.ppm [WxH]: render the ASCII wallpaper without a session
             "--preview-wallpaper" => {
@@ -165,6 +169,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::env::set_var("XDG_CURRENT_DESKTOP", "NaNDE");
     std::env::set_var("XDG_SESSION_DESKTOP", "nande");
     tracing::info!("listening on {:?}", state.socket_name);
+
+    // nande msg
+    let (ipc_tx, ipc_rx) = channel::channel::<ipc::Request>();
+    let ipc_path = ipc::socket_path(&state.socket_name.to_string_lossy());
+    match ipc::serve(ipc_path.clone(), ipc_tx) {
+        Ok(()) => std::env::set_var("NANDE_SOCKET", &ipc_path),
+        Err(e) => tracing::warn!("ipc socket {}: {e}", ipc_path.display()),
+    }
+    event_loop.handle().insert_source(ipc_rx, |event, _, state: &mut Nan| {
+        if let channel::Event::Msg(req) = event {
+            let answer = state.ipc(&req.line);
+            let _ = req.reply.send(answer);
+        }
+    })?;
 
     if !nested {
         // let D-Bus/systemd-activated services (portals, notifications) find us

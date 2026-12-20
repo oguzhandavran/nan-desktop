@@ -53,7 +53,7 @@ Gerçek, her gün kullanılabilir bir masaüstü ortamında olması gerekenler.
 - [x] **P1** Kısayolların yapılandırmadan tanımlanması; `exec` ile istenen komutu bağlama
 - [x] **P1** Autostart listesi: oturum açılınca başlayan programlar
 - [x] **P2** Yapılandırma hatasında çökmek yerine bildirim gösterip eski ayarla devam etmek
-- [ ] **P2** `nande msg` gibi bir IPC komutu: betiklerden çalışma alanı değiştirme,
+- [x] **P2** `nande msg` IPC komutu (`nande msg help`): betiklerden çalışma alanı değiştirme,
   pencere listesi alma, olaylara abone olma (Hyprland `hyprctl`, sway `swaymsg` gibi)
 - [ ] **P3** Tema dosyaları: palet ve font ayrı dosyada, kolayca değiştirilebilir
 
