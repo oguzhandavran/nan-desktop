@@ -56,7 +56,7 @@ uygulamaların olgunlaşması.
 ## 4. Yerleşik uygulamalar
 
 ### Metin düzenleyici
-- [ ] **P2** Bul ve değiştir (`ctrl+h`), tümünü değiştir
+- [x] **P2** Bul ve değiştir (`ctrl+h`), tümünü değiştir
 - [ ] **P2** Sözdizimi renklendirme (Rust, Python, shell, TOML, Markdown, JSON)
 - [ ] **P2** Birden çok dosya: sekmeler, son açılanlar, başlatıcıdan dosya açma
 - [ ] **P3** Uzun satırları kaydırma, boşluk ve sekme gösterimi

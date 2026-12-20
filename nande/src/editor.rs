@@ -31,6 +31,10 @@ struct Snapshot {
 
 pub enum Prompt {
     Find(String),
+    /// ctrl+h, first step: what to replace
+    Replace(String),
+    /// ctrl+h, second step: (what, with what)
+    With(String, String),
     Goto(String),
     SaveAs(String),
     /// Unsaved text of this file was found: restore it? (when it was written)
@@ -509,21 +513,27 @@ impl Editor {
 
     // ── find ──
 
+    /// Char columns where `find` starts in line `r` (smart case:
+    /// lowercase needle matches any case).
+    fn matches_in(&self, r: usize) -> Vec<usize> {
+        let smart = !self.find.chars().any(char::is_uppercase);
+        let needle = if smart { self.find.to_lowercase() } else { self.find.clone() };
+        let line = if smart { self.lines[r].to_lowercase() } else { self.lines[r].clone() };
+        // lowercasing can change byte lengths; match on chars
+        line.match_indices(&needle).map(|(b, _)| line[..b].chars().count()).collect()
+    }
+
     /// The next match of `find` after (or before) the cursor, wrapping; selected.
     pub fn find_next(&mut self, forward: bool, include_here: bool) -> bool {
         if self.find.is_empty() {
             return false;
         }
-        let smart = !self.find.chars().any(char::is_uppercase);
-        let needle = if smart { self.find.to_lowercase() } else { self.find.clone() };
-        let hay = |l: &str| if smart { l.to_lowercase() } else { l.to_string() };
+        let flen = len(&self.find);
         let n = self.lines.len();
         let start = self.selection().map(|s| s.0).unwrap_or(self.cur);
         for k in 0..=n {
             let r = if forward { (start.0 + k) % n } else { (start.0 + n - k % n) % n };
-            let line = hay(&self.lines[r]);
-            // lowercasing can change byte lengths; match on chars
-            let found: Vec<usize> = line.match_indices(&needle).map(|(b, _)| line[..b].chars().count()).collect();
+            let found = self.matches_in(r);
             let pick = if forward {
                 found.into_iter().find(|&c| k > 0 || if include_here { c >= start.1 } else { c > start.1 })
             } else {
@@ -531,12 +541,69 @@ impl Editor {
             };
             if let Some(c) = pick {
                 self.anchor = Some((r, c));
-                self.cur = (r, c + len(&needle));
+                self.cur = (r, c + flen);
                 self.want = disp(&self.lines[r], self.cur.1);
                 return true;
             }
         }
         false
+    }
+
+    /// Is the selection exactly a match of `find`?
+    fn on_match(&self) -> bool {
+        match self.selection() {
+            Some((a, b)) if a.0 == b.0 => b.1 == a.1 + len(&self.find) && self.matches_in(a.0).contains(&a.1),
+            _ => false,
+        }
+    }
+
+    /// Replace the selected match with `with`, then select the next one.
+    pub fn replace_one(&mut self, with: &str) -> bool {
+        if self.find.is_empty() {
+            return false;
+        }
+        if !self.on_match() && !self.find_next(true, true) {
+            return false;
+        }
+        self.checkpoint(EditKind::Other);
+        self.delete_selection();
+        self.insert(with);
+        self.last_edit = None;
+        self.find_next(true, true);
+        true
+    }
+
+    /// Replace every match; how many.
+    pub fn replace_all(&mut self, with: &str) -> usize {
+        if self.find.is_empty() {
+            return 0;
+        }
+        let flen = len(&self.find);
+        let mut count = 0;
+        for r in 0..self.lines.len() {
+            let found = self.matches_in(r);
+            if found.is_empty() {
+                continue;
+            }
+            if count == 0 {
+                self.checkpoint(EditKind::Other);
+            }
+            let line = &mut self.lines[r];
+            for &c in found.iter().rev() {
+                let (a, b) = (byte(line, c), byte(line, c + flen));
+                line.replace_range(a..b, with);
+            }
+            count += found.len();
+        }
+        if count > 0 {
+            self.anchor = None;
+            let r = self.cur.0.min(self.lines.len() - 1);
+            self.cur = (r, self.cur.1.min(len(&self.lines[r])));
+            self.dirty = true;
+            self.unsynced = true;
+            self.last_edit = None;
+        }
+        count
     }
 
     // ── keys ──
@@ -583,6 +650,10 @@ impl Editor {
                 Keysym::f => {
                     let seed = self.selected_text().filter(|t| !t.contains('\n')).unwrap_or_else(|| self.find.clone());
                     self.prompt = Some(Prompt::Find(seed));
+                }
+                Keysym::h => {
+                    let seed = self.selected_text().filter(|t| !t.contains('\n')).unwrap_or_else(|| self.find.clone());
+                    self.prompt = Some(Prompt::Replace(seed));
                 }
                 Keysym::g => self.prompt = Some(Prompt::Goto(String::new())),
                 Keysym::q | Keysym::w => return self.close_request(),
@@ -681,8 +752,17 @@ impl Editor {
             }
             return;
         }
+        if let Prompt::With(_, with) = p {
+            if sym == Keysym::Tab {
+                let with = with.clone();
+                let n = self.replace_all(&with);
+                self.prompt = None;
+                self.message = Some((crate::i18n::tf("replaced {}", &[&n.to_string()]), n == 0));
+                return;
+            }
+        }
         let text = match p {
-            Prompt::Find(t) | Prompt::Goto(t) | Prompt::SaveAs(t) => t,
+            Prompt::Find(t) | Prompt::Replace(t) | Prompt::With(_, t) | Prompt::Goto(t) | Prompt::SaveAs(t) => t,
             Prompt::Recover(_) => return,
         };
         match sym {
@@ -702,6 +782,18 @@ impl Editor {
                         }
                         // stay in the prompt: enter again finds the next one
                         self.prompt = Some(Prompt::Find(t));
+                    }
+                    Some(Prompt::Replace(t)) => {
+                        self.find = t.clone();
+                        self.anchor = None;
+                        self.find_next(true, true);
+                        self.prompt = Some(Prompt::With(t, String::new()));
+                    }
+                    Some(Prompt::With(f, w)) => {
+                        if !self.replace_one(&w) {
+                            self.message = Some((crate::i18n::tf("no {}", &[&format!("{f:?}")]), true));
+                        }
+                        self.prompt = Some(Prompt::With(f, w));
                     }
                     Some(Prompt::Goto(t)) => match t.trim().parse::<usize>() {
                         Ok(n) if n > 0 => {
@@ -1022,6 +1114,19 @@ mod tests {
         e.find = "Foo".into();
         assert!(e.find_next(true, false));
         assert_eq!(e.selection(), Some(((1, 4), (1, 7))));
+    }
+
+    #[test]
+    fn replace_one_and_all() {
+        let mut e = ed("foo bar Foo\nfoofoo\n");
+        e.find = "foo".into();
+        assert!(e.replace_one("x"));
+        assert_eq!(e.lines[0], "x bar Foo");
+        assert_eq!(e.selected_text().as_deref(), Some("Foo"));
+        assert_eq!(e.replace_all("yy"), 3);
+        assert_eq!(e.text(), "x bar yy\nyyyy\n");
+        e.undo();
+        assert_eq!(e.text(), "x bar Foo\nfoofoo\n");
     }
 
     #[test]

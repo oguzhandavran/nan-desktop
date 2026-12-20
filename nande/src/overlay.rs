@@ -473,6 +473,8 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
         Some(p) => {
             let (label, text) = match p {
                 Prompt::Find(t) => (crate::i18n::t("find: "), t),
+                Prompt::Replace(t) => (crate::i18n::t("replace: "), t),
+                Prompt::With(_, t) => (crate::i18n::t("with: "), t),
                 Prompt::Goto(t) => (crate::i18n::t("go to line: "), t),
                 Prompt::SaveAs(t) => (crate::i18n::t("save as: "), t),
                 Prompt::Recover(when) => (crate::i18n::t("unsaved text from "), when),
@@ -483,6 +485,8 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
             let tip = match p {
                 Prompt::Find(_) => "enter next  shift+enter back  esc done",
                 Prompt::Recover(_) => "enter restore  esc discard",
+                Prompt::Replace(_) => "enter next field  esc cancel",
+                Prompt::With(..) => "enter replace one  tab replace all  esc done",
                 _ => "enter ok  esc cancel",
             };
             let tip = crate::i18n::t(tip);
@@ -493,7 +497,7 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor) {
                 g.text(r.x + 3, by, crate::i18n::t(m), if *bad { RED } else { ACCENT }, None, right);
             }
             None => {
-                g.text(r.x + 3, by, crate::i18n::t("ctrl+s save  ctrl+z/y undo/redo  ctrl+f find  ctrl+g line  ctrl+k cut line  ctrl+d duplicate  esc close"), MID, None, right);
+                g.text(r.x + 3, by, crate::i18n::t("ctrl+s save  ctrl+z/y undo/redo  ctrl+f find  ctrl+h replace  ctrl+g line  ctrl+k cut line  ctrl+d duplicate  esc close"), MID, None, right);
             }
         },
     }
