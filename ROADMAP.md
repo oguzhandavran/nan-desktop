@@ -88,7 +88,7 @@ uygulamaların olgunlaşması.
 
 - [x] **P2** Parmak izi (`fprintd`): kilit ekranı ve giriş için (kilit fprintd D-Bus ile, giriş pam_fprintd ile)
 - [x] **P3** Kilit ekranında medya kontrolü ve okunmamış bildirim sayısı (ctrl+space, ctrl+← →)
-- [ ] **P3** Çoklu ekranda giriş ekranı her ekranda
+- [x] **P3** Çoklu ekranda giriş ekranı her ekranda: NaNDM VT konsolunda çalışır, çekirdek konsolu bağlı tüm ekranlara aynalar ve NaNDM en küçük ekrana sığar (donanımda denenecek, bkz. 6)
 
 ## 6. Gerçek donanımda denenmesi gerekenler
 
@@ -109,6 +109,8 @@ Kodda var, gerçek oturumda henüz denenmedi. Sorun çıkanları bildir, düzelt
 - [ ] Wifi şifreli ağa ilk bağlanma, Bluetooth yeni cihaz eşleme
 - [ ] Ses çıkışını kulaklık ↔ hoparlör arasında değiştirme
 - [ ] USB disk takma, bağlama, çıkarma
-- [ ] Yazıcı
+- [ ] Yazıcı (ayarlar → yazıcılar: ekleme, deneme sayfası)
+- [ ] Parmak izi ile kilit açma ve giriş (fprintd)
+- [ ] Çoklu ekranda NaNDM giriş ekranı
 - [ ] Girişte gnome-keyring açılması, polkit şifre penceresi, gece ışığı (gamma)
 - [ ] Panodaki hızlı ayarlarla wifi ve bluetooth aç/kapat
