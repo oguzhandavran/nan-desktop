@@ -781,6 +781,56 @@ fn trash(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+const ARCHIVES: &[&str] = &[".tar.gz", ".tar.xz", ".tar.zst", ".tar.bz2", ".tgz", ".txz", ".tbz2", ".tar", ".zip", ".7z", ".rar", ".iso", ".cpio", ".jar", ".apk"];
+
+/// The name without its archive ending, if it is an archive bsdtar reads.
+pub fn archive_stem(name: &str) -> Option<&str> {
+    let lower = name.to_lowercase();
+    ARCHIVES.iter().find(|e| lower.ends_with(*e) && lower.len() > e.len()).map(|e| &name[..name.len() - e.len()])
+}
+
+fn bsdtar(args: &[std::ffi::OsString]) -> Result<(), String> {
+    let out = std::process::Command::new("bsdtar")
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("bsdtar: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        Err(err.lines().last().unwrap_or("bsdtar failed").to_string())
+    }
+}
+
+/// Extract an archive beside itself: one top-level item comes out as
+/// itself, several go into a folder named after the archive.
+fn extract(file: &Path, dir: &Path, stem: &str) -> Result<PathBuf, String> {
+    let stem = stem.to_string();
+    let tmp = free_name(&dir, &format!(".{stem}.extracting"));
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    if let Err(e) = bsdtar(&["-xf".into(), file.as_os_str().to_os_string(), "-C".into(), tmp.clone().into_os_string()]) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(e);
+    }
+    let inside: Vec<PathBuf> = std::fs::read_dir(&tmp).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).collect();
+    let to = match inside.as_slice() {
+        [one] => {
+            let name = one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(stem);
+            let to = free_name(&dir, &name);
+            std::fs::rename(one, &to).map_err(|e| e.to_string())?;
+            std::fs::remove_dir(&tmp).map_err(|e| e.to_string())?;
+            to
+        }
+        _ => {
+            let to = free_name(&dir, &stem);
+            std::fs::rename(&tmp, &to).map_err(|e| e.to_string())?;
+            to
+        }
+    };
+    Ok(to)
+}
+
 fn trash_dir() -> PathBuf {
     home().join(".local/share/Trash")
 }
@@ -1144,6 +1194,38 @@ impl Nan {
                     let cmd = terminal_command(&self.config.terminal, &f.dir, None);
                     self.spawn(&cmd);
                 }
+                // archives: extract the selected one, or pack the marked into a zip
+                Some('a') | Some('A') => {
+                    let targets = f.targets();
+                    if targets.is_empty() {
+                        return;
+                    }
+                    let dir = f.dir.clone();
+                    let single = (targets.len() == 1).then(|| targets[0].clone());
+                    let stem = single.as_ref().and_then(|p| p.file_name()).and_then(|n| archive_stem(&n.to_string_lossy()).map(str::to_string));
+                    f.marked.clear();
+                    match (single, stem) {
+                        (Some(file), Some(stem)) => {
+                            self.files_worker("extracting", move || {
+                                let to = extract(&file, &dir, &stem)?;
+                                Ok(format!("extracted {}", to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))
+                            });
+                        }
+                        _ => {
+                            let base = match targets.as_slice() {
+                                [one] => one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "archive".into()),
+                                _ => dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "archive".into()),
+                            };
+                            self.files_worker("packing", move || {
+                                let out = free_name(&dir, &format!("{base}.zip"));
+                                let mut args: Vec<std::ffi::OsString> = vec!["-a".into(), "-cf".into(), out.clone().into_os_string(), "-C".into(), dir.clone().into_os_string(), "--".into()];
+                                args.extend(targets.iter().filter_map(|p| p.file_name().map(|n| n.to_os_string())));
+                                bsdtar(&args)?;
+                                Ok(format!("packed into {}", out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))
+                            });
+                        }
+                    }
+                }
                 // bookmark this folder (shared with GTK file dialogs)
                 Some('b') | Some('B') => {
                     let dir = f.dir.clone();
@@ -1237,6 +1319,35 @@ mod tests {
             None => std::env::remove_var("HOME"),
         }
         std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    #[test]
+    fn extract_one_or_many() {
+        let d = std::env::temp_dir().join(format!("nande-arc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("proj/sub")).unwrap();
+        std::fs::write(d.join("proj/sub/a.txt"), "a").unwrap();
+        std::fs::write(d.join("b.txt"), "b").unwrap();
+        let s = |v: &[&str]| v.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+        let one = d.join("one.zip");
+        bsdtar(&[s(&["-a", "-cf"]), vec![one.clone().into_os_string()], s(&["-C"]), vec![d.clone().into_os_string()], s(&["proj"])].concat()).unwrap();
+        let many = d.join("many.tar.gz");
+        bsdtar(&[s(&["-a", "-cf"]), vec![many.clone().into_os_string()], s(&["-C"]), vec![d.clone().into_os_string()], s(&["proj", "b.txt"])].concat()).unwrap();
+        // one folder inside: it comes out as itself, beside the original
+        assert_eq!(extract(&one, &d, "one").unwrap(), d.join("proj (2)"));
+        assert!(d.join("proj (2)/sub/a.txt").exists());
+        assert_eq!(extract(&many, &d, "many").unwrap(), d.join("many"));
+        assert!(d.join("many/b.txt").exists() && d.join("many/proj/sub/a.txt").exists());
+        assert!(!std::fs::read_dir(&d).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".extracting")));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn archives() {
+        assert_eq!(archive_stem("a.tar.gz"), Some("a"));
+        assert_eq!(archive_stem("Photos.ZIP"), Some("Photos"));
+        assert_eq!(archive_stem("notes.txt"), None);
+        assert_eq!(archive_stem(".zip"), None);
     }
 
     #[test]

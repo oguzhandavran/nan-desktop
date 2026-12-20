@@ -486,7 +486,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     } else if f.pane == Pane::Places {
         crate::ui::hint(g, r, "enter open  u eject disk  tab back to the folder  esc close");
     } else {
-        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  d trash  r rename  n folder  i view  e edit  o open with  b bookmark  / filter  f find  . hidden  t terminal  tab places");
+        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  d trash  r rename  n folder  i view  e edit  o open with  a pack/extract  b bookmark  / filter  f find  . hidden  t terminal  tab places");
     }
 }
 
