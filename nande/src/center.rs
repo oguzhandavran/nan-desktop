@@ -78,7 +78,8 @@ impl Nan {
             .find(|a| a.0 == "default")
             .or_else(|| n.actions.first())
             .map(|a| a.0.clone());
-        if let (Some(key), Some(conn)) = (key, &self.notify_conn) {
+        // NaNDE's own toasts have no D-Bus client to tell
+        if let (Some(key), Some(conn), false) = (key, &self.notify_conn, n.app == "nande") {
             notify::emit_action(conn, id, &key);
         }
         self.drop_notification(id, Reason::Dismissed);
@@ -123,7 +124,10 @@ impl Nan {
             .find(|(s, r, ..)| *s == si && cx >= r.x && cx < r.x + r.w && cy == r.y)
             .map(|b| (b.2, b.3.clone()));
         if let Some((id, key)) = button {
-            if let Some(conn) = &self.notify_conn {
+            let ours = self.notifications.iter().any(|n| n.id == id && n.app == "nande");
+            if ours {
+                self.own_toast_action(&key);
+            } else if let Some(conn) = &self.notify_conn {
                 notify::emit_action(conn, id, &key);
             }
             self.drop_notification(id, Reason::Dismissed);
@@ -141,6 +145,24 @@ impl Nan {
                 true
             }
             None => false,
+        }
+    }
+
+    /// A button on one of NaNDE's own toasts.
+    fn own_toast_action(&mut self, key: &str) {
+        if let Some(path) = key.strip_prefix("open:") {
+            self.spawn(&["xdg-open".into(), path.into()]);
+        } else if let Some(path) = key.strip_prefix("files:") {
+            let path = std::path::PathBuf::from(path);
+            let (dir, name) = match path.parent() {
+                Some(d) if path.is_file() => (d.to_path_buf(), path.file_name().map(|n| n.to_string_lossy().into_owned())),
+                _ => (path.clone(), None),
+            };
+            let mut f = crate::files::Files::open(Some(dir));
+            if let Some(n) = name {
+                f.select(&n);
+            }
+            self.files = Some(f);
         }
     }
 

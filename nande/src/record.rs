@@ -72,7 +72,13 @@ impl Nan {
             let _ = r.child.wait();
         });
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        self.toast("recording saved", &format!("{name}\n{}", path.parent().map(|p| p.display().to_string()).unwrap_or_default()), false);
+        let p = path.to_string_lossy().into_owned();
+        self.toast_with(
+            "recording saved",
+            &format!("{name}\n{}", path.parent().map(|p| p.display().to_string()).unwrap_or_default()),
+            false,
+            vec![(format!("open:{p}"), "play".into()), (format!("files:{p}"), "show in files".into())],
+        );
     }
 
     /// Called every second: notice a recorder that died.

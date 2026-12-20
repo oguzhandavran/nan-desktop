@@ -480,6 +480,11 @@ impl Files {
         self.sel = self.sel.min(self.shown.len().saturating_sub(1));
     }
 
+    /// Put the selection on an entry by name.
+    pub fn select(&mut self, name: &str) {
+        self.select_name(name);
+    }
+
     fn select_name(&mut self, name: &str) {
         if let Some(i) = self.shown.iter().position(|&i| self.entries[i].name == name) {
             self.sel = i;

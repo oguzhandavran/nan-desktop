@@ -148,7 +148,13 @@ pub fn save(state: &mut Nan, bgra: Vec<u8>, w: i32, h: i32) {
     let dir = state.config.screenshot_dir();
     let name = chrono::Local::now().format("Screenshot_%Y-%m-%d_%H-%M-%S.png").to_string();
     let path = dir.join(&name);
-    state.toast("screenshot", &format!("{name}\ncopied to the clipboard"), false);
+    let p = path.to_string_lossy().into_owned();
+    state.toast_with(
+        "screenshot",
+        &format!("{name}\ncopied to the clipboard"),
+        false,
+        vec![(format!("open:{p}"), "open".into()), (format!("files:{p}"), "show in files".into())],
+    );
     std::thread::spawn(move || {
         let mut rgba = bgra;
         for px in rgba.chunks_exact_mut(4) {

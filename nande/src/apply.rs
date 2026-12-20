@@ -218,6 +218,12 @@ impl Nan {
 
     /// A notification from NaNDE itself.
     pub fn toast(&mut self, summary: &str, body: &str, critical: bool) {
+        self.toast_with(summary, body, critical, Vec::new());
+    }
+
+    /// A toast with buttons. Keys are NaNDE's own: "open:PATH" opens the
+    /// file, "files:PATH" shows it in the file manager.
+    pub fn toast_with(&mut self, summary: &str, body: &str, critical: bool, actions: Vec<(String, String)>) {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX - 100);
         let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.notification(notify::Msg::Show(notify::Notification {
@@ -227,8 +233,8 @@ impl Nan {
             body: body.into(),
             critical,
             created: std::time::Instant::now(),
-            expires: Some(std::time::Instant::now() + std::time::Duration::from_secs(if critical { 12 } else { 5 })),
-            actions: Vec::new(),
+            expires: Some(std::time::Instant::now() + std::time::Duration::from_secs(if critical || !actions.is_empty() { 12 } else { 5 })),
+            actions,
             desktop_entry: None,
             value: None,
         }));
