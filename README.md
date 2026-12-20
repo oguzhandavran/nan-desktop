@@ -15,7 +15,7 @@ what is done and what is next is in [ROADMAP.md](ROADMAP.md).
 - Master/stack tiling snapped to the character grid, 9 workspaces, multiple monitors and hotplug.
 - Floating windows (dialogs float on their own), mouse move/resize, minimize,
   fullscreen (also on the app's request, e.g. F11 or video players) and monocle.
-- Window rules (app_id/title → workspace, float, fullscreen) and extra key bindings
+- Window rules (app_id/title → workspace, float, fullscreen, sticky) and extra key bindings
   in `~/.config/nande/config.toml`, applied live when the file is saved.
 - Bar with workspaces, live stats and weather; launcher; notification daemon; dashboard.
   When the bar is narrow, the least important parts (memory, weather, ...) drop out first.

@@ -88,6 +88,10 @@
 # [[rule]]
 # app_id = "mpv"
 # fullscreen = true
+#
+# [[rule]]                      # picture-in-picture: floats on every workspace
+# title = "picture*in*picture"
+# sticky = true
 
 # Monitors. Names: eDP-1 (laptop panel), HDMI-A-1, DP-1, ... (see the log or
 # `wlr-randr`). Changes apply when the file is saved.

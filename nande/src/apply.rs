@@ -192,7 +192,8 @@ impl Nan {
                 }
             }
             let Some(wsi) = self.workspaces.iter().position(|x| x.windows.contains(w)) else { continue };
-            match r.float {
+            let float = if r.sticky == Some(true) { Some(true) } else { r.float };
+            match float {
                 Some(true) => {
                     let area = self.screens.get(self.active).map(|s| s.work_area());
                     if let Some(area) = area {
@@ -205,6 +206,9 @@ impl Nan {
             }
             if r.fullscreen == Some(true) {
                 self.workspaces[wsi].fullscreen = Some(w.clone());
+            }
+            if r.sticky == Some(true) && !self.sticky.contains(w) {
+                self.sticky.push(w.clone());
             }
         }
         self.relayout();

@@ -231,6 +231,8 @@ pub struct Rule {
     pub workspace: Option<usize>,
     pub float: Option<bool>,
     pub fullscreen: Option<bool>,
+    /// floats and shows on every workspace (picture-in-picture players)
+    pub sticky: Option<bool>,
 }
 
 impl Rule {
