@@ -17,7 +17,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libudev-dev libinput-dev \
             libgbm-dev libxkbcommon-dev libseat-dev libpam0g-dev libdrm-dev libdbus-1-dev \
-            libwayland-dev libarchive-tools
+            libwayland-dev libarchive-tools \
+            xvfb fonts-dejavu-core libegl1 libgl1-mesa-dri libwayland-server0 python3-pil
       # pinned so new clippy lints arrive with a deliberate bump, not a random push
       - uses: dtolnay/rust-toolchain@1.97.0
         with:
@@ -31,3 +32,13 @@ jobs:
         env:
           NANDE_FUZZ_ITERS: "2000000"
         run: cargo test --release -p nande fuzz
+      - name: panel screenshots
+        run: |
+          cargo build -p nande
+          python3 tools/screens.py
+      - name: screenshots that differ
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: target/screens/

@@ -2,6 +2,7 @@
 
 mod brain;
 mod calc;
+mod clock;
 mod calendar;
 mod claude;
 mod config;

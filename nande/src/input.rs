@@ -1413,7 +1413,7 @@ impl Nan {
             Keysym::Down | Keysym::j => c.add_days(7),
             Keysym::Prior | Keysym::comma | Keysym::less => c.add_months(-1),
             Keysym::Next | Keysym::period | Keysym::greater => c.add_months(1),
-            Keysym::t | Keysym::Home => c.sel = chrono::Local::now().date_naive(),
+            Keysym::t | Keysym::Home => c.sel = crate::clock::now().date_naive(),
             Keysym::n | Keysym::plus | Keysym::Return => c.input = Some(String::new()),
             Keysym::x | Keysym::Delete => c.delete_last(),
             _ => {}

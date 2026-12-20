@@ -1097,7 +1097,7 @@ fn dashboard(g: &mut Grid, state: &Nan) {
         return;
     };
     let st = &state.stats;
-    let now = Local::now();
+    let now = crate::clock::now();
     let (x0, right) = (r.x + 3, r.x + r.w - 3);
 
     // clock + identity
@@ -1246,7 +1246,7 @@ fn ev_color(e: &crate::calendar::Event) -> Rgb {
 
 /// mod+c: month grid with event dots, selected day and an agenda (after "calendar-month").
 fn calendar_panel(g: &mut Grid, c: &crate::calendar::Calendar) {
-    let today = Local::now().date_naive();
+    let today = crate::clock::now().date_naive();
     let first = c.first();
     let start = first.weekday().num_days_from_monday() as i32;
     let days = {
@@ -1411,7 +1411,7 @@ fn osd(g: &mut Grid, state: &Nan) {
 fn lock_screen(state: &Nan, cols: i32, rows: i32) -> Grid {
     let mut g = Grid::new(cols, rows, BG);
     let Some(l) = &state.lock else { return g };
-    let now = Local::now();
+    let now = crate::clock::now();
     let shake = match &l.error {
         Some((_, t)) if t.elapsed().as_millis() < 480 => [2, -2, 2, -1, 1, 0][(t.elapsed().as_millis() / 80) as usize % 6],
         _ => 0,
@@ -1577,7 +1577,7 @@ fn weather_panel(g: &mut Grid, state: &Nan) {
     g.fill(r, ' ', W_TEXT, BG);
     g.frame(r, Line::Single, W_GRAY);
     g.text(r.x + 2, r.y, crate::i18n::t(" Weather "), W_TEXT, None, r.x + w);
-    let clock = crate::i18n::tf(" {} local ", &[&Local::now().format("%H:%M").to_string()]);
+    let clock = crate::i18n::tf(" {} local ", &[&crate::clock::now().format("%H:%M").to_string()]);
     g.text(r.x + w - 14, r.y, &clock, W_DIM, None, r.x + w - 1);
     let (x0, y0, right) = (r.x + 3, r.y, r.x + w - 2);
 
@@ -2223,7 +2223,7 @@ fn claude_panel(g: &mut Grid, state: &Nan, si: usize) {
         } else if l.resets_at > 0 {
             let at = chrono::DateTime::from_timestamp(l.resets_at, 0)
                 .map(|t| t.with_timezone(&Local))
-                .map(|t| if t.date_naive() == Local::now().date_naive() { t.format("%H:%M") } else { t.format("%a %H:%M") }.to_string()).map(|s| crate::i18n::date(&s).to_lowercase())
+                .map(|t| if t.date_naive() == crate::clock::now().date_naive() { t.format("%H:%M") } else { t.format("%a %H:%M") }.to_string()).map(|s| crate::i18n::date(&s).to_lowercase())
                 .unwrap_or_default();
             crate::i18n::tf("resets in {} · {}", &[&crate::claude::until(l.resets_at), &at])
         } else {

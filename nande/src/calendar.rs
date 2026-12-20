@@ -4,7 +4,7 @@
 //!   2026-12-24 18:00 Dinner
 //!   2026-12-31 New year's eve        (no time: all day)
 
-use chrono::{Datelike, Duration, Local, NaiveDate};
+use chrono::{Datelike, Duration, NaiveDate};
 
 #[derive(Clone, Debug)]
 pub struct Event {
@@ -44,7 +44,7 @@ fn holidays(year: i32) -> Vec<Event> {
 
 impl Calendar {
     pub fn open() -> Self {
-        let mut c = Calendar { sel: Local::now().date_naive(), events: Vec::new(), input: None };
+        let mut c = Calendar { sel: crate::clock::now().date_naive(), events: Vec::new(), input: None };
         c.load();
         c
     }
