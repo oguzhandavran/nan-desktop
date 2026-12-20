@@ -43,6 +43,7 @@ mod switcher;
 mod weather;
 mod wallpaper;
 mod grid;
+mod guard;
 mod handlers;
 mod input;
 mod launcher;
@@ -696,7 +697,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    event_loop.run(None, &mut state, |_| {})?;
+    event_loop.run(None, &mut state, |state| state.close_failed_panels())?;
     if state.restart {
         tracing::info!("restarting into the installed binary");
         std::process::exit(75);
@@ -731,7 +732,10 @@ fn install_crash_hook() {
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("crash.log")) {
             let _ = f.write_all(text.as_bytes());
         }
-        let _ = std::fs::write(dir.join("crashed"), info.to_string());
+        // a caught panel panic leaves the session up: no "crashed last time"
+        if !guard::catching() {
+            let _ = std::fs::write(dir.join("crashed"), info.to_string());
+        }
         default(info);
     }));
 }

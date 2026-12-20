@@ -14,6 +14,7 @@ use smithay::{
     utils::{Logical, Point, SERIAL_COUNTER},
 };
 
+use crate::guard::Panel;
 use crate::state::{BarHit, ModKey, Nan};
 
 #[derive(Clone, Debug)]
@@ -118,6 +119,34 @@ pub enum Action {
     Lock,
     /// A key typed on the lock screen.
     LockKey(Keysym, Option<char>),
+}
+
+impl Action {
+    /// The panel whose code this action runs, if any.
+    fn panel(&self) -> Option<Panel> {
+        Some(match self {
+            Action::Launcher | Action::LauncherKey(..) => Panel::Launcher,
+            Action::Dashboard | Action::QuickToggle(_) => Panel::Dashboard,
+            Action::Weather => Panel::Weather,
+            Action::Help => Panel::Help,
+            Action::Calendar | Action::CalendarKey(..) => Panel::Calendar,
+            Action::Net(_) | Action::NetKey(..) => Panel::Net,
+            Action::Notifications | Action::CenterKey(_) => Panel::Center,
+            Action::Clipboard | Action::ClipKey(_) => Panel::Clipboard,
+            Action::Power | Action::PowerKey(_) => Panel::Power,
+            Action::Switcher(_) | Action::SwitcherKey(_) | Action::SwitcherCommit => Panel::Switcher,
+            Action::Files | Action::FilesKey(..) => Panel::Files,
+            Action::Tasks | Action::TasksKey(..) => Panel::Tasks,
+            Action::Displays | Action::DisplaysKey(_) => Panel::Displays,
+            Action::Overview | Action::OverviewKey(..) => Panel::Overview,
+            Action::Settings | Action::SettingsKey(..) => Panel::Settings,
+            Action::Edit(_) | Action::EditorKey(..) => Panel::Editor,
+            Action::ImageKey(..) => Panel::ImageView,
+            Action::TrayKey(_) => Panel::Tray,
+            Action::DropKey(_) => Panel::Drop,
+            _ => return None,
+        })
+    }
 }
 
 fn vt_switch(sym: Keysym) -> Option<i32> {
@@ -749,7 +778,25 @@ impl Nan {
         }
     }
 
+    /// Run an action. A panic in a panel's code closes that panel; a panic
+    /// elsewhere is reported. Either way the session goes on.
     pub fn run(&mut self, action: Action) {
+        let panel = action.panel();
+        // the variant name only: a LockKey's text is a password character
+        let what: String = format!("{action:?}").chars().take_while(|c| c.is_alphanumeric()).collect();
+        if let Err(msg) = crate::guard::catch(|| self.run_action(action)) {
+            match panel {
+                Some(p) => self.panel_failed(p, &msg),
+                None => {
+                    tracing::error!("action {what} panicked: {msg}");
+                    let short: String = msg.lines().next().unwrap_or("").chars().take(160).collect();
+                    self.toast("an action failed", &format!("{what}: {short}"), true);
+                }
+            }
+        }
+    }
+
+    fn run_action(&mut self, action: Action) {
         match action {
             Action::Terminal => {
                 let cmd = self.config.terminal.clone();

@@ -5,6 +5,7 @@ use chrono::{Datelike, Local, NaiveDate};
 
 use crate::desktop::{ACCENT, BG, DIM, FG, MID, RED};
 use crate::grid::{CellRect, Grid, Line, Rgb};
+use crate::guard::{self, Panel};
 use crate::layout::WORKSPACES;
 use crate::state::{window_title, Nan};
 use crate::stats::{human, uptime};
@@ -19,66 +20,66 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
     if si == state.active {
         osd(&mut g, state);
         if state.dashboard {
-            dashboard(&mut g, state);
+            guard::draw(Panel::Dashboard, || dashboard(&mut g, state));
         }
         toasts(&mut g, state);
         if state.weather_panel {
-            weather_panel(&mut g, state);
+            guard::draw(Panel::Weather, || weather_panel(&mut g, state));
         }
         if let Some(c) = &state.calendar {
-            calendar_panel(&mut g, c);
+            guard::draw(Panel::Calendar, || calendar_panel(&mut g, c));
         }
         if state.launcher.is_some() {
-            launcher(&mut g, state);
+            guard::draw(Panel::Launcher, || launcher(&mut g, state));
         }
         if state.help {
-            help(&mut g, state);
+            guard::draw(Panel::Help, || help(&mut g, state));
         }
         if let Some(p) = &state.net_panel {
-            net_panel(&mut g, state, p);
+            guard::draw(Panel::Net, || net_panel(&mut g, state, p));
         }
         if let Some(sel) = state.center {
-            notification_center(&mut g, state, sel);
+            guard::draw(Panel::Center, || notification_center(&mut g, state, sel));
         }
         if let Some(sel) = state.clip_panel {
-            clipboard_panel(&mut g, state, sel);
+            guard::draw(Panel::Clipboard, || clipboard_panel(&mut g, state, sel));
         }
         if let Some(sel) = state.power {
-            power_menu(&mut g, sel, state);
+            guard::draw(Panel::Power, || power_menu(&mut g, sel, state));
         }
         if let Some(sw) = &state.switcher {
-            switcher(&mut g, state, sw);
+            guard::draw(Panel::Switcher, || switcher(&mut g, state, sw));
         }
         if let Some(f) = &state.files {
-            files_panel(&mut g, f);
+            guard::draw(Panel::Files, || files_panel(&mut g, f));
         }
         if let Some(t) = &state.tasks {
-            tasks_panel(&mut g, t);
+            guard::draw(Panel::Tasks, || tasks_panel(&mut g, t));
         }
         if let Some(d) = &state.displays {
-            displays_panel(&mut g, d);
+            guard::draw(Panel::Displays, || displays_panel(&mut g, d));
         }
         if let Some(o) = &state.overview {
-            overview(&mut g, state, o);
+            guard::draw(Panel::Overview, || overview(&mut g, state, o));
         }
         if let Some(s) = &state.settings {
-            settings_panel(&mut g, state, s);
+            guard::draw(Panel::Settings, || settings_panel(&mut g, state, s));
         }
         if let Some(e) = &state.editor {
-            editor_panel(&mut g, e);
+            guard::draw(Panel::Editor, || editor_panel(&mut g, e));
         }
         if let Some(v) = &state.image_view {
-            image_caption(&mut g, state, v);
+            guard::draw(Panel::ImageView, || image_caption(&mut g, state, v));
         }
         if let Some(d) = state.polkit.first() {
             polkit_dialog(&mut g, d);
         }
         if let Some(m) = &state.tray_menu {
-            tray_menu(&mut g, state, si, m);
+            guard::draw(Panel::Tray, || tray_menu(&mut g, state, si, m));
         }
         match state.drop {
-            Some(crate::dropdown::Drop::Media) => media_panel(&mut g, state, si),
-            Some(crate::dropdown::Drop::Claude) => claude_panel(&mut g, state, si),
+            Some(crate::dropdown::Drop::Media) => guard::draw(Panel::Drop, || media_panel(&mut g, state, si)),
+            Some(crate::dropdown::Drop::Claude) => guard::draw(Panel::Drop, || claude_panel(&mut g, state, si)),
             None => {}
         }
     }

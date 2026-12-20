@@ -13,7 +13,7 @@ uygulamaların olgunlaşması.
 
 ## 1. Sağlamlık
 
-- [ ] **P1** Bir panelde ya da yerleşik uygulamada çıkan hata oturumu düşürmesin: panel kodu
+- [x] **P1** Bir panelde ya da yerleşik uygulamada çıkan hata oturumu düşürmesin: panel kodu
   `catch_unwind` ile sarılsın, panel kapanıp bildirim gösterilsin, oturum sürsün
 - [ ] **P1** Yeniden başlatmada (`mod+shift+r`, güncelleme) açık uygulamalar kaybolmasın: oturum kaydı
   (hangi uygulama, hangi çalışma alanı, yüzen konumu) tutulsun, açılışta yeniden başlatılsın
