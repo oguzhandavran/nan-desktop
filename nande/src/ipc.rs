@@ -66,6 +66,22 @@ impl Nan {
             "windows" => pretty(self.ipc_windows()),
             "outputs" => pretty(self.ipc_outputs()),
             "focused" => pretty(self.ipc_windows().as_array().and_then(|a| a.iter().find(|w| w["focused"] == true).cloned()).unwrap_or(Value::Null)),
+            // a key for the open files panel (scripts, tests): "press Return ctrl"
+            _ if line.starts_with("press ") => {
+                use smithay::input::keyboard::xkb;
+                let mut it = line.split_whitespace().skip(1);
+                let name = it.next().unwrap_or_default();
+                let ctrl = it.next() == Some("ctrl");
+                let sym = xkb::keysym_from_name(name, xkb::KEYSYM_NO_FLAGS);
+                if sym.raw() == 0 {
+                    return format!("error: unknown key '{name}'");
+                }
+                if self.files.is_none() {
+                    return "error: the files panel is not open".into();
+                }
+                self.files_key(sym, sym.key_char(), ctrl);
+                "ok".into()
+            }
             _ => match crate::config::parse_action(line) {
                 Some(action) => {
                     self.run(action);
@@ -176,4 +192,6 @@ queries (JSON):  workspaces  windows  outputs  focused  version
 actions:         any [[bind]] action from the config, for example
                  workspace 3 | move_to 2 | cycle_layout | terminal | launcher
                  lock | scratchpad | caffeine | focus_left | close | fullscreen
+                 files [path] | view <picture> | edit [file]
+keys:            press <keysym> [ctrl]   (the open files panel)
 ";

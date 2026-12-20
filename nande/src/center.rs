@@ -161,16 +161,7 @@ impl Nan {
                 self.spawn(&["xdg-open".into(), path.into()]);
             }
         } else if let Some(path) = key.strip_prefix("files:") {
-            let path = std::path::PathBuf::from(path);
-            let (dir, name) = match path.parent() {
-                Some(d) if path.is_file() => (d.to_path_buf(), path.file_name().map(|n| n.to_string_lossy().into_owned())),
-                _ => (path.clone(), None),
-            };
-            let mut f = crate::files::Files::open(Some(dir));
-            if let Some(n) = name {
-                f.select(&n);
-            }
-            self.files = Some(f);
+            self.files = Some(crate::files::Files::showing(std::path::Path::new(path)));
         }
     }
 

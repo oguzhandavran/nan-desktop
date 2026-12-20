@@ -29,6 +29,10 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
   başlangıç uygulamaları, varsayılan uygulamalar, arka plan, saat dilimi ve dil; uygulama başına ses.
 - **Kilit ve giriş:** fprintd ile parmak izi; kilit ekranında çalan parça, medya kontrolü ve yeni
   bildirim sayısı; NaNDM kullanıcının tam adını gösterir.
+- **Varsayılan araçlar:** NaNDE oturumunda klasörler, resimler ve metin dahili dosya yöneticisi,
+  görüntüleyici ve düzenleyicide açılır (`nande-mimeapps.list`; diğer masaüstleri etkilenmez).
+  Uygulamaların aç/kaydet pencereleri dosya panelinde (xdg-desktop-portal FileChooser arka ucu),
+  "klasörde göster" de (`org.freedesktop.FileManager1`). `nande msg files|view <yol>`, `press <tuş>`.
 - **Bar:** bekleyen güncellemeler. **Yapılandırma:** adı değişen ayarlar uyarıyla çalışmaya devam eder.
 
 ### Değişenler

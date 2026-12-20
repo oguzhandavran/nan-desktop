@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=NaNDE Image Viewer
+Name[tr]=NaNDE Resim Görüntüleyici
+Comment=Show pictures in NaNDE's viewer
+Comment[tr]=Resimleri NaNDE görüntüleyicisinde göster
+Exec=nande msg view %u
+MimeType=image/png;image/jpeg;image/gif;image/webp;image/bmp;
+OnlyShowIn=NaNDE;
+NoDisplay=true
+Terminal=false

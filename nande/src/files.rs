@@ -41,6 +41,10 @@ pub enum Input {
     Connect,
     /// its password, shown as dots; empty for key or guest login
     Password(String),
+    /// a save dialog: the file's name
+    SaveName,
+    /// a save dialog: "replace it? y/n"
+    Overwrite(PathBuf),
 }
 
 /// A text file read whole, shown in place of the folder (i).
@@ -327,6 +331,9 @@ pub struct Files {
     /// whose entry is only brought up to date when leaving it.
     pub tabs: Vec<(PathBuf, String)>,
     pub tab: usize,
+    /// An app's open / save dialog (the FileChooser portal): what it asks
+    /// for, and where the answer goes. Closing the panel cancels it.
+    pub pick: Option<(crate::xdg::PickRequest, crate::xdg::Reply)>,
 }
 
 pub fn home() -> PathBuf {
@@ -563,10 +570,25 @@ impl Files {
             wheel: 0.0,
             tabs: Vec::new(),
             tab: 0,
+            pick: None,
         };
         f.tabs.push((f.dir.clone(), String::new()));
         f.reload();
         f
+    }
+
+    /// A folder, or a file selected in its folder.
+    pub fn showing(path: &Path) -> Self {
+        match path.parent() {
+            Some(dir) if !path.is_dir() => {
+                let mut f = Files::open(Some(dir.to_path_buf()));
+                if let Some(n) = path.file_name() {
+                    f.select(&n.to_string_lossy());
+                }
+                f
+            }
+            _ => Files::open(Some(path.to_path_buf())),
+        }
     }
 
     fn say(&self, msg: impl Into<String>, err: bool) {
@@ -609,6 +631,11 @@ impl Files {
             .enumerate()
             .filter(|(_, e)| self.hidden || !e.name.starts_with('.'))
             .filter(|(_, e)| f.is_empty() || e.name.to_lowercase().contains(&f))
+            // a dialog: its file type filter; a folder dialog shows folders only
+            .filter(|(_, e)| match &self.pick {
+                Some((r, _)) => e.dir || (!r.directory && r.passes(&e.name)),
+                None => true,
+            })
             .map(|(i, _)| i)
             .collect();
         if let Some(u) = self.usage.as_ref().filter(|_| self.find.is_none()) {
@@ -1283,6 +1310,48 @@ fn purge(path: &Path) -> std::io::Result<()> {
 }
 
 impl Nan {
+    /// Answer the open dialog with `paths` and close the panel.
+    pub fn files_pick_finish(&mut self, paths: Vec<PathBuf>) {
+        if let Some((_, reply)) = self.files.as_mut().and_then(|f| f.pick.take()) {
+            reply.send(paths);
+        }
+        self.files = None;
+    }
+
+    /// FileManager1 calls and the portal's dialogs (xdg.rs).
+    pub fn xdg_msg(&mut self, m: crate::xdg::Msg) {
+        use crate::xdg::Msg;
+        // nothing opens over the lock screen; a dialog is cancelled
+        if self.lock.is_some() {
+            return;
+        }
+        match m {
+            Msg::Show(paths) => {
+                if let Some(p) = paths.first() {
+                    self.files = Some(Files::showing(p));
+                }
+            }
+            Msg::Props(path) => {
+                let mut f = Files::showing(&path);
+                if let Ok(p) = Props::open(path) {
+                    f.props = Some(p);
+                }
+                self.files = Some(f);
+            }
+            Msg::Pick(req, reply) => {
+                let mut f = Files::open(req.folder.clone().filter(|d| d.is_dir()));
+                if req.save {
+                    f.input = Some((Input::SaveName, req.name.clone()));
+                    f.select(&req.name);
+                }
+                f.pick = Some((req, reply));
+                f.refilter();
+                // a dialog already open is cancelled by the drop
+                self.files = Some(f);
+            }
+        }
+    }
+
     pub fn toggle_files(&mut self) {
         self.files = match self.files {
             Some(_) => None,
@@ -1558,7 +1627,20 @@ impl Nan {
                             None => f.say(crate::i18n::t("not a network address"), true),
                         },
                         Input::Password(uri) => self.files_worker("connecting", move || crate::netmount::mount(&uri, &raw)),
-                        Input::Confirm | Input::Purge => {}
+                        Input::SaveName => {
+                            if !text.is_empty() && !text.contains('/') {
+                                if let Some((r, _)) = f.pick.as_mut() {
+                                    r.name = text.clone();
+                                }
+                                let to = f.dir.join(&text);
+                                if to.exists() {
+                                    f.input = Some((Input::Overwrite(to), String::new()));
+                                } else {
+                                    self.files_pick_finish(vec![to]);
+                                }
+                            }
+                        }
+                        Input::Confirm | Input::Purge | Input::Overwrite(_) => {}
                     }
                 }
                 Keysym::BackSpace => {
@@ -1580,6 +1662,17 @@ impl Nan {
                             }
                             Ok(crate::i18n::tf("{} deleted for good", &[&targets.len().to_string()]))
                         });
+                    }
+                }
+                // a save dialog over an existing file: no goes back to the name
+                _ if matches!(kind, Input::Overwrite(_)) => {
+                    let Input::Overwrite(path) = kind else { return };
+                    if matches!(ch, Some('y') | Some('Y') | Some('e') | Some('E')) {
+                        f.input = None;
+                        self.files_pick_finish(vec![path]);
+                    } else {
+                        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        f.input = Some((Input::SaveName, name));
                     }
                 }
                 _ if kind == Input::Confirm => {
@@ -1608,6 +1701,56 @@ impl Nan {
                 }
             }
             return;
+        }
+
+        // an app's open / save dialog
+        if let Some((req, _)) = f.pick.as_mut() {
+            let enter = matches!(sym, Keysym::Return | Keysym::KP_Enter);
+            // ctrl+f: the next file type
+            if ctrl && matches!(sym, Keysym::f | Keysym::F) && !req.filters.is_empty() {
+                req.filter = (req.filter + 1) % req.filters.len();
+                f.refilter();
+                return;
+            }
+            let (save, folder, multiple, name) = (req.save, req.directory, req.multiple, req.name.clone());
+            // ctrl+s: back to the name box
+            if ctrl && matches!(sym, Keysym::s | Keysym::S) && save {
+                f.input = Some((Input::SaveName, name));
+                return;
+            }
+            if f.pane == Pane::List && enter {
+                let sel = f.selected().cloned();
+                // ctrl+enter: this folder (a folder dialog), the name box (save)
+                if ctrl || (folder && sel.is_none()) {
+                    if folder {
+                        let target = match &sel {
+                            Some(e) if e.dir && !ctrl => f.dir.join(&e.name),
+                            _ => f.dir.clone(),
+                        };
+                        return self.files_pick_finish(vec![target]);
+                    }
+                    if save {
+                        f.input = Some((Input::SaveName, name));
+                        return;
+                    }
+                }
+                match sel {
+                    Some(e) if !e.dir && save => {
+                        f.input = Some((Input::Overwrite(f.dir.join(&e.name)), String::new()));
+                        return;
+                    }
+                    Some(e) if !e.dir && !folder => {
+                        let picked: Vec<PathBuf> = if multiple && !f.marked.is_empty() {
+                            f.marked.iter().filter(|p| !p.is_dir()).cloned().collect()
+                        } else {
+                            vec![f.dir.join(&e.name)]
+                        };
+                        return self.files_pick_finish(picked);
+                    }
+                    // a folder: go in, below
+                    _ => {}
+                }
+            }
         }
 
         if f.pane == Pane::Places {

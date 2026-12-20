@@ -160,7 +160,22 @@ nande msg windows             # JSON: app_id, title, workspace, floating, geomet
 nande msg focused             # the focused window
 nande msg outputs             # monitors
 nande msg workspace 3         # any [[bind]] action: move_to 2, cycle_layout, lock ...
+nande msg files ~/Downloads   # the files panel there (a file: selected in its folder)
+nande msg view ~/a.png        # the picture viewer
+nande msg press Return        # a key for the open files panel
 ```
+
+### Default apps and file dialogs
+
+In a NaNDE session the built-in tools are the default apps: `nande-files.desktop`
+(folders), `nande-view.desktop` (pictures) and `nande-edit.desktop` (text) go into
+`~/.config/nande-mimeapps.list`, which xdg-open and GIO read only when
+`XDG_CURRENT_DESKTOP=NaNDE`; other desktops keep `mimeapps.list`. Settings → default apps
+writes the same file. NaNDE also answers `org.freedesktop.FileManager1` ("show in folder")
+and is the xdg-desktop-portal FileChooser backend (`nande.portal`), so open / save dialogs
+of Firefox, Chrome, Electron and GTK apps open in the files panel: enter chooses, space marks
+several, ctrl+enter takes the folder, ctrl+f switches the file type, esc cancels. After the
+first install restart the portal once: `systemctl --user restart xdg-desktop-portal`.
 
 Monitors: `[[output]]` in the config (mode, position, transform, enabled), or
 `wlr-randr` / `kanshi` at runtime.

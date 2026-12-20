@@ -79,6 +79,7 @@ mod udev;
 mod updates;
 mod winit;
 mod xwayland;
+mod xdg;
 
 use std::time::Duration;
 
@@ -300,6 +301,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match notify::start(tx) {
             Ok(conn) => state.notify_conn = Some(conn),
             Err(e) => tracing::warn!("notifications disabled: {e}"),
+        }
+    }
+
+    // "show in folder" and the portal's open / save dialogs, in the files panel
+    {
+        let (tx, rx) = channel::channel::<xdg::Msg>();
+        event_loop.handle().insert_source(rx, |event, _, state: &mut Nan| {
+            if let channel::Event::Msg(m) = event {
+                state.xdg_msg(m);
+            }
+        })?;
+        if own_bus {
+            state.xdg_conns = xdg::start(tx);
         }
     }
 

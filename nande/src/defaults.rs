@@ -1,6 +1,8 @@
 //! Default apps: which app opens web links, mail, folders, pictures...
-//! Read from and written to ~/.config/mimeapps.list ([Default Applications]),
-//! the file every XDG desktop and xdg-open reads; no xdg-mime needed.
+//! Written to ~/.config/nande-mimeapps.list ([Default Applications]): xdg-open
+//! and GIO read `<desktop>-mimeapps.list` before mimeapps.list, and only in
+//! that desktop's session, so a NaNDE-only tool (`nande msg ...`) never
+//! becomes the default under another desktop. Read from both.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -53,14 +55,18 @@ pub fn scan(into: Shared) {
     });
 }
 
-fn user_list() -> PathBuf {
+fn config_dir() -> PathBuf {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
-    std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config")).join("mimeapps.list")
+    std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"))
+}
+
+fn user_list() -> PathBuf {
+    config_dir().join("nande-mimeapps.list")
 }
 
 /// The [Default Applications] sections in lookup order.
 fn read_lists() -> Vec<String> {
-    let mut files = vec![user_list()];
+    let mut files = vec![user_list(), config_dir().join("mimeapps.list")];
     let data = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
     for d in data.split(':').filter(|d| !d.is_empty()) {
         files.push(PathBuf::from(d).join("applications/mimeapps.list"));

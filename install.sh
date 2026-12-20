@@ -26,6 +26,13 @@ if [ -f /etc/pam.d/greetd ] && ls /usr/lib*/security/pam_fprintd.so /lib*/securi
 fi
 # screen sharing / screenshots through xdg-desktop-portal-wlr
 sudo install -Dm644 dist/nande-portals.conf /usr/share/xdg-desktop-portal/nande-portals.conf
+# open / save dialogs in NaNDE's files panel (FileChooser portal)
+sudo install -Dm644 dist/nande.portal /usr/share/xdg-desktop-portal/portals/nande.portal
+# NaNDE's files, image viewer and editor as the default apps, in NaNDE only
+for f in nande/data/applications/*.desktop; do
+    sudo install -Dm644 "$f" "/usr/local/share/applications/$(basename "$f")"
+done
+[ -f "$HOME/.config/nande-mimeapps.list" ] || install -Dm644 dist/nande-mimeapps.list "$HOME/.config/nande-mimeapps.list"
 [ -f "$HOME/.config/xdg-desktop-portal-wlr/config" ] || install -Dm644 dist/xdpw-config "$HOME/.config/xdg-desktop-portal-wlr/config"
 [ -f /etc/nandm/config.toml ] || sudo install -Dm644 nandm/config.example.toml /etc/nandm/config.toml
 sudo install -d -o greeter -g greeter /var/cache/nandm 2>/dev/null || true

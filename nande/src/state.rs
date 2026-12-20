@@ -142,6 +142,8 @@ pub struct Nan {
     pub dashboard: bool,
     pub notifications: Vec<Notification>,
     pub notify_conn: Option<zbus::blocking::Connection>,
+    /// FileManager1 and the FileChooser portal (xdg.rs)
+    pub xdg_conns: Vec<zbus::blocking::Connection>,
     pub stats: Stats,
     pub osd: crate::media::OsdSlot,
     pub lock: Option<crate::lock::Lock>,
@@ -402,6 +404,7 @@ impl Nan {
             dashboard: false,
             notifications: Vec::new(),
             notify_conn: None,
+            xdg_conns: Vec::new(),
             stats: Stats::new(),
             osd: Default::default(),
             lock: None,

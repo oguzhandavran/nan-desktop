@@ -523,6 +523,12 @@ impl Config {
     }
 }
 
+/// A path from a command: ~/x, /x, or a file:// URI (from desktop files' %u).
+pub fn path_arg(p: &str) -> std::path::PathBuf {
+    let p = p.trim();
+    crate::xdg::uri_to_path(p).unwrap_or_else(|| std::path::PathBuf::from(expand(p)))
+}
+
 pub fn expand(p: &str) -> String {
     match p.strip_prefix("~/") {
         Some(rest) => format!("{}/{rest}", std::env::var("HOME").unwrap_or_default()),
@@ -599,7 +605,11 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "zoom_out" => Action::Zoom(-1),
         "zoom_reset" => Action::Zoom(0),
         "settings" => Action::Settings,
-        "files" => Action::Files,
+        "files" => match name.split_once(char::is_whitespace).map(|(_, p)| p.trim()).filter(|p| !p.is_empty()) {
+            Some(p) => Action::FilesAt(p.to_string()),
+            None => Action::Files,
+        },
+        "view" => Action::View(name.split_once(char::is_whitespace).map(|(_, p)| p.trim().to_string()).filter(|p| !p.is_empty())?),
         // edit [PATH]: the built-in editor; no path opens the notes file
         "edit" => Action::Edit(name.split_once(char::is_whitespace).map(|(_, p)| p.trim().to_string()).filter(|p| !p.is_empty())),
         "tasks" => Action::Tasks,

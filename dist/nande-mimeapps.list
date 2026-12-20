@@ -1,0 +1,12 @@
+# NaNDE's own tools as the default apps, read only in a NaNDE session
+# (XDG_CURRENT_DESKTOP=NaNDE): other desktops keep ~/.config/mimeapps.list.
+[Default Applications]
+inode/directory=nande-files.desktop
+image/png=nande-view.desktop
+image/jpeg=nande-view.desktop
+image/gif=nande-view.desktop
+image/webp=nande-view.desktop
+image/bmp=nande-view.desktop
+text/plain=nande-edit.desktop
+text/markdown=nande-edit.desktop
+application/x-shellscript=nande-edit.desktop

@@ -664,7 +664,13 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     use crate::files::{human, places, when, Input, Pane};
     let w = (g.cols - 6).min(140);
     let h = (g.rows - 4).min(46);
-    let Some(r) = crate::ui::open(g, w, h, 50, 12, "files", LINE_C) else {
+    // an app's dialog: its own title
+    let title = match &f.pick {
+        Some((p, _)) if !p.title.is_empty() => p.title.clone(),
+        Some((p, _)) => crate::i18n::t(if p.save { "save" } else if p.directory { "choose a folder" } else { "open" }).to_string(),
+        None => "files".to_string(),
+    };
+    let Some(r) = crate::ui::open(g, w, h, 50, 12, &title, LINE_C) else {
         return;
     };
     let right_edge = r.x + r.w - 2;
@@ -688,6 +694,11 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     g.text(r.x + 3, r.y + 1, &path, ACCENT, None, right_edge);
     if let Some(text) = f.find.as_ref().filter(|_| f.filter.is_empty()) {
         let tag = crate::i18n::tf(" find: {} ", &[&text.to_string()]);
+        let x = right_edge - tag.chars().count() as i32;
+        g.text(x, r.y + 1, &tag, BG, Some(ACCENT), right_edge);
+    }
+    if let Some((label, _)) = f.pick.as_ref().filter(|_| f.filter.is_empty()).and_then(|(p, _)| p.filters.get(p.filter)) {
+        let tag = format!(" {label} ");
         let x = right_edge - tag.chars().count() as i32;
         g.text(x, r.y + 1, &tag, BG, Some(ACCENT), right_edge);
     }
@@ -851,6 +862,8 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
             Input::Confirm => crate::i18n::tf("move {} to the trash? y/n ", &[&(if f.marked.is_empty() { 1 } else { f.marked.len() }).to_string()]),
             Input::Connect => crate::i18n::t("server (sftp://, smb://, ftp://, user@host): ").to_string(),
             Input::Password(uri) => crate::i18n::tf("password for {} (empty for key or guest): ", &[uri]),
+            Input::SaveName => crate::i18n::t("save as: ").to_string(),
+            Input::Overwrite(p) => crate::i18n::tf("replace {}? y/n ", &[&p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]),
         };
         let shown = if matches!(kind, Input::Password(_)) { "•".repeat(text.chars().count()) } else { text.clone() };
         let x = g.text(r.x + 3, y, &label, FG, None, right_edge);
@@ -877,6 +890,24 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         g.text(r.x + 4 + w, y, &text, MID, None, right_edge);
     } else if let Some((m, err)) = f.status.lock().unwrap().clone() {
         g.text(r.x + 3, y, &m, if err { RED } else { MID }, None, right_edge);
+    } else if let Some((p, _)) = &f.pick {
+        let filters = if p.filters.len() > 1 { crate::i18n::t("   ctrl+f file type") } else { "" };
+        let keys = if p.save {
+            crate::i18n::t("enter on a file: replace   ctrl+s: name   esc: cancel")
+        } else if p.directory {
+            crate::i18n::t("enter: go in   ctrl+enter: choose this folder   esc: cancel")
+        } else if p.multiple {
+            crate::i18n::t("enter: choose   space: mark several   esc: cancel")
+        } else {
+            crate::i18n::t("enter: choose   esc: cancel")
+        };
+        let x = g.text(r.x + 3, y, keys, MID, None, right_edge);
+        g.text(x, y, filters, MID, None, right_edge);
+        // the app's own word for the button ("Upload", "Attach")
+        if let Some(a) = p.accept.as_ref().filter(|a| !a.is_empty()) {
+            let tag = format!(" ⏎ {a} ");
+            g.text(right_edge - tag.chars().count() as i32, y, &tag, BG, Some(ACCENT), right_edge);
+        }
     } else {
         let n = f.shown.len();
         let info = match (&f.clip, f.marked.len()) {
@@ -901,6 +932,9 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         crate::ui::hint(g, r, "enter open  d open and make default  esc back");
     } else if f.pane == Pane::List && crate::files::in_trash(&f.dir) {
         crate::ui::hint(g, r, "r restore  d delete for good  space mark  enter open  ← up  esc close");
+    } else if f.pick.is_some() && f.pane == Pane::List {
+        // a dialog: moving around only (the line above has its keys)
+        crate::ui::hint(g, r, "← up  n folder  / filter  f find  . hidden  tab places");
     } else if f.pane == Pane::Places {
         crate::ui::hint(g, r, "enter open  c connect to server  u eject / disconnect  tab back to the folder  esc close");
     } else {

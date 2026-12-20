@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=NaNDE Files
+Name[tr]=NaNDE Dosyalar
+Comment=Open folders in NaNDE's file manager
+Comment[tr]=Klasörleri NaNDE dosya yöneticisinde aç
+Exec=nande msg files %u
+MimeType=inode/directory;
+OnlyShowIn=NaNDE;
+NoDisplay=true
+Terminal=false

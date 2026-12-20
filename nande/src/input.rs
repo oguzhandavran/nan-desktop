@@ -49,6 +49,10 @@ pub enum Action {
     FilesKey(Keysym, Option<char>, bool),
     /// The built-in editor: the file, or the notes file.
     Edit(Option<String>),
+    /// the files panel at a folder, or with a file selected (`files <path>`)
+    FilesAt(String),
+    /// a picture in the viewer (`view <path>`)
+    View(String),
     /// A key for the picture viewer.
     ImageKey(Keysym, Option<char>),
     /// A key for the editor: keysym, text, ctrl, shift.
@@ -141,13 +145,13 @@ impl Action {
             Action::Clipboard | Action::ClipKey(_) => Panel::Clipboard,
             Action::Power | Action::PowerKey(_) => Panel::Power,
             Action::Switcher(_) | Action::SwitcherKey(_) | Action::SwitcherCommit => Panel::Switcher,
-            Action::Files | Action::FilesKey(..) => Panel::Files,
+            Action::Files | Action::FilesAt(_) | Action::FilesKey(..) => Panel::Files,
             Action::Tasks | Action::TasksKey(..) => Panel::Tasks,
             Action::Displays | Action::DisplaysKey(_) => Panel::Displays,
             Action::Overview | Action::OverviewKey(..) => Panel::Overview,
             Action::Settings | Action::SettingsKey(..) => Panel::Settings,
             Action::Edit(_) | Action::EditorKey(..) => Panel::Editor,
-            Action::ImageKey(..) => Panel::ImageView,
+            Action::View(_) | Action::ImageKey(..) => Panel::ImageView,
             Action::TrayKey(_) => Panel::Tray,
             Action::DropKey(_) => Panel::Drop,
             _ => return None,
@@ -1002,7 +1006,21 @@ impl Nan {
                 return;
             }
             Action::Edit(path) => {
-                self.open_editor(path.map(|p| std::path::PathBuf::from(crate::config::expand(&p))));
+                self.open_editor(path.map(|p| crate::config::path_arg(&p)));
+                return;
+            }
+            Action::FilesAt(path) => {
+                self.files = Some(crate::files::Files::showing(&crate::config::path_arg(&path)));
+                return;
+            }
+            Action::View(path) => {
+                let path = crate::config::path_arg(&path);
+                if crate::imageview::is_image(&path) {
+                    self.open_image(&path);
+                } else {
+                    // not a picture: shown selected in its folder
+                    self.files = Some(crate::files::Files::showing(&path));
+                }
                 return;
             }
             Action::ImageKey(sym, ch) => {
