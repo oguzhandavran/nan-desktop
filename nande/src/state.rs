@@ -135,6 +135,8 @@ pub struct Nan {
     pub file_drag: Option<crate::dnd::FileDrag>,
     /// an app's drag while the file manager is open: its file list, once read
     /// explicit sync, when the GPU can (udev backend only)
+    /// VR headsets offered for lease (udev backend only)
+    pub drm_lease: Option<crate::lease::Lease>,
     pub syncobj_state: Option<smithay::wayland::drm_syncobj::DrmSyncobjState>,
     pub app_drag: Option<std::sync::Arc<std::sync::Mutex<Option<String>>>>,
     pub lock_tx: Option<smithay::reexports::calloop::channel::Sender<Result<(), String>>>,
@@ -383,6 +385,7 @@ impl Nan {
             file_drag: None,
             app_drag: None,
             syncobj_state: None,
+            drm_lease: None,
             lock_tx: None,
             minimized: Vec::new(),
             gesture: None,

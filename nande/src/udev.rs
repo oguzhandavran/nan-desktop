@@ -73,6 +73,15 @@ struct Backend {
     active: bool,
 }
 
+impl crate::lease::LeaseDevice for Backend {
+    fn drm(&self) -> &DrmDevice {
+        &self.drm
+    }
+    fn used_crtcs(&self) -> Vec<crtc::Handle> {
+        self.surfaces.keys().copied().collect()
+    }
+}
+
 type Err = Box<dyn std::error::Error>;
 
 pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> Result<(), Err> {
@@ -145,6 +154,8 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
         font_px,
         active: true,
     }));
+    let device: Rc<RefCell<dyn crate::lease::LeaseDevice>> = backend.clone();
+    state.drm_lease = crate::lease::Lease::new(&state.display_handle, device);
     scan(&mut backend.borrow_mut(), state);
     if state.screens.is_empty() {
         return Err("no connected display with a usable CRTC".into());
@@ -201,11 +212,18 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
                 b.active = false;
                 b.libinput.suspend();
                 b.drm.pause();
+                // leases cannot outlive our hold on the GPU
+                if let Some(l) = state.drm_lease.as_mut() {
+                    l.state.suspend();
+                }
             }
             SessionEvent::ActivateSession => {
                 tracing::info!("session resumed");
                 if b.libinput.resume().is_err() {
                     tracing::error!("libinput resume failed");
+                }
+                if let Some(l) = state.drm_lease.as_mut() {
+                    l.state.resume::<Nan>();
                 }
                 if let Err(e) = b.drm.activate(false) {
                     tracing::error!("drm activate: {e}");
@@ -250,6 +268,14 @@ fn scan(b: &mut Backend, state: &mut Nan) {
         .filter_map(|h| b.drm.get_connector(*h, true).ok())
         .filter(|c| c.state() == connector::State::Connected && !c.modes().is_empty())
         .collect();
+    // VR headsets are offered for lease, never made screens
+    let (headsets, connected): (Vec<connector::Info>, Vec<connector::Info>) =
+        connected.into_iter().partition(|c| crate::lease::non_desktop(&b.drm, c.handle()));
+    if let Some(l) = state.drm_lease.as_mut() {
+        let named: Vec<(connector::Handle, String)> =
+            headsets.iter().map(|c| (c.handle(), format!("{}-{}", c.interface().as_str(), c.interface_id()))).collect();
+        l.sync(&named);
+    }
 
     // what is plugged in, on or off (for wlr-output-management)
     state.outman.known = connected

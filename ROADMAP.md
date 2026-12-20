@@ -36,7 +36,7 @@ uygulamaların olgunlaşması.
 - [x] **P2** `tearing-control` ve VRR: oyunlarda düşük gecikme. `general.vrr = off|on|games`; tearing ipucu alınır ve VRR'yi açar. Gerçek yırtılma (async page flip) smithay'e gelince eklenecek
 - [ ] **P3** Genel görünümde (`mod+g`) ve `alt+tab`'da pencere küçük resimleri, fareyle sürükleyip
   başka alana taşıma
-- [ ] **P3** `drm-lease` (VR gözlükleri)
+- [x] **P3** `drm-lease` (VR gözlükleri): "non-desktop" bağlantılar ekran yapılmaz, kiralanmaya sunulur (Monado/SteamVR)
 
 ## 3. Günlük araçlar
 
@@ -112,6 +112,7 @@ Kodda var, gerçek oturumda henüz denenmedi. Sorun çıkanları bildir, düzelt
 - [ ] Yazıcı (ayarlar → yazıcılar: ekleme, deneme sayfası)
 - [ ] Parmak izi ile kilit açma ve giriş (fprintd)
 - [ ] NVIDIA / yeni Mesa'da explicit sync: titreme yok mu
+- [ ] VR gözlüğü kiralama (drm-lease, Monado/SteamVR)
 - [ ] VRR (`vrr = "games"`): tam ekran oyunda monitörün değişken yenilemeye geçmesi
 - [ ] Çoklu ekranda NaNDM giriş ekranı
 - [ ] Girişte gnome-keyring açılması, polkit şifre penceresi, gece ışığı (gamma)
