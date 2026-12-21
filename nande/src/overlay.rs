@@ -26,6 +26,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if state.weather_panel {
             guard::draw(Panel::Weather, || weather_panel(&mut g, state));
         }
+        if let Some(b) = &state.kanban {
+            guard::draw(Panel::Kanban, || crate::kanban::draw(&mut g, b));
+        }
         if let Some(p) = &state.reminders {
             guard::draw(Panel::Reminders, || crate::reminders::draw(&mut g, p));
         }

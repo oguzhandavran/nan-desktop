@@ -129,6 +129,8 @@ pub enum Action {
     CalendarKey(Keysym, Option<char>),
     Reminders,
     RemindersKey(Keysym, Option<char>),
+    Kanban,
+    KanbanKey(Keysym, Option<char>),
     Lock,
     /// A key typed on the lock screen (and whether ctrl is down: ctrl keys
     /// work the music player).
@@ -145,6 +147,7 @@ impl Action {
             Action::Help => Panel::Help,
             Action::Calendar | Action::CalendarKey(..) => Panel::Calendar,
             Action::Reminders | Action::RemindersKey(..) => Panel::Reminders,
+            Action::Kanban | Action::KanbanKey(..) => Panel::Kanban,
             Action::Net(_) | Action::NetKey(..) => Panel::Net,
             Action::Notifications | Action::CenterKey(_) => Panel::Center,
             Action::Clipboard | Action::ClipKey(_) => Panel::Clipboard,
@@ -269,6 +272,7 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (true, Keysym::m) | (true, Keysym::M) => Action::Restore,
         (false, Keysym::c) => Action::Calendar,
         (false, Keysym::r) => Action::Reminders,
+        (true, Keysym::t) | (true, Keysym::T) => Action::Kanban,
         (false, Keysym::f) => Action::ToggleFloat,
         (true, Keysym::f) | (true, Keysym::F) => Action::Fullscreen,
         (false, Keysym::t) => Action::Monocle,
@@ -478,6 +482,8 @@ impl Nan {
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.settings_click(event.button_code()) => {}
             InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.kanban.is_some() && self.kanban_press() => {}
+            InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.tasks_click(event.button_code()) => {}
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.tray_menu_click() => {}
@@ -496,6 +502,7 @@ impl Nan {
                 if event.state() == ButtonState::Released {
                     self.files_press = None;
                     self.desk_release();
+                    self.kanban_release();
                     if self.overview_press.is_some() {
                         self.overview_release();
                     }
@@ -789,6 +796,14 @@ impl Nan {
                     let typed = handle.modified_sym();
                     return if pressed {
                         FilterResult::Intercept(Action::TrayKey(typed))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.kanban.is_some() && !matches!(bound, Some(Action::Kanban)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::KanbanKey(typed, typed.key_char()))
                     } else {
                         FilterResult::Intercept(Action::Focus(0))
                     };
@@ -1148,6 +1163,7 @@ impl Nan {
                 self.weather_panel = false;
                 self.calendar = None;
                 self.reminders = None;
+                self.kanban = None;
                 return;
             }
             Action::Dismiss => {
@@ -1324,6 +1340,14 @@ impl Nan {
             }
             Action::Reminders => {
                 self.toggle_reminders();
+                return;
+            }
+            Action::Kanban => {
+                self.toggle_kanban();
+                return;
+            }
+            Action::KanbanKey(sym, ch) => {
+                self.kanban_key(sym, ch);
                 return;
             }
             Action::RemindersKey(sym, ch) => {

@@ -11,6 +11,10 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 
 ### Eklenenler
 
+- **Kanban yapılacaklar (`mod+shift+t`):** `~/.config/nande/kanban.md` (her sütun `## başlık`,
+  her kart `- `) sütunları; oklar/hjkl seçer, H/L kartı yan sütuna, boşluk sonraki sütuna taşır,
+  J/K sıralar, `n` yeni, enter düzenle, `x` sil; kartlar fareyle sütunlar arası sürüklenir.
+
 - **Hatırlatıcılar (`mod+r`):** kendi listesi (`~/.config/nande/reminders.txt`: tek seferlik,
   `daily`, `weekly`) ve takvim etkinlikleri tek modelde: sonu `!30m` (`!0`, `!1h`, `!1d`) ile biten
   etkinlik o kadar önce hatırlatır. Panelde `n` ile "15dk çay", "18:00 ara", "yarın 9:00 x",

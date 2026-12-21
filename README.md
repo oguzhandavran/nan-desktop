@@ -192,6 +192,11 @@ plain words (`15m tea`, `18:00 call`, `tomorrow 9:00 x`, `daily 9:00 x`, `weekly
 `x` deletes. When one is due, a notification stays until dismissed and a sound plays; the
 calendar's agenda lists the day's reminders.
 
+The kanban board (`mod+shift+t`) keeps its columns in `~/.config/nande/kanban.md` (a `## name`
+per column, a `- ` per card). Arrows or hjkl pick, `H`/`L` move a card to the column beside,
+space sends it to the next one, `J`/`K` reorder, `n` adds, enter edits, `x` deletes; the mouse
+drags cards between columns.
+
 ### Default apps and file dialogs
 
 In a NaNDE session the built-in tools are the default apps: `nande-files.desktop`

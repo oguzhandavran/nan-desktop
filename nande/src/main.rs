@@ -83,6 +83,7 @@ mod xdg;
 mod desk;
 mod daily;
 mod reminders;
+mod kanban;
 mod graph;
 
 use std::time::Duration;
