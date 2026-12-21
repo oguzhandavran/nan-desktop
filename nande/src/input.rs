@@ -557,7 +557,7 @@ impl Nan {
             InputEvent::PointerAxis { event, .. } => {
                 // over the bar: the wheel turns the volume or walks the workspaces
                 let v = event.amount_v120(Axis::Vertical).map(|v| v * 15.0 / 120.0).or_else(|| event.amount(Axis::Vertical)).unwrap_or(0.0);
-                if self.bar_scroll(v) || (v != 0.0 && (self.image_wheel(v, self.seat.get_keyboard().is_some_and(|k| k.modifier_state().ctrl)) || self.editor_wheel(v) || self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v) || self.desk_wheel(v))) {
+                if self.bar_scroll(v) || (v != 0.0 && (self.image_wheel(v, self.seat.get_keyboard().is_some_and(|k| k.modifier_state().ctrl)) || self.editor_wheel(v) || self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v) || self.calendar_wheel(v) || self.desk_wheel(v))) {
                     return;
                 }
                 let source = event.source();
@@ -1562,8 +1562,23 @@ impl Nan {
             Keysym::t | Keysym::Home => c.sel = crate::clock::now().date_naive(),
             Keysym::n | Keysym::plus | Keysym::Return => c.input = Some(String::new()),
             Keysym::x | Keysym::Delete => c.delete_last(),
+            // the day's passage
+            Keysym::space => c.scroll_read(8),
+            Keysym::b | Keysym::BackSpace => c.scroll_read(-8),
             _ => {}
         }
+    }
+
+    /// The wheel while the calendar is open scrolls the day's passage.
+    pub fn calendar_wheel(&mut self, amount: f64) -> bool {
+        let Some(c) = self.calendar.as_mut() else { return false };
+        c.wheel += amount;
+        while c.wheel.abs() >= 15.0 {
+            let down = c.wheel > 0.0;
+            c.wheel -= 15.0_f64.copysign(c.wheel);
+            c.scroll_read(if down { 2 } else { -2 });
+        }
+        true
     }
 
     /// A press on the bar row: workspace numbers, minimized tray, clock.

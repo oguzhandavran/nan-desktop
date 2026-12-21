@@ -81,6 +81,7 @@ mod winit;
 mod xwayland;
 mod xdg;
 mod desk;
+mod daily;
 mod graph;
 
 use std::time::Duration;
@@ -318,6 +319,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state.xdg_conns = xdg::start(tx);
         }
     }
+    daily::start(state.config.general.daily_book.as_deref());
 
     // clipboard history: text read from clients on worker threads
     let (clip_tx, clip_rx) = channel::channel::<String>();

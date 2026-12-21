@@ -18,6 +18,10 @@ pub struct Calendar {
     pub events: Vec<Event>,
     /// Typing a new event for `sel`: "HH:MM title" or just "title".
     pub input: Option<String>,
+    /// The day's passage scrolled down this many lines (for `read_day`).
+    pub read: usize,
+    pub read_day: NaiveDate,
+    pub wheel: f64,
 }
 
 fn path() -> Option<std::path::PathBuf> {
@@ -44,7 +48,8 @@ fn holidays(year: i32) -> Vec<Event> {
 
 impl Calendar {
     pub fn open() -> Self {
-        let mut c = Calendar { sel: crate::clock::now().date_naive(), events: Vec::new(), input: None };
+        let today = crate::clock::now().date_naive();
+        let mut c = Calendar { sel: today, events: Vec::new(), input: None, read: 0, read_day: today, wheel: 0.0 };
         c.load();
         c
     }
@@ -89,6 +94,20 @@ impl Calendar {
         v.sort_by(|a, b| a.time.cmp(&b.time));
         v.extend(holidays(day.year()).into_iter().filter(|e| e.date == day));
         v
+    }
+
+    /// Scroll the selected day's passage by `n` lines.
+    pub fn scroll_read(&mut self, n: i32) {
+        if self.read_day != self.sel {
+            self.read_day = self.sel;
+            self.read = 0;
+        }
+        self.read = (self.read as i32 + n).max(0) as usize;
+    }
+
+    /// Lines the selected day's passage is scrolled by.
+    pub fn read_offset(&self) -> usize {
+        if self.read_day == self.sel { self.read } else { 0 }
     }
 
     pub fn first(&self) -> NaiveDate {

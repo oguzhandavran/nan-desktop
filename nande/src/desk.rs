@@ -454,7 +454,7 @@ impl Nan {
         }
         let Some((r, _)) = self.desk_rect(0) else { return };
         // keep clear of the clock panel while it shows
-        let avoid = self.screens.first().filter(|s| s.tiles.is_empty()).and_then(|s| crate::desktop::clock_rect(self, s.cols, s.rows, 0));
+        let avoid = self.screens.first().filter(|s| s.tiles.is_empty()).and_then(|s| crate::desktop::clock_area(self, s.cols, s.rows, 0));
         if let Some(g) = self.desk.as_mut().and_then(|d| d.graph.as_mut()) {
             g.step(r, avoid);
         }
@@ -477,7 +477,15 @@ impl Nan {
         }
         let local = self.pointer_loc - s.origin.to_f64();
         let (col, row) = ((local.x / self.cell_w as f64) as i32, (local.y / self.cell_h as f64) as i32);
-        let Some(r) = crate::desktop::clock_rect(self, s.cols, s.rows, crate::desktop::clock_left(self, si)) else { return false };
+        let left = crate::desktop::clock_left(self, si);
+        // the day's passage: the calendar, with all of it
+        if let Some(d) = crate::desktop::daily_rect(self, s.cols, s.rows, left) {
+            if col >= d.x && col < d.x + d.w && row >= d.y && row < d.y + d.h {
+                self.calendar = Some(crate::calendar::Calendar::open());
+                return true;
+            }
+        }
+        let Some(r) = crate::desktop::clock_rect(self, s.cols, s.rows, left) else { return false };
         if col < r.x || col >= r.x + r.w || row < r.y || row >= r.y + r.h {
             return false;
         }

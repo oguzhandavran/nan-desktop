@@ -1,5 +1,6 @@
 //! Composes the ASCII desktop (background, bar, frames, hints) into a Grid.
 
+use chrono::Datelike;
 use crate::grid::{CellRect, Grid, Line, Rgb};
 use crate::layout::WORKSPACES;
 use crate::state::{window_title, Nan, BarHit};
@@ -420,6 +421,73 @@ pub fn clock_rect(state: &Nan, cols: i32, rows: i32, left: i32) -> Option<CellRe
     Some(CellRect::new(r.x + (r.w - w) / 2, r.y + r.h / 2, w, 1))
 }
 
+/// Rows of the day's passage card under the clock.
+const CARD_H: i32 = 8;
+
+/// The day's passage, when it shows on the desktop.
+fn daily_today(state: &Nan) -> Option<&'static crate::daily::Entry> {
+    if state.config.general.daily == Some(false) {
+        return None;
+    }
+    let d = crate::clock::now().date_naive();
+    crate::daily::entry(d.month(), d.day())
+}
+
+/// Where the day's passage card goes: under the clock, as wide as its panel.
+pub fn daily_rect(state: &Nan, cols: i32, rows: i32, left: i32) -> Option<CellRect> {
+    daily_today(state)?;
+    let c = clock_rect(state, cols, rows, left)?;
+    let p = clock_panel_rect(state, cols, rows, left)?;
+    let w = p.w.max(56).min(cols - left - 4);
+    let x = (p.x + (p.w - w) / 2).max(left + 1);
+    let y = c.y + c.h + 1;
+    (y + CARD_H < rows && w >= 30).then(|| CellRect::new(x, y, w, CARD_H))
+}
+
+/// The clock and the passage card together (for the graph to keep clear of).
+pub fn clock_area(state: &Nan, cols: i32, rows: i32, left: i32) -> Option<CellRect> {
+    let c = clock_rect(state, cols, rows, left)?;
+    Some(match daily_rect(state, cols, rows, left) {
+        Some(d) => {
+            let (x0, y0) = (c.x.min(d.x), c.y.min(d.y));
+            let (x1, y1) = ((c.x + c.w).max(d.x + d.w), (c.y + c.h).max(d.y + d.h));
+            CellRect::new(x0, y0, x1 - x0, y1 - y0)
+        }
+        None => c,
+    })
+}
+
+/// The card: a ruled heading, the title, the quote (cut to fit) and its source.
+fn daily_card(g: &mut Grid, r: CellRect, e: &crate::daily::Entry) {
+    g.fill(r, ' ', FG, BG);
+    let end = r.x + r.w;
+    let label = format!(" {} ", crate::i18n::t("daily passage"));
+    for x in r.x..end {
+        g.put(x, r.y, '─', LINE);
+    }
+    g.text(r.x + 2, r.y, &label, SUBTLE, Some(BG), end);
+    let tw = (r.w - 4) as usize;
+    let title: String = e.title.chars().take(tw).collect();
+    g.text(r.x + 2, r.y + 1, &title, ACCENT, None, end);
+    let text = if e.quote.is_empty() { e.body.first().cloned().unwrap_or_default() } else { e.quote.clone() };
+    let mut lines = crate::daily::wrap(&text, tw);
+    let room = (r.h - 4) as usize;
+    if lines.len() > room {
+        lines.truncate(room);
+        if let Some(l) = lines.last_mut() {
+            let keep: String = l.chars().take(tw.saturating_sub(2)).collect();
+            *l = format!("{keep} …");
+        }
+    }
+    for (k, l) in lines.iter().enumerate() {
+        g.text(r.x + 2, r.y + 2 + k as i32, l, TEXT, None, end);
+    }
+    if !e.source.is_empty() {
+        let src: String = format!("— {}", e.source).chars().take(tw).collect();
+        g.text(end - 2 - src.chars().count() as i32, r.y + r.h - 1, &src, FAINT, None, end);
+    }
+}
+
 fn clock_panel_rect(state: &Nan, cols: i32, rows: i32, left: i32) -> Option<CellRect> {
     let clock = crate::segclock::SMALL;
     let tw = clock.width(&clock_time(cols));
@@ -429,11 +497,20 @@ fn clock_panel_rect(state: &Nan, cols: i32, rows: i32, left: i32) -> Option<Cell
         return None;
     }
     let x0 = if left > 0 { left + (cols - left - w) / 2 } else { (cols - w) / 2 };
-    let y0 = (rows - h) / 2;
+    // with the passage card under it, the two are centred together
+    let below = if daily_today(state).is_some() {
+        if clock_open(state) { CARD_H + 1 } else { CARD_H + 1 - h / 2 }
+    } else {
+        0
+    };
+    let y0 = ((rows - h - below) / 2).max(3);
     (x0 >= 1 && y0 >= 3).then(|| CellRect::new(x0, y0, w, h))
 }
 
 fn empty_workspace(g: &mut Grid, state: &Nan, ws: usize, left: i32) {
+    if let (Some(r), Some(e)) = (daily_rect(state, g.cols, g.rows, left), daily_today(state)) {
+        daily_card(g, r, e);
+    }
     let clock = crate::segclock::SMALL;
     let now = crate::clock::now();
     let blink = now.timestamp_subsec_millis() < 500;

@@ -180,6 +180,11 @@ carries it into an app, the wheel scrolls. Windows cover it unless `desk_pin = t
 The clock panel of an empty workspace folds to one line (time and date) when clicked, and
 opens again on the next click (`general.desk_clock`, kept in config.toml).
 
+A book of daily readings (an epub with "January 1st" ... headings) at
+`~/.local/share/nande/daily.epub` (or `general.daily_book`) gives the day's passage: a card
+under the clock (a click opens the calendar) and, for the selected day, a third column in the
+calendar (space or the wheel scrolls). `general.daily = false` hides it.
+
 ### Default apps and file dialogs
 
 In a NaNDE session the built-in tools are the default apps: `nande-files.desktop`

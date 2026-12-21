@@ -1802,6 +1802,49 @@ fn ev_color(e: &crate::calendar::Event) -> Rgb {
     EV_COLORS[h as usize % EV_COLORS.len()]
 }
 
+/// The day's passage, in the calendar: title, quote, source, then the
+/// text, scrolled by `scroll` lines.
+fn daily_column(g: &mut Grid, r: CellRect, e: &crate::daily::Entry, scroll: usize) {
+    for yy in r.y + 2..r.y + r.h {
+        g.put(r.x - 1, yy, '│', W_LINE);
+    }
+    let (x, end) = (r.x + 1, r.x + r.w);
+    let tw = (r.w - 1).max(10) as usize;
+    g.text(x, r.y, crate::i18n::t("daily passage"), W_DIM, None, end);
+    let mut lines: Vec<(String, Rgb)> = Vec::new();
+    for l in crate::daily::wrap(&e.title, tw) {
+        lines.push((l, W_ORANGE));
+    }
+    lines.push((String::new(), W_DIM));
+    for l in crate::daily::wrap(&e.quote, tw) {
+        lines.push((l, W_TEXT));
+    }
+    if !e.source.is_empty() {
+        for l in crate::daily::wrap(&format!("— {}", e.source), tw) {
+            lines.push((format!("{l:>tw$}"), W_GRAY));
+        }
+    }
+    for p in &e.body {
+        lines.push((String::new(), W_DIM));
+        for l in crate::daily::wrap(p, tw) {
+            lines.push((l, W_DIM));
+        }
+    }
+    let room = (r.h - 3).max(1) as usize;
+    let first = scroll.min(lines.len().saturating_sub(room));
+    for (k, (l, col)) in lines.iter().skip(first).take(room).enumerate() {
+        g.text(x, r.y + 2 + k as i32, l, *col, None, end);
+    }
+    // where we are, and how to go on
+    let more = first + room < lines.len();
+    let hint = if more { crate::i18n::t("space / wheel: more") } else { "" };
+    g.text(x, r.y + r.h - 1, hint, W_GRAY, None, end);
+    if lines.len() > room {
+        let pct = format!("{}%", ((first + room).min(lines.len()) * 100 / lines.len()));
+        g.text(end - pct.len() as i32, r.y, &pct, W_GRAY, None, end);
+    }
+}
+
 /// mod+c: month grid with event dots, selected day and an agenda (after "calendar-month").
 fn calendar_panel(g: &mut Grid, c: &crate::calendar::Calendar) {
     let today = crate::clock::now().date_naive();
@@ -1821,10 +1864,18 @@ fn calendar_panel(g: &mut Grid, c: &crate::calendar::Calendar) {
     if w < gx + 7 * cw + 3 + 14 || g.rows < h + 2 {
         return;
     }
+    // the selected day's passage in a third column, when there is room
+    let passage = crate::daily::entry(c.sel.month(), c.sel.day()).filter(|_| g.cols - 2 >= w + 40);
+    let read_w = if passage.is_some() { (g.cols - 2 - w).min(56) } else { 0 };
+    let base_w = w;
+    let w = w + read_w;
     let r = CellRect::new((g.cols - w) / 2, (g.rows - h) / 2, w, h);
     g.fill(r, ' ', W_TEXT, BG);
     g.frame(r, Line::Single, W_GRAY);
-    let (ox, oy, right) = (r.x, r.y, r.x + w - 2);
+    let (ox, oy, right) = (r.x, r.y, r.x + base_w - 2);
+    if let Some(e) = passage {
+        daily_column(g, CellRect::new(ox + base_w, oy + 1, read_w - 2, h - 2), e, c.read_offset());
+    }
     let x = g.text(ox + 2, oy + 1, &first.format("%B %Y").to_string(), W_TEXT, None, right);
     g.text(x + 2, oy + 1, "<  >", W_DIM, None, right);
     g.text(ox + gx + 7 * cw - 9, oy + 1, &crate::i18n::tf("week {}", &[&c.sel.iso_week().week().to_string()]), W_BLUE, None, right);

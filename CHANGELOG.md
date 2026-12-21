@@ -11,6 +11,12 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 
 ### Eklenenler
 
+- **Günün pasajı:** günlük okuma kitabı (epub, "January 1st" başlıklı; ör. The Daily Stoic)
+  `~/.local/share/nande/daily.epub` ya da `general.daily_book` yolundan okunur. Günün pasajı boş
+  masaüstünde saatin altında kart olarak görünür; karta tıklayınca takvim açılır, takvimde seçili
+  günün tam pasajı üçüncü sütunda okunur (boşluk/tekerlek kaydırır). `general.daily = false`
+  kapatır. PDF'ten dönüşmüş kitaplarda bölünmüş satırlar ve kayıp "ll" harfleri onarılır.
+
 - **Sürükleyerek tile:** tiled bir pencere (mod+sol sürükle ya da başlık çubuğundan) başka bir
   tiled pencerenin üstüne bırakılınca onunla yer değiştirir; hedefin çerçevesi sarı ve çift
   çizgi olur. Boş yere bırakılırsa eskisi gibi yüzer.
