@@ -168,7 +168,7 @@ nande msg press Return        # a key for the open files panel
 ### The desktop folder
 
 The desktop folder (`XDG_DESKTOP_DIR`) shows at the left edge of the first screen as an
-ASCII tree (`general.desk = "tree"`, `"off"` hides it), or over the whole empty desktop as a
+ASCII tree drawn straight onto the background (`general.desk = "tree"`, `"off"` hides it), or over the whole empty desktop as a
 live graph (`"graph"`): the clock panel is the root, the folder's entries hang around it and
 open folders around them; nodes push apart, links pull like springs and the whole settles;
 links are braille dots with signals running along them. Hover lights a node and its
@@ -176,6 +176,9 @@ neighbours, drag moves one, click opens or closes a folder, double click opens. 
 its default app or a folder in the files panel, right click shows it in the files panel, drag
 carries it into an app, the wheel scrolls. Windows cover it unless `desk_pin = true` (or the
 `desk_pin` action) keeps them off. It follows the folder as files come and go.
+
+The clock panel of an empty workspace folds to one line (time and date) when clicked, and
+opens again on the next click (`general.desk_clock`, kept in config.toml).
 
 ### Default apps and file dialogs
 

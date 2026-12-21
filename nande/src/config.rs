@@ -153,6 +153,9 @@ pub struct General {
     pub desk: Option<String>,
     /// Keep windows off it (else they cover it).
     pub desk_pin: bool,
+    /// The clock panel on an empty desktop: open (default) or folded to one
+    /// line; a click on it switches.
+    pub desk_clock: Option<bool>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]

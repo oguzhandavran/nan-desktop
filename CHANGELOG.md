@@ -33,7 +33,9 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
   görüntüleyici ve düzenleyicide açılır (`nande-mimeapps.list`; diğer masaüstleri etkilenmez).
   Uygulamaların aç/kaydet pencereleri dosya panelinde (xdg-desktop-portal FileChooser arka ucu),
   "klasörde göster" de (`org.freedesktop.FileManager1`). `nande msg files|view <yol>`, `press <tuş>`.
-- **Masaüstü klasörü:** sol kenarda ASCII ağaç ya da boş masaüstünün tamamında canlı kuvvet
+- **Saat paneli** boş masaüstünde tıklayınca tek satıra katlanır, tekrar tıklayınca açılır
+  (`general.desk_clock`, ayarlar → masaüstü → saat paneli).
+- **Masaüstü klasörü:** sol kenarda arka plana gömülü (çerçevesiz) ASCII ağaç ya da boş masaüstünün tamamında canlı kuvvet
   grafiği (`general.desk = tree | graph`, ayarlar → masaüstü; braille bağlantılar, üzerine gelince
   komşular parlar, düğüm sürüklenir); tıkla aç/kapa, çift tıkla aç, sağ tık dosya panelinde, sürükle-bırak;
   `desk_pin` pencereleri üstünden uzak tutar.

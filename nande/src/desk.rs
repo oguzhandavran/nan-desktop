@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
 
 use crate::desktop::{ACCENT, BG, FAINT, FG, LINE, ORANGE, PURPLE, SUBTLE, YELLOW};
-use crate::grid::{CellRect, Grid, Line, Rgb};
+use crate::grid::{CellRect, Grid, Rgb};
 use crate::state::Nan;
 
 /// Rows kept at most (a desktop folder with a huge tree open).
@@ -204,13 +204,15 @@ impl Desk {
         if r.w < 12 || r.h < 6 {
             return;
         }
-        g.fill(r, ' ', FG, BG);
-        g.frame(r, Line::Single, LINE);
-        let title = format!(" {} ", self.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "desktop".into()).to_lowercase());
-        g.text(r.x + 2, r.y, &title, SUBTLE, None, r.x + r.w - 2);
-        let count = format!(" {} ", self.rows.iter().filter(|r| r.depth == 0).count());
-        g.text(r.x + r.w - 2 - count.chars().count() as i32, r.y, &count, FAINT, None, r.x + r.w - 1);
-        let inner = r.inner();
+        // no panel: drawn straight onto the desktop, like the graph; the
+        // background shows between the names
+        let end = r.x + r.w;
+        let name = self.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "desktop".into()).to_lowercase();
+        let x = g.text(r.x + 1, r.y, "◉ ", ACCENT, Some(BG), end);
+        let x = g.text(x, r.y, &name, SUBTLE, Some(BG), end);
+        let count = format!(" · {}", self.rows.iter().filter(|r| r.depth == 0).count());
+        g.text(x, r.y, &count, FAINT, Some(BG), end);
+        let inner = CellRect::new(r.x + 1, r.y + 1, r.w - 1, r.h - 1);
         if self.rows.is_empty() {
             g.text(inner.x + 1, inner.y, crate::i18n::t("empty folder"), FAINT, None, inner.x + inner.w);
             return;
@@ -220,35 +222,38 @@ impl Desk {
 
     fn draw_tree(&self, g: &mut Grid, r: CellRect, hits: &mut Vec<(CellRect, PathBuf)>) {
         let end = r.x + r.w;
-        let shown = r.h.max(1) as usize;
+        // the last row is kept for the "more below" mark
+        let shown = (r.h - 1).max(1) as usize;
         let first = self.scroll.min(self.rows.len().saturating_sub(shown));
         for (k, row) in self.rows.iter().skip(first).take(shown).enumerate() {
             let y = r.y + k as i32;
             let sel = self.sel.as_ref() == Some(&row.path);
-            let x = g.text(r.x, y, &row.prefix, LINE, None, end);
+            let x = g.text(r.x, y, &row.prefix, FAINT, Some(BG), end);
             let mark = if row.dir {
                 if self.open.contains(&row.path) { "▾" } else { "▸" }
             } else {
                 "·"
             };
-            let x = g.text(x, y, mark, if row.dir { ACCENT } else { FAINT }, None, end) + 1;
+            let x = g.text(x, y, mark, if row.dir { ACCENT } else { FAINT }, Some(BG), end);
+            let x = g.text(x, y, " ", FG, Some(BG), end);
             let name = if row.dir { format!("{}/", row.name) } else { row.name.clone() };
             let color = kind_color(&row.name, row.dir);
             let w = (name.chars().count() as i32).min(end - x);
             if sel {
-                g.fill(CellRect::new(x, y, w.max(1), 1), ' ', BG, FG);
-                g.text(x, y, &name, BG, Some(FG), end);
+                g.fill(CellRect::new(x, y, w.max(1), 1), ' ', FG, LINE);
+                g.text(x, y, &name, FG, Some(LINE), end);
             } else {
-                g.text(x, y, &name, color, None, end);
+                g.text(x, y, &name, color, Some(BG), end);
             }
-            hits.push((CellRect::new(r.x, y, r.w, 1), row.path.clone()));
+            // only the drawn part is a target: the rest is the desktop's
+            hits.push((CellRect::new(r.x, y, x + w - r.x, 1), row.path.clone()));
         }
         // more below / above
         if first + shown < self.rows.len() {
-            g.text(r.x + r.w - 2, r.y + r.h - 1, "↓", FAINT, None, end);
+            g.text(r.x, r.y + r.h - 1, "↓", FAINT, Some(BG), end);
         }
         if first > 0 {
-            g.text(r.x + r.w - 2, r.y, "↑", FAINT, None, end);
+            g.text(r.x + r.w - 2, r.y - 1, "↑", FAINT, Some(BG), end);
         }
     }
 
@@ -341,7 +346,7 @@ impl Nan {
             return self.graph_press(button, col, row);
         }
         let Some(d) = self.desk.as_mut() else { return false };
-        let Some(path) = d.hit(col, row) else { return true };
+        let Some(path) = d.hit(col, row) else { return false };
         let dir = path.is_dir();
         match button {
             LEFT => {
@@ -453,6 +458,35 @@ impl Nan {
         if let Some(g) = self.desk.as_mut().and_then(|d| d.graph.as_mut()) {
             g.step(r, avoid);
         }
+    }
+
+    /// A left click on the empty desktop's clock folds or opens it (and
+    /// keeps that in config.toml). True when it was on it.
+    pub fn clock_click(&mut self, button: u32) -> bool {
+        if button != 0x110 || self.modal_open() {
+            return false;
+        }
+        let Some(si) = self.screen_at(self.pointer_loc) else { return false };
+        let Some(s) = self.screens.get(si) else { return false };
+        if !s.tiles.is_empty() || self.space.element_under(self.pointer_loc).is_some() {
+            return false;
+        }
+        use smithay::wayland::shell::wlr_layer::Layer;
+        if self.layer_surface_under(self.pointer_loc, &[Layer::Overlay, Layer::Top, Layer::Bottom]).is_some() {
+            return false;
+        }
+        let local = self.pointer_loc - s.origin.to_f64();
+        let (col, row) = ((local.x / self.cell_w as f64) as i32, (local.y / self.cell_h as f64) as i32);
+        let Some(r) = crate::desktop::clock_rect(self, s.cols, s.rows, crate::desktop::clock_left(self, si)) else { return false };
+        if col < r.x || col >= r.x + r.w || row < r.y || row >= r.y + r.h {
+            return false;
+        }
+        let open = !crate::desktop::clock_open(self);
+        self.config.general.desk_clock = Some(open);
+        if let Err(e) = crate::settings::set_bool("general.desk_clock", open) {
+            tracing::warn!("desk_clock: {e}");
+        }
+        true
     }
 
     pub fn toggle_desk_pin(&mut self) {

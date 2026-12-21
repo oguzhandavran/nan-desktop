@@ -482,6 +482,8 @@ impl Nan {
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.bar_click(event.button_code()) => {}
             InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.clock_click(event.button_code()) => {}
+            InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.desk_click(event.button_code()) => {}
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.lock.is_none() && self.toast_click() => {}

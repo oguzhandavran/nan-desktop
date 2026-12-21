@@ -25,6 +25,8 @@
 # vrr = "off"                  # off | on | games (fullscreen windows: smoother games, less lag)
 # desk = "tree"                # the desktop folder: tree (left edge) | graph (live, whole desktop) | off
 # desk_pin = false             # keep windows off it (the desk_pin action toggles)
+# desk_clock = true             # the clock panel on an empty desktop; false folds it to
+#                               # one line (a click on it switches)
 # xdg_autostart = "off"        # off | user (~/.config/autostart) | all (also /etc/xdg/autostart)
 # language = "auto"           # auto (LANG) | tr | en; ~/.config/nande/lang/<code>.toml adds lines
 # animations = true            # short wipe on workspace switch

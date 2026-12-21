@@ -98,6 +98,7 @@ pub const ITEMS: &[Item] = &[
     it("look", "background", "general.background", Kind::Background, ""),
     it("desktop", "desktop folder", "general.desk", Kind::Choice(&["tree", "graph", "off"], 0), ""),
     it("desktop", "keep windows off it", "general.desk_pin", Kind::Bool(false), ""),
+    it("desktop", "clock panel", "general.desk_clock", Kind::Bool(true), ""),
     it("keyboard", "layout", "keyboard.layout", Kind::Text(""), ""),
     it("keyboard", "variant", "keyboard.variant", Kind::Text(""), ""),
     it("keyboard", "options", "keyboard.options", Kind::Text(""), ""),
@@ -859,6 +860,17 @@ impl Nan {
 
 /// Set one value in config.toml (comments kept); the live reload applies it.
 pub fn set_value(key: &str, v: &str) -> Result<(), String> {
+    let mut s = Settings::open();
+    if let Some(e) = s.error.take() {
+        return Err(e);
+    }
+    s.set(key, value(v));
+    s.save();
+    s.error.map_or(Ok(()), Err)
+}
+
+/// Set one true/false value in config.toml, as `set_value`.
+pub fn set_bool(key: &str, v: bool) -> Result<(), String> {
     let mut s = Settings::open();
     if let Some(e) = s.error.take() {
         return Err(e);

@@ -61,8 +61,7 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
     // the clock panel steps aside while a centered panel is open; it centres
     // in the room right of the desktop folder
     if screen.tiles.is_empty() && !(si == state.active && state.modal_open()) {
-        let left = desk.filter(|(_, v)| *v == crate::desk::View::Tree).map(|(r, _)| r.x + r.w + 1).unwrap_or(0);
-        empty_workspace(&mut g, state, screen.workspace, left);
+        empty_workspace(&mut g, state, screen.workspace, clock_left(state, si));
     }
 
     for t in screen.tiles.iter().filter(|t| !t.floating && !t.fullscreen) {
@@ -388,9 +387,36 @@ fn clock_time(cols: i32) -> String {
     time
 }
 
-/// Where the empty workspace's clock panel goes on a `cols` x `rows` screen,
-/// right of `left` (the desktop folder), if it fits.
+/// Is the clock panel open (else folded to one line)?
+pub fn clock_open(state: &Nan) -> bool {
+    state.config.general.desk_clock != Some(false)
+}
+
+/// The folded clock's line.
+fn clock_line() -> String {
+    let now = crate::clock::now();
+    let date = crate::i18n::date(&now.format("%a %d %b").to_string()).to_lowercase();
+    format!("{}  ·  {date}", now.format("%H:%M"))
+}
+
+/// Left edge of the room for the clock on screen `si` (right of the tree).
+pub fn clock_left(state: &Nan, si: usize) -> i32 {
+    state.desk_rect(si).filter(|(_, v)| *v == crate::desk::View::Tree).map(|(r, _)| r.x + r.w + 1).unwrap_or(0)
+}
+
+/// Where the empty workspace's clock goes on a `cols` x `rows` screen,
+/// right of `left` (the desktop folder), if it fits: the panel, or its
+/// folded line at the panel's middle.
 pub fn clock_rect(state: &Nan, cols: i32, rows: i32, left: i32) -> Option<CellRect> {
+    let r = clock_panel_rect(state, cols, rows, left)?;
+    if clock_open(state) {
+        return Some(r);
+    }
+    let w = clock_line().chars().count() as i32 + 4;
+    Some(CellRect::new(r.x + (r.w - w) / 2, r.y + r.h / 2, w, 1))
+}
+
+fn clock_panel_rect(state: &Nan, cols: i32, rows: i32, left: i32) -> Option<CellRect> {
     let clock = crate::segclock::SMALL;
     let tw = clock.width(&clock_time(cols));
     let (w, h) = ((tw + 10).max(clock_hint(state).chars().count() as i32 + 6), clock.height() + 9);
@@ -412,9 +438,21 @@ fn empty_workspace(g: &mut Grid, state: &Nan, ws: usize, left: i32) {
     let tw = clock.width(&time);
     let Some(r) = clock_rect(state, g.cols, g.rows, left) else { return };
     let (x0, y0, w) = (r.x, r.y, r.w);
+    if !clock_open(state) {
+        // folded: one line, ─ 21:40 · pzt 21 ara ─
+        g.fill(r, ' ', FG, BG);
+        g.put(x0, y0, '─', LINE);
+        g.put(x0 + w - 1, y0, '─', LINE);
+        let line = clock_line();
+        let x = g.text(x0 + 2, y0, &line[..5], ACCENT, None, x0 + w - 1);
+        g.text(x, y0, &line[5..], SUBTLE, None, x0 + w - 1);
+        return;
+    }
     g.fill(r, ' ', FG, BG);
     g.frame(r, Line::Single, LINE);
     g.text(x0 + 2, y0, &format!(" workspace {} ", ws + 1), SUBTLE, None, x0 + w - 2);
+    // a click on the panel folds it
+    g.text(x0 + w - 5, y0, " − ", FAINT, None, x0 + w - 1);
     let cx = x0 + (w - tw) / 2;
     clock.draw(g, cx, y0 + 2, &time, ACCENT, FAINT, blink);
     // dotted rule, then date · 24h · week, as on the clock face
