@@ -68,7 +68,11 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         let f = t.frame;
         g.fill(f.inner(), ' ', BG, BG);
         let line = state.config.border();
-        let color = if t.focused {
+        // the drop place of a window being dragged
+        let target = state.drag.as_ref().is_some_and(|d| d.target.as_ref() == Some(&t.window));
+        let color = if target {
+            YELLOW
+        } else if t.focused {
             ACCENT
         } else if state.urgent.contains(&t.window) {
             ORANGE
@@ -76,7 +80,7 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
             LINE
         };
         g.fill(CellRect::new(f.x, f.y, f.w, 1), ' ', BG, BG);
-        g.frame(f, line, color);
+        g.frame(f, if target { Line::Double } else { line }, color);
         let ws = &state.workspaces[screen.workspace];
         let tabbed: Vec<(usize, &Window)> =
             ws.windows.iter().enumerate().filter(|(_, w)| ws.monocle && ws.float_rect(w).is_none()).collect();

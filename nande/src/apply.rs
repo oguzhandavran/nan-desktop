@@ -218,8 +218,7 @@ impl Nan {
                 Some(true) => {
                     let area = self.screens.get(self.active).map(|s| s.work_area());
                     if let Some(area) = area {
-                        let rect = self.float_frame(w, area);
-                        self.workspaces[wsi].set_float(w, rect);
+                        self.float_new(wsi, w, area);
                     }
                 }
                 Some(false) => self.workspaces[wsi].unfloat(w),

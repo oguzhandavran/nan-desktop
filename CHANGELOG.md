@@ -10,6 +10,15 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+
+- **Sürükleyerek tile:** tiled bir pencere (mod+sol sürükle ya da başlık çubuğundan) başka bir
+  tiled pencerenin üstüne bırakılınca onunla yer değiştirir; hedefin çerçevesi sarı ve çift
+  çizgi olur. Boş yere bırakılırsa eskisi gibi yüzer.
+- **Uygulamanın kare (büyüt) tuşu** çalışır: çalışma alanı monocle olur, pencere öne gelir;
+  istemciye `Maximized` durumu gider, tuş "geri al"a döner.
+- **Pencereler kendi boyutunu korur:** boyut sınırı (max size) ekrandan küçük olan pencereler
+  kendi boyutlarında yüzer; boyutu henüz bilinmeyen diyaloglar boyutu kendileri seçer ve çerçeve
+  ona oturur. Kapanan pencerenin yeri artık yalnızca elle taşındıysa hatırlanır.
 - **Pencere yöneticisi:** kesirli ölçekleme (`[[output]] scale`, ekranlar paneli, wlr-output-management;
   ızgara her ekranın ölçeğinde keskin rasterize edilir, istemcilere `wp_fractional_scale`);
   `linux-drm-syncobj` (explicit sync); `tearing-control` ve VRR (`general.vrr`); VR gözlükleri için

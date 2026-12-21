@@ -56,7 +56,7 @@ what is next is in [ROADMAP.md](ROADMAP.md); the finished first and second phase
 | `mod+enter` / `mod+d` | terminal (in the focused terminal's folder) / launcher |
 | `mod+j/k`, `mod+shift+j/k`, `mod+h/l`, `mod+space` | focus, swap, resize master, promote |
 | `mod+1..9`, `mod+shift+1..9`, `mod+o` | workspace, move window, next screen |
-| `mod+f`, mod+drag | float / move (left) and resize (right) |
+| `mod+f`, mod+drag | float / move (left) and resize (right); a tiled window dropped on another tiled one swaps places with it (the target's frame turns yellow), dropped elsewhere it floats |
 | `mod+shift+f`, `mod+t` | fullscreen, tabbed (one window at a time, the others as tabs) |
 | `` mod+` ``, `mod+u`, `mod+shift+c` | scratchpad terminal, jump to urgent window, keep awake |
 | `mod+shift+b`, `mod+backspace` | night light, previous workspace |

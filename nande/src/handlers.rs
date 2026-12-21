@@ -122,6 +122,7 @@ impl CompositorHandler for Nan {
             }
             if let Some((_, window)) = self.find_window(&root) {
                 window.on_commit();
+                self.fit_float(&window);
             }
         }
 
@@ -187,11 +188,13 @@ impl XdgShellHandler for Nan {
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         self.minimized.retain(|w| w.toplevel().is_some_and(|t| t.wl_surface() != surface.wl_surface()));
+        self.fit_pending.retain(|w| w.toplevel().is_some_and(|t| t.wl_surface() != surface.wl_surface()));
         if self.scratch.as_ref().and_then(|w| w.toplevel()).is_some_and(|t| t.wl_surface() == surface.wl_surface()) {
             self.scratch = None;
         }
+        // a float's place is remembered when moved by hand, not here: an
+        // untouched one would keep a size it never chose
         if let Some((i, window)) = self.find_window(surface.wl_surface()) {
-            self.remember_float(&window);
             self.workspaces[i].remove(&window);
             self.space.unmap_elem(&window);
             self.relayout();
@@ -246,16 +249,25 @@ impl XdgShellHandler for Nan {
         }
     }
 
-    // tiled windows are already as big as they can be; answer so the client is not stuck
+    // the client's square button: monocle with it in front (and back);
+    // always answered, so the client is not stuck
     fn maximize_request(&mut self, surface: ToplevelSurface) {
-        if surface.is_initial_configure_sent() {
-            surface.send_configure();
+        match self.find_window(surface.wl_surface()) {
+            Some((_, w)) => self.maximize(&w, true),
+            None if surface.is_initial_configure_sent() => {
+                surface.send_configure();
+            }
+            None => {}
         }
     }
 
     fn unmaximize_request(&mut self, surface: ToplevelSurface) {
-        if surface.is_initial_configure_sent() {
-            surface.send_configure();
+        match self.find_window(surface.wl_surface()) {
+            Some((_, w)) => self.maximize(&w, false),
+            None if surface.is_initial_configure_sent() => {
+                surface.send_configure();
+            }
+            None => {}
         }
     }
 }

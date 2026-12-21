@@ -162,6 +162,9 @@ pub struct Nan {
     pub lock_tx: Option<smithay::reexports::calloop::channel::Sender<Result<(), String>>>,
     /// Hidden windows, most recent last. Not on any workspace.
     pub minimized: Vec<Window>,
+    /// Floated before their size was known: they pick a size themselves and
+    /// the frame fits it at their first real commit.
+    pub fit_pending: Vec<Window>,
     /// Touchpad swipe in progress: fingers, accumulated dx, dy.
     pub gesture: Option<(u32, f64, f64)>,
     /// Calendar overlay.
@@ -313,6 +316,10 @@ pub struct Drag {
     pub start: Point<f64, Logical>,
     pub rect: CellRect,
     pub resize: bool,
+    /// it was tiled: dropped on another tiled window, it takes that place
+    pub tiled: bool,
+    /// the tiled window under the pointer, where a drop would put it
+    pub target: Option<Window>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -418,6 +425,7 @@ impl Nan {
             drm_lease: None,
             lock_tx: None,
             minimized: Vec::new(),
+            fit_pending: Vec::new(),
             gesture: None,
             calendar: None,
             bar_hits: Default::default(),
@@ -802,7 +810,7 @@ impl Nan {
             if let Some(fw) = ws.fullscreen.clone() {
                 // one window, the whole screen, pixel exact
                 let size = s.size;
-                configure(&fw, size, screen_active, true);
+                configure(&fw, size, screen_active, true, false);
                 self.space.map_element(fw.clone(), origin, true);
                 tiles.push(Tile {
                     window: fw,
@@ -814,6 +822,7 @@ impl Nan {
                 });
             } else {
                 let mut tiled: Vec<&Window> = ws.windows.iter().filter(|w| ws.float_rect(w).is_none()).collect();
+                let mono = ws.monocle;
                 if ws.monocle {
                     // the focused tiled window, else the first one
                     let pick = tiled.iter().position(|w| Some(*w) == focused_w.as_ref()).unwrap_or(0);
@@ -845,7 +854,9 @@ impl Nan {
                     let inner = frame.inner();
                     let size = (inner.w * cw, inner.h * ch);
                     let loc = origin + Point::from((inner.x * cw, inner.y * ch));
-                    configure(&w, size, focused, false);
+                    // a float that has not picked its size yet: 0x0 lets it
+                    let size = if floating && self.fit_pending.contains(&w) { (0, 0) } else { size };
+                    configure(&w, size, focused, false, mono && !floating);
                     // floats are always raised so they stay above tiles in the space too
                     self.space.map_element(w.clone(), loc, focused || floating);
                     tiles.push(Tile {
@@ -1043,8 +1054,16 @@ impl Nan {
             return r;
         }
         let g = w.geometry().size;
+        let (_, max) = size_limits(w);
+        let area_px = (area.w * self.cell_w, area.h * self.cell_h);
+        let cells = |pw: i32, ph: i32| ((pw + self.cell_w - 1) / self.cell_w + 2, (ph + self.cell_h - 1) / self.cell_h + 2);
+        // its own size, within its limits; else as big as it may be; else 3/5 of the room
+        let cap = |v: i32, m: i32| if m > 0 { v.min(m) } else { v };
+        let limited = |m: i32, room: i32| if m > 0 { m.min(room) } else { room * 3 / 5 };
         let (cols, rows) = if g.w > 40 && g.h > 40 {
-            ((g.w + self.cell_w - 1) / self.cell_w + 2, (g.h + self.cell_h - 1) / self.cell_h + 2)
+            cells(cap(g.w, max.0), cap(g.h, max.1))
+        } else if max.0 > 0 || max.1 > 0 {
+            cells(limited(max.0, area_px.0), limited(max.1, area_px.1))
         } else {
             (area.w * 3 / 5, area.h * 3 / 5)
         };
@@ -1052,20 +1071,58 @@ impl Nan {
         CellRect::new(area.x + (area.w - cols) / 2, area.y + (area.h - rows) / 2, cols, rows)
     }
 
-    /// Dialogs (toplevels with a parent) float unless the user tiled them.
+    /// Dialogs (toplevels with a parent) and windows with a size limit
+    /// smaller than the screen float (at their own size) unless the user
+    /// tiled them.
     fn auto_float(&mut self, wsi: usize, area: CellRect) {
+        let room = (area.w * self.cell_w, area.h * self.cell_h);
         let ws = &self.workspaces[wsi];
         let new: Vec<Window> = ws
             .windows
             .iter()
             .filter(|w| ws.float_rect(w).is_none() && !ws.forced_tiled.contains(w))
-            .filter(|w| w.toplevel().is_some_and(|t| t.parent().is_some()))
+            .filter(|w| {
+                let (_, max) = size_limits(w);
+                let small = (max.0 > 0 && max.0 < room.0 * 9 / 10) || (max.1 > 0 && max.1 < room.1 * 9 / 10);
+                small || w.toplevel().is_some_and(|t| t.parent().is_some())
+            })
             .cloned()
             .collect();
         for w in new {
-            let r = self.float_frame(&w, area);
-            self.workspaces[wsi].set_float(&w, r);
+            self.float_new(wsi, &w, area);
         }
+    }
+
+    /// Float a new window; one whose size is not known yet picks it itself
+    /// and its frame follows (`fit_float`).
+    pub fn float_new(&mut self, wsi: usize, w: &Window, area: CellRect) {
+        let r = self.float_frame(w, area);
+        self.workspaces[wsi].set_float(w, r);
+        let g = w.geometry().size;
+        if (g.w <= 40 || g.h <= 40) && !self.fit_pending.contains(w) {
+            self.fit_pending.push(w.clone());
+        }
+    }
+
+    /// A pending window committed: fit its frame to the size it chose.
+    pub fn fit_float(&mut self, w: &Window) {
+        if !self.fit_pending.contains(w) {
+            return;
+        }
+        let g = w.geometry().size;
+        if g.w <= 40 || g.h <= 40 {
+            return;
+        }
+        self.fit_pending.retain(|x| x != w);
+        let Some((wsi, old)) = self.workspaces.iter().enumerate().find_map(|(i, ws)| ws.float_rect(w).map(|r| (i, r))) else { return };
+        let Some(area) = self.screens.get(self.active).map(|s| s.work_area()) else { return };
+        let (cols, rows) = (((g.w + self.cell_w - 1) / self.cell_w + 2).min(area.w), ((g.h + self.cell_h - 1) / self.cell_h + 2).min(area.h));
+        // same middle as the placeholder frame, kept on screen
+        let x = (old.x + (old.w - cols) / 2).clamp(area.x, area.x + area.w - cols);
+        let y = (old.y + (old.h - rows) / 2).clamp(area.y, area.y + area.h - rows);
+        let r = CellRect::new(x, y, cols, rows);
+        self.workspaces[wsi].set_float(w, r);
+        self.relayout();
     }
 
     /// Fullscreen on/off for `w` (the focused window when None).
@@ -1192,11 +1249,12 @@ impl Nan {
             None => return,
         };
         let ws = self.ws_mut();
+        let tiled = ws.float_rect(&w).is_none();
         ws.set_float(&w, rect);
         if let Some(i) = ws.windows.iter().position(|x| *x == w) {
             ws.focus = i;
         }
-        self.drag = Some(Drag { window: w, start: self.pointer_loc, rect, resize });
+        self.drag = Some(Drag { window: w, start: self.pointer_loc, rect, resize, tiled, target: None });
         self.relayout();
     }
 
@@ -1212,10 +1270,67 @@ impl Nan {
             CellRect::new(r.x + dc, r.y + dr, r.w, r.h)
         };
         let w = d.window.clone();
+        let target = if d.tiled && !d.resize { self.tile_under_pointer(&w) } else { None };
+        let retarget = d.target != target;
+        if let Some(d) = self.drag.as_mut() {
+            d.target = target;
+        }
         let ws = self.ws_mut();
         if ws.float_rect(&w) != Some(r) {
             ws.set_float(&w, r);
             self.relayout();
+        } else if retarget {
+            self.relayout();
+        }
+    }
+
+    /// The tiled window (not `but`) whose frame is under the pointer.
+    fn tile_under_pointer(&self, but: &Window) -> Option<Window> {
+        let s = self.screens.get(self.active)?;
+        let local = self.pointer_loc - s.origin.to_f64();
+        let (c, r) = ((local.x / self.cell_w as f64) as i32, (local.y / self.cell_h as f64) as i32);
+        s.tiles
+            .iter()
+            .find(|t| !t.floating && !t.fullscreen && t.window != *but && c >= t.frame.x && c < t.frame.x + t.frame.w && r >= t.frame.y && r < t.frame.y + t.frame.h)
+            .map(|t| t.window.clone())
+    }
+
+    /// The end of a window drag: a tiled window dropped on another tiled
+    /// one is tiled again in its place (the two swap); else it floats there.
+    pub fn end_drag(&mut self) {
+        let Some(d) = self.drag.take() else { return };
+        match d.target {
+            Some(t) => {
+                let ws = self.ws_mut();
+                ws.unfloat(&d.window);
+                let a = ws.windows.iter().position(|x| *x == d.window);
+                let b = ws.windows.iter().position(|x| *x == t);
+                if let (Some(a), Some(b)) = (a, b) {
+                    ws.windows.swap(a, b);
+                    ws.focus = b;
+                }
+            }
+            None => self.remember_float(&d.window),
+        }
+        self.relayout();
+    }
+
+    /// A client asked to be maximized (its title bar's square button): the
+    /// workspace goes monocle with it in front; un-maximize goes back.
+    pub fn maximize(&mut self, w: &Window, on: bool) {
+        let Some((i, w)) = w.toplevel().and_then(|t| self.find_window(t.wl_surface())) else { return };
+        let ws = &mut self.workspaces[i];
+        if on {
+            ws.unfloat(&w);
+            if let Some(k) = ws.windows.iter().position(|x| *x == w) {
+                ws.focus = k;
+            }
+        }
+        ws.monocle = on;
+        self.relayout();
+        // an answer even when nothing changed (it was already so)
+        if let Some(tl) = w.toplevel().filter(|t| t.is_initial_configure_sent()) {
+            tl.send_configure();
         }
     }
 
@@ -1294,7 +1409,7 @@ fn set_fullscreen_state(w: &Window, on: bool) {
     }
 }
 
-fn configure(w: &Window, size: (i32, i32), focused: bool, fullscreen: bool) {
+fn configure(w: &Window, size: (i32, i32), focused: bool, fullscreen: bool, maximized: bool) {
     let Some(tl) = w.toplevel() else {
         return;
     };
@@ -1317,6 +1432,12 @@ fn configure(w: &Window, size: (i32, i32), focused: bool, fullscreen: bool) {
         } else {
             s.states.unset(xdg_toplevel::State::Fullscreen);
         }
+        // so the client's own square button shows "restore" while it is
+        if maximized {
+            s.states.set(xdg_toplevel::State::Maximized);
+        } else {
+            s.states.unset(xdg_toplevel::State::Maximized);
+        }
         if focused {
             s.states.set(xdg_toplevel::State::Activated);
         } else {
@@ -1338,6 +1459,18 @@ pub fn window_app_id(w: &Window) -> String {
             .get::<XdgToplevelSurfaceData>()
             .and_then(|d| d.lock().unwrap().app_id.clone())
             .unwrap_or_default()
+    })
+}
+
+/// The size limits a client set (0: none on that axis): (min, max).
+pub fn size_limits(w: &Window) -> ((i32, i32), (i32, i32)) {
+    let Some(tl) = w.toplevel() else {
+        return ((0, 0), (0, 0));
+    };
+    with_states(tl.wl_surface(), |states| {
+        let mut c = states.cached_state.get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
+        let c = c.current();
+        ((c.min_size.w, c.min_size.h), (c.max_size.w, c.max_size.h))
     })
 }
 

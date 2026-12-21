@@ -495,9 +495,8 @@ impl Nan {
                     if self.overview_press.is_some() {
                         self.overview_release();
                     }
-                    if let Some(d) = self.drag.take() {
-                        self.remember_float(&d.window);
-                        self.relayout();
+                    if self.drag.is_some() {
+                        self.end_drag();
                     }
                 }
                 let pointer = self.seat.get_pointer().unwrap();
