@@ -26,6 +26,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if state.weather_panel {
             guard::draw(Panel::Weather, || weather_panel(&mut g, state));
         }
+        if let Some(p) = &state.reminders {
+            guard::draw(Panel::Reminders, || crate::reminders::draw(&mut g, p));
+        }
         if let Some(c) = &state.calendar {
             guard::draw(Panel::Calendar, || calendar_panel(&mut g, c));
         }
@@ -1945,7 +1948,7 @@ fn calendar_panel(g: &mut Grid, c: &crate::calendar::Calendar) {
     g.text(ax, oy + 5, &rel, rc, None, right);
     let evs = c.on(c.sel);
     let mut y = oy + 7;
-    if evs.is_empty() && c.input.is_none() {
+    if evs.is_empty() && c.input.is_none() && !c.reminders.iter().any(|r| r.on(c.sel).is_some()) {
         g.text(ax, y, crate::i18n::t("No events"), W_GRAY, None, right);
     }
     for e in &evs {
@@ -1956,15 +1959,32 @@ fn calendar_panel(g: &mut Grid, c: &crate::calendar::Calendar) {
         g.put(ax, y, '│', col);
         g.put(ax, y + 1, '│', col);
         let holiday = e.title.starts_with("holiday: ");
-        let title = e.title.trim_start_matches("holiday: ");
+        let (title, lead) = crate::reminders::mark(e.title.trim_start_matches("holiday: "));
         g.text(ax + 2, y, if holiday { crate::i18n::t(title) } else { title }, W_TEXT, None, right);
         let when = match (&e.time, e.title.starts_with("holiday:")) {
             (_, true) => crate::i18n::t("Public holiday"),
             (Some(t), _) => t.as_str(),
             (None, _) => crate::i18n::t("All day"),
         };
-        g.text(ax + 2, y + 1, when, W_DIM, None, right);
+        let x = g.text(ax + 2, y + 1, when, W_DIM, None, right);
+        // its reminder: !30m at the end of the title
+        if let Some(m) = lead {
+            let ahead = if m == 0 { crate::i18n::t("at the time").to_string() } else if m % 60 == 0 { crate::i18n::tf("{} h before", &[&(m / 60).to_string()]) } else { crate::i18n::tf("{} min before", &[&m.to_string()]) };
+            g.text(x + 2, y + 1, &format!("⏰ {ahead}"), W_ORANGE, None, right);
+        }
         y += 3;
+    }
+    // the reminder list's reminders on this day
+    let mut rems: Vec<(chrono::NaiveTime, &str)> = c.reminders.iter().filter_map(|r| r.on(c.sel).map(|t| (t, r.title.as_str()))).collect();
+    rems.sort();
+    for (t, title) in rems {
+        if y >= oy + h - 4 {
+            break;
+        }
+        let x = g.text(ax, y, "⏰ ", W_ORANGE, None, right);
+        let x = g.text(x, y, &t.format("%H:%M").to_string(), W_DIM, None, right);
+        g.text(x + 1, y, title, W_TEXT, None, right);
+        y += 1;
     }
     if let Some(text) = &c.input {
         let iy = oy + h - 5;

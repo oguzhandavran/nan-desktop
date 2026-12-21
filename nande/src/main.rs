@@ -82,6 +82,7 @@ mod xwayland;
 mod xdg;
 mod desk;
 mod daily;
+mod reminders;
 mod graph;
 
 use std::time::Duration;
@@ -499,6 +500,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.printers_tick();
         state.displays_tick();
         TimeoutAction::ToDuration(Duration::from_millis(250))
+    })?;
+
+    // reminders: a look every 5 seconds
+    event_loop.handle().insert_source(Timer::from_duration(Duration::from_secs(5)), |_, _, state: &mut Nan| {
+        state.reminders_tick();
+        TimeoutAction::ToDuration(Duration::from_secs(5))
     })?;
 
     // the desktop graph's simulation: 30 steps a second while it moves

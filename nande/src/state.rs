@@ -169,6 +169,10 @@ pub struct Nan {
     pub gesture: Option<(u32, f64, f64)>,
     /// Calendar overlay.
     pub calendar: Option<crate::calendar::Calendar>,
+    /// mod+r: the reminders.
+    pub reminders: Option<crate::reminders::Panel>,
+    /// When the reminders were last looked at (None: not yet).
+    pub remind_last: Option<chrono::NaiveDateTime>,
     /// Clickable spans of the bar, filled while drawing: (screen, x0, x1, what).
     pub bar_hits: std::cell::RefCell<Vec<(usize, i32, i32, BarHit)>>,
     /// Tabs on a monocle frame: (screen, row, x0, x1, index in the workspace's windows)
@@ -428,6 +432,8 @@ impl Nan {
             fit_pending: Vec::new(),
             gesture: None,
             calendar: None,
+            reminders: None,
+            remind_last: None,
             bar_hits: Default::default(),
             tab_hits: Default::default(),
             overview_hits: Default::default(),
@@ -921,6 +927,7 @@ impl Nan {
             || self.power.is_some()
             || self.weather_panel
             || self.calendar.is_some()
+            || self.reminders.is_some()
             || self.net_panel.is_some()
             || self.center.is_some()
             || self.clip_panel.is_some()

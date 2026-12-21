@@ -185,6 +185,13 @@ A book of daily readings (an epub with "January 1st" ... headings) at
 under the clock (a click opens the calendar) and, for the selected day, a third column in the
 calendar (space or the wheel scrolls). `general.daily = false` hides it.
 
+Reminders (`mod+r`) keep their own list in `~/.config/nande/reminders.txt` (`2026-12-24 17:30
+title`, `daily 09:00 title`, `weekly mon 09:00 title`) and also take calendar events whose title
+ends in a mark such as `!30m` (`!0` at the time, `!1h`, `!1d`). In the panel `n` adds one in
+plain words (`15m tea`, `18:00 call`, `tomorrow 9:00 x`, `daily 9:00 x`, `weekly fri 17:00 x`),
+`x` deletes. When one is due, a notification stays until dismissed and a sound plays; the
+calendar's agenda lists the day's reminders.
+
 ### Default apps and file dialogs
 
 In a NaNDE session the built-in tools are the default apps: `nande-files.desktop`

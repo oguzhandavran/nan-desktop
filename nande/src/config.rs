@@ -648,6 +648,7 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "move_to_next_screen" => Action::MoveToNextScreen,
         "dashboard" => Action::Dashboard,
         "calendar" => Action::Calendar,
+        "reminders" => Action::Reminders,
         "weather" => Action::Weather,
         "wifi" => Action::Net(0),
         "bluetooth" => Action::Net(1),

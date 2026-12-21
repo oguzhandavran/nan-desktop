@@ -40,6 +40,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("mod+g", "overview"),
     ("mod+a", "dashboard"),
     ("mod+c", "calendar"),
+    ("mod+r", "reminders"),
     ("mod+w", "weather"),
     ("mod+i", "wifi"),
     ("mod+b", "bluetooth"),

@@ -127,6 +127,8 @@ pub enum Action {
     Calendar,
     /// A key typed while the calendar is open.
     CalendarKey(Keysym, Option<char>),
+    Reminders,
+    RemindersKey(Keysym, Option<char>),
     Lock,
     /// A key typed on the lock screen (and whether ctrl is down: ctrl keys
     /// work the music player).
@@ -142,6 +144,7 @@ impl Action {
             Action::Weather => Panel::Weather,
             Action::Help => Panel::Help,
             Action::Calendar | Action::CalendarKey(..) => Panel::Calendar,
+            Action::Reminders | Action::RemindersKey(..) => Panel::Reminders,
             Action::Net(_) | Action::NetKey(..) => Panel::Net,
             Action::Notifications | Action::CenterKey(_) => Panel::Center,
             Action::Clipboard | Action::ClipKey(_) => Panel::Clipboard,
@@ -265,6 +268,7 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (false, Keysym::m) => Action::Minimize,
         (true, Keysym::m) | (true, Keysym::M) => Action::Restore,
         (false, Keysym::c) => Action::Calendar,
+        (false, Keysym::r) => Action::Reminders,
         (false, Keysym::f) => Action::ToggleFloat,
         (true, Keysym::f) | (true, Keysym::F) => Action::Fullscreen,
         (false, Keysym::t) => Action::Monocle,
@@ -789,6 +793,14 @@ impl Nan {
                         FilterResult::Intercept(Action::Focus(0))
                     };
                 }
+                if state.reminders.is_some() && !matches!(bound, Some(Action::Reminders)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::RemindersKey(typed, typed.key_char()))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
                 if state.calendar.is_some() && !matches!(bound, Some(Action::Calendar)) {
                     let typed = handle.modified_sym();
                     return if pressed {
@@ -1135,6 +1147,7 @@ impl Nan {
                 self.dashboard = false;
                 self.weather_panel = false;
                 self.calendar = None;
+                self.reminders = None;
                 return;
             }
             Action::Dismiss => {
@@ -1308,6 +1321,14 @@ impl Nan {
                 let n = crate::layout::WORKSPACES as isize;
                 let i = (self.current_ws() as isize + d).rem_euclid(n) as usize;
                 self.view(i);
+            }
+            Action::Reminders => {
+                self.toggle_reminders();
+                return;
+            }
+            Action::RemindersKey(sym, ch) => {
+                self.reminders_key(sym, ch);
+                return;
             }
             Action::Calendar => {
                 self.calendar = match self.calendar.take() {

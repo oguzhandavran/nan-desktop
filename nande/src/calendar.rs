@@ -22,6 +22,8 @@ pub struct Calendar {
     pub read: usize,
     pub read_day: NaiveDate,
     pub wheel: f64,
+    /// The reminder list's own reminders (for the agenda).
+    pub reminders: Vec<crate::reminders::Reminder>,
 }
 
 fn path() -> Option<std::path::PathBuf> {
@@ -46,11 +48,31 @@ fn holidays(year: i32) -> Vec<Event> {
     .collect()
 }
 
+/// The events in events.txt (no holidays).
+pub fn load_events() -> Vec<Event> {
+    let mut c = Calendar { sel: NaiveDate::MIN, events: Vec::new(), input: None, read: 0, read_day: NaiveDate::MIN, wheel: 0.0, reminders: Vec::new() };
+    c.load();
+    c.events
+}
+
+/// Take the reminder mark off the event written as `line` ("date time title").
+pub fn unmark(line: &str) {
+    let mut c = Calendar { sel: NaiveDate::MIN, events: Vec::new(), input: None, read: 0, read_day: NaiveDate::MIN, wheel: 0.0, reminders: Vec::new() };
+    c.load();
+    for e in &mut c.events {
+        if format!("{} {} {}", e.date, e.time.as_deref().unwrap_or(""), e.title) == line {
+            e.title = crate::reminders::mark(&e.title).0.to_string();
+        }
+    }
+    c.save();
+}
+
 impl Calendar {
     pub fn open() -> Self {
         let today = crate::clock::now().date_naive();
-        let mut c = Calendar { sel: today, events: Vec::new(), input: None, read: 0, read_day: today, wheel: 0.0 };
+        let mut c = Calendar { sel: today, events: Vec::new(), input: None, read: 0, read_day: today, wheel: 0.0, reminders: Vec::new() };
         c.load();
+        c.reminders = crate::reminders::load(crate::clock::now().naive_local()).into_iter().filter(|r| r.event.is_none()).collect();
         c
     }
 

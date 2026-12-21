@@ -11,6 +11,12 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 
 ### Eklenenler
 
+- **Hatırlatıcılar (`mod+r`):** kendi listesi (`~/.config/nande/reminders.txt`: tek seferlik,
+  `daily`, `weekly`) ve takvim etkinlikleri tek modelde: sonu `!30m` (`!0`, `!1h`, `!1d`) ile biten
+  etkinlik o kadar önce hatırlatır. Panelde `n` ile "15dk çay", "18:00 ara", "yarın 9:00 x",
+  "hergün 9:00 x", "haftalık cum 17:00 x" yazılır; zamanı gelince kapatılana kadar duran bildirim
+  ve ses. Takvimin gündeminde o günün hatırlatıcıları ve etkinliklerin hatırlatma süresi görünür.
+
 - **Günün pasajı:** günlük okuma kitabı (epub, "January 1st" başlıklı; ör. The Daily Stoic)
   `~/.local/share/nande/daily.epub` ya da `general.daily_book` yolundan okunur. Günün pasajı boş
   masaüstünde saatin altında kart olarak görünür; karta tıklayınca takvim açılır, takvimde seçili
