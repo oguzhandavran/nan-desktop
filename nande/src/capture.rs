@@ -84,6 +84,11 @@ impl GlobalDispatch<ZwlrScreencopyManagerV1, ()> for Nan {
     ) {
         init.init(resource, ());
     }
+
+    /// Sandboxed clients do not read the screen.
+    fn can_view(client: Client, _data: &()) -> bool {
+        crate::security::privileged(&client)
+    }
 }
 
 impl Dispatch<ZwlrScreencopyManagerV1, ()> for Nan {

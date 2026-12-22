@@ -10,6 +10,9 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- `wp-security-context-v1`: Flatpak gibi yalıtılmış istemciler ayrıcalıklı protokolleri (pano yöneticisi, sanal klavye, giriş yöntemi, ekran yakalama, pencere listesi, oturum kilidi) göremez.
+- `zwp_pointer_gestures_v1`: touchpad'de sıkıştırma ve basılı tutma hareketleri uygulamalara gider (tarayıcıda yakınlaştırma); 3-4 parmak kaydırma masaüstünde kalır.
+- `wp-fifo-v1` ve `wp-commit-timing-v1`: oyun ve videoda kare zamanlaması; gizli çalışma alanındaki uygulamalar donmaz, yavaşlar.
 - Çekmeceler: imlecin altındaki satır vurgulanır; kenar çizgisi sürüklenerek genişlik ayarlanır (`general.drawer_width`); küçültülmüş pencereler pencereler bölümünde görünür, tıklayınca geri gelir.
 - `ext-session-lock-v1`: swaylock, hyprlock, gtklock gibi dış kilit ekranları. Kilit istemcisi kilidi açmadan çökerse ya da öldürülürse oturum açılmaz, NaNDE'nin kendi kilidi devralır.
 - Masaüstündeki günün pasajı kartı katlanır: başlığına tıklamak kartı tek satıra indirir (başlık görünür), tekrar tıklamak açar; gövdesine tıklamak takvimi açar. Ayar: `general.daily_card`.

@@ -87,6 +87,11 @@ pub fn layer_elements(
     out
 }
 
+/// The layer surfaces on an output.
+pub fn layer_surfaces(output: &Output) -> Vec<WlSurface> {
+    layer_map_for_output(output).layers().map(|l| l.wl_surface().clone()).collect()
+}
+
 /// Frame callbacks for every layer surface on an output.
 pub fn send_layer_frames(output: &Output, now: std::time::Duration) {
     let map = layer_map_for_output(output);

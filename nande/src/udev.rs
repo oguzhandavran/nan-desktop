@@ -578,6 +578,7 @@ fn render_all(b: &mut Backend, state: &mut Nan) {
         }
         render::send_frames(state, si, &s.output);
         state.lock_blanked(si);
+        state.release_barriers(si);
     }
     state.space.refresh();
     state.popups.cleanup();

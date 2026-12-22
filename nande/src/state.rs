@@ -375,7 +375,7 @@ impl Nan {
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let viewporter_state = ViewporterState::new::<Self>(&dh);
         // any client may lock (only the one that locked can unlock)
-        let session_lock_state = smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, |_| true);
+        let session_lock_state = smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, crate::security::privileged);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
         let screencopy = crate::capture::ScreencopyState::new(&dh);
@@ -1561,6 +1561,8 @@ fn init_listener(display: Display<Nan>, event_loop: &mut EventLoop<Nan>) -> OsSt
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
+    /// Set for clients of a sandbox (wp-security-context-v1).
+    pub security_context: Option<smithay::wayland::security_context::SecurityContext>,
 }
 
 impl ClientData for ClientState {

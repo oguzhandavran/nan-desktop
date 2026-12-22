@@ -88,6 +88,8 @@ mod notes;
 mod clocks;
 mod drawers;
 mod sessionlock;
+mod security;
+mod timing;
 mod graph;
 
 use std::time::Duration;
@@ -487,6 +489,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.files_tick();
         state.drawer_tick();
         state.lock_watch();
+        state.release_hidden();
         state.desk_tick();
         state.editor_tick();
         state.image_tick();

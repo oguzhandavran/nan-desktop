@@ -60,14 +60,14 @@ burada çalışmıyor" dediği yerler:
   standart), pencere bazında yakalama ile
 - [ ] **P1** `wlr-foreign-toplevel-management` ve `ext-workspace-v1`: waybar, nwg-panel, dock'lar
   pencereleri ve çalışma alanlarını görsün, yönetsin
-- [ ] **P2** `wp-security-context-v1`: Flatpak/sandbox istemcileri ayrıcalıklı protokollere
+- [x] **P2** `wp-security-context-v1`: Flatpak/sandbox istemcileri ayrıcalıklı protokollere
   (screencopy, data-control, virtual-keyboard, output-management) erişemesin
 - [ ] **P2** `zwp_tablet_v2`: çizim tabletleri (basınç, eğim, kalem tuşları; Krita, GIMP)
-- [ ] **P2** `zwp_pointer_gestures_v1`: touchpad sıkıştırma/kaydırma hareketleri uygulamalara da gitsin
+- [x] **P2** `zwp_pointer_gestures_v1`: touchpad sıkıştırma/kaydırma hareketleri uygulamalara da gitsin
   (tarayıcıda yakınlaştırma), NaNDE'nin kendi hareketleriyle çakışmadan
 - [ ] **P2** `wp-color-management-v1` ve HDR: HDR ekranda HDR video/oyun, SDR içerik doğru parlaklıkta;
   ICC profili ile renk kalibrasyonu
-- [ ] **P2** `wp-commit-timing-v1` ve `wp-fifo-v1`: oyun ve video için kare zamanlaması (Proton, mpv)
+- [x] **P2** `wp-commit-timing-v1` ve `wp-fifo-v1`: oyun ve video için kare zamanlaması (Proton, mpv)
 - [ ] **P2** Gerçek tearing (async page flip) smithay desteği gelince; şu an yalnızca VRR açılıyor
 - [ ] **P2** Çoklu GPU: dizüstünde harici GPU'ya bağlı ekranlar (PRIME, kopyalayarak çizim), GPU çıkarma
 - [ ] **P3** `xdg-toplevel-drag-v1`: sekmeyi pencereden koparıp sürükleme (Firefox, Chromium)

@@ -447,6 +447,36 @@ impl Nan {
                 pointer.button(self, &ButtonEvent { button: event.button_code(), state: event.state(), serial, time: event.time_msec() });
                 pointer.frame(self);
             }
+            // pinch and hold go to the app under the pointer (zoom in a browser,
+            // a picture); swipes with 3-4 fingers are the desktop's
+            InputEvent::GesturePinchBegin { event, .. } if !self.locked() => {
+                let pointer = self.seat.get_pointer().unwrap();
+                let serial = SERIAL_COUNTER.next_serial();
+                pointer.gesture_pinch_begin(self, &smithay::input::pointer::GesturePinchBeginEvent { serial, time: event.time_msec(), fingers: event.fingers() });
+            }
+            InputEvent::GesturePinchUpdate { event, .. } if !self.locked() => {
+                use smithay::backend::input::GesturePinchUpdateEvent as _;
+                let pointer = self.seat.get_pointer().unwrap();
+                pointer.gesture_pinch_update(
+                    self,
+                    &smithay::input::pointer::GesturePinchUpdateEvent { time: event.time_msec(), delta: event.delta(), scale: event.scale(), rotation: event.rotation() },
+                );
+            }
+            InputEvent::GesturePinchEnd { event, .. } if !self.locked() => {
+                let pointer = self.seat.get_pointer().unwrap();
+                let serial = SERIAL_COUNTER.next_serial();
+                pointer.gesture_pinch_end(self, &smithay::input::pointer::GesturePinchEndEvent { serial, time: event.time_msec(), cancelled: event.cancelled() });
+            }
+            InputEvent::GestureHoldBegin { event, .. } if !self.locked() => {
+                let pointer = self.seat.get_pointer().unwrap();
+                let serial = SERIAL_COUNTER.next_serial();
+                pointer.gesture_hold_begin(self, &smithay::input::pointer::GestureHoldBeginEvent { serial, time: event.time_msec(), fingers: event.fingers() });
+            }
+            InputEvent::GestureHoldEnd { event, .. } if !self.locked() => {
+                let pointer = self.seat.get_pointer().unwrap();
+                let serial = SERIAL_COUNTER.next_serial();
+                pointer.gesture_hold_end(self, &smithay::input::pointer::GestureHoldEndEvent { serial, time: event.time_msec(), cancelled: event.cancelled() });
+            }
             InputEvent::GestureSwipeBegin { event, .. } => {
                 self.gesture = Some((event.fingers(), 0.0, 0.0));
             }

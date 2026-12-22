@@ -68,6 +68,11 @@ pub struct Protocols {
     pub toplevel_icon: smithay::wayland::xdg_toplevel_icon::XdgToplevelIconManager,
     pub content_type: smithay::wayland::content_type::ContentTypeState,
     pub alpha_modifier: smithay::wayland::alpha_modifier::AlphaModifierState,
+    #[allow(dead_code)]
+    pub security_context: smithay::wayland::security_context::SecurityContextState,
+    pub timing: crate::timing::Timing,
+    #[allow(dead_code)]
+    pub gestures: smithay::wayland::pointer_gestures::PointerGesturesState,
 }
 
 impl Protocols {
@@ -79,15 +84,16 @@ impl Protocols {
         Self {
             idle_inhibit: IdleInhibitManagerState::new::<Nan>(dh),
             idle_notifier: IdleNotifierState::new(dh, loop_handle),
-            data_control: DataControlState::new::<Nan, _>(dh, Some(primary), |_| true),
-            ext_data_control: ExtDataControlState::new::<Nan, _>(dh, Some(primary), |_| true),
+            // privileged globals: none of them for sandboxed clients
+            data_control: DataControlState::new::<Nan, _>(dh, Some(primary), crate::security::privileged),
+            ext_data_control: ExtDataControlState::new::<Nan, _>(dh, Some(primary), crate::security::privileged),
             pointer_constraints: PointerConstraintsState::new::<Nan>(dh),
             relative_pointer: RelativePointerManagerState::new::<Nan>(dh),
             text_input: TextInputManagerState::new::<Nan>(dh),
-            input_method: InputMethodManagerState::new::<Nan, _>(dh, |_| true),
+            input_method: InputMethodManagerState::new::<Nan, _>(dh, crate::security::privileged),
             cursor_shape: smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Nan>(dh),
             shortcuts_inhibit: KeyboardShortcutsInhibitState::new::<Nan>(dh),
-            toplevel_list: ForeignToplevelListState::new::<Nan>(dh),
+            toplevel_list: ForeignToplevelListState::new_with_filter::<Nan>(dh, crate::security::privileged),
             toplevel_handles: Vec::new(),
             fractional_scale: FractionalScaleManagerState::new::<Nan>(dh),
             tearing: crate::tearing::global(dh),
@@ -95,7 +101,7 @@ impl Protocols {
             single_pixel: SinglePixelBufferState::new::<Nan>(dh),
             bell: XdgSystemBellState::new::<Nan>(dh),
             // only clients NaNDE started (the session) may type for others
-            virtual_keyboard: VirtualKeyboardManagerState::new::<Nan, _>(dh, |_| true),
+            virtual_keyboard: VirtualKeyboardManagerState::new::<Nan, _>(dh, crate::security::privileged),
             layer_shell: smithay::wayland::shell::wlr_layer::WlrLayerShellState::new::<Nan>(dh),
             // CLOCK_MONOTONIC, the clock vblank times are given in
             presentation: smithay::wayland::presentation::PresentationState::new::<Nan>(dh, 1),
@@ -103,6 +109,9 @@ impl Protocols {
             toplevel_icon: smithay::wayland::xdg_toplevel_icon::XdgToplevelIconManager::new::<Nan>(dh),
             content_type: smithay::wayland::content_type::ContentTypeState::new::<Nan>(dh),
             alpha_modifier: smithay::wayland::alpha_modifier::AlphaModifierState::new::<Nan>(dh),
+            security_context: crate::security::global(dh),
+            timing: crate::timing::Timing::new(dh),
+            gestures: smithay::wayland::pointer_gestures::PointerGesturesState::new::<Nan>(dh),
         }
     }
 }
@@ -340,6 +349,7 @@ impl XdgSystemBellHandler for Nan {
     }
 }
 smithay::delegate_xdg_system_bell!(Nan);
+smithay::delegate_pointer_gestures!(Nan);
 
 smithay::delegate_virtual_keyboard_manager!(Nan);
 
