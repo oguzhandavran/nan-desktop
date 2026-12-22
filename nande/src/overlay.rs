@@ -265,7 +265,7 @@ fn displays_panel(g: &mut Grid, d: &crate::displays::Displays) {
 // ── tasks (ctrl+shift+escape) ──
 
 fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
-    use crate::tasks::Sort;
+    use crate::tasks::View;
     let w = (g.cols - 6).min(120);
     let h = (g.rows - 4).min(44);
     let Some(r) = crate::ui::open(g, w, h, 50, 12, "tasks", LINE_C) else {
@@ -306,50 +306,26 @@ fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
     spark(g, left + 5, half, &|s| s.0);
     spark(g, left + inner / 2 + 5, half, &|s| s.1);
     crate::ui::rule(g, r, r.y + 3);
-
-    // columns
-    let y0 = r.y + 4;
-    let col_pid = left;
-    let col_user = left + 8;
-    let col_cpu = left + 19;
-    let col_mem = left + 26;
-    let col_name = left + 35;
-    let head = |s: Sort, label: &str| -> (String, Rgb) { (label.to_string(), if t.sort == s { ACCENT } else { MID }) };
-    for (x, (label, color)) in [
-        (col_pid, head(Sort::Pid, "pid")),
-        (col_user, (crate::i18n::t("user").to_string(), MID)),
-        (col_cpu, head(Sort::Cpu, " cpu%")),
-        (col_mem, head(Sort::Mem, "    mem")),
-        (col_name, head(Sort::Name, "command")),
-    ] {
-        g.text(x, y0, &label, color, None, right);
+    // the views, on the rule: tab moves between them
+    let mut x = left;
+    for (i, v) in crate::tasks::View::ALL.iter().enumerate() {
+        let label = format!(" {} {} ", i + 1, crate::i18n::t(v.label()));
+        let on = *v == t.view;
+        x = g.text(x, r.y + 3, &label, if on { BG } else { MID }, on.then_some(ACCENT), right) + 1;
     }
-    let shown = t.shown();
-    let rows = (r.h - 8).max(1) as usize;
-    let first = t.sel.saturating_sub(rows.saturating_sub(1));
-    let mut hits = t.hits.borrow_mut();
-    hits.clear();
-    hits.push((r, usize::MAX));
-    for (i, p) in shown.iter().enumerate().skip(first).take(rows) {
-        let y = y0 + 1 + (i - first) as i32;
-        hits.push((CellRect::new(r.x + 1, y, r.w - 2, 1), i));
-        let sel = i == t.sel;
-        let bg = sel.then_some(FG);
-        if sel {
-            g.fill(CellRect::new(r.x + 2, y, r.w - 4, 1), ' ', BG, FG);
-        }
-        let fg = if sel { BG } else { FG };
-        let dim = if sel { BG } else { MID };
-        let hot = if sel { BG } else if p.cpu >= 50.0 { RED } else if p.cpu >= 10.0 { ORANGE_C } else { FG };
-        g.text(col_pid, y, &format!("{:>6}", p.pid), dim, bg, right);
-        g.text(col_user, y, &p.user, dim, bg, col_cpu - 1);
-        g.text(col_cpu, y, &format!("{:>5.1}", p.cpu), hot, bg, right);
-        g.text(col_mem, y, &format!("{:>7}", crate::files::human(p.mem)), fg, bg, right);
-        let x = g.text(col_name, y, &p.name, if sel { BG } else { ACCENT }, bg, right);
-        // the full command line, dimmed, when it says more than the name
-        if p.cmd != p.name {
-            g.text(x + 1, y, &p.cmd, dim, bg, right);
-        }
+
+    let mut y0 = r.y + 4;
+    let bottom = r.y + r.h - 3;
+    match t.view {
+        View::Gpu => y0 = gpu_view(g, t, left, inner, y0, right),
+        View::Io => y0 = io_view(g, t, left, inner, y0, bottom),
+        _ => {}
+    }
+    if y0 < bottom {
+        process_rows(g, t, r, left, y0, bottom, right);
+    } else {
+        t.hits.borrow_mut().clear();
+        t.hits.borrow_mut().push((r, usize::MAX));
     }
 
     // status line
@@ -367,10 +343,160 @@ fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
         }
     } else {
         let scope = crate::i18n::t(if t.mine_only { "mine" } else { "all users" });
-        let msg = t.status.clone().unwrap_or_else(|| crate::i18n::tf("{} processes, {}", &[&shown.len().to_string(), scope]));
+        let msg = t.status.clone().unwrap_or_else(|| crate::i18n::tf("{} processes, {}", &[&t.shown().len().to_string(), scope]));
         g.text(left, y, &msg, MID, None, right);
     }
-    crate::ui::hint(g, r, "x end  X kill  c/m/p/n sort  / filter  u mine/all  esc close");
+    crate::ui::hint(g, r, "tab view  t tree  x end  X kill  c/m/p/n sort  / filter  u mine/all  esc close");
+}
+
+/// The process list from `y0` (its header) to above `bottom`.
+fn process_rows(g: &mut Grid, t: &crate::tasks::Tasks, r: CellRect, left: i32, y0: i32, bottom: i32, right: i32) {
+    use crate::tasks::{Sort, View};
+    let col_pid = left;
+    let col_user = left + 8;
+    let col_cpu = left + 19;
+    let col_mem = left + 26;
+    let col_name = left + 35;
+    let gpu = t.view == View::Gpu;
+    let head = |s: Sort, label: &str| -> (String, Rgb) { (label.to_string(), if t.sort == s { ACCENT } else { MID }) };
+    for (x, (label, color)) in [
+        (col_pid, head(Sort::Pid, "pid")),
+        (col_user, (crate::i18n::t("user").to_string(), MID)),
+        (col_cpu, if gpu { (" gpu%".to_string(), MID) } else { head(Sort::Cpu, " cpu%") }),
+        (col_mem, head(Sort::Mem, "    mem")),
+        (col_name, head(Sort::Name, "command")),
+    ] {
+        g.text(x, y0, &label, color, None, right);
+    }
+    let shown = t.rows();
+    let rows = (bottom - y0 - 1).max(1) as usize;
+    let first = t.sel.saturating_sub(rows.saturating_sub(1));
+    let mut hits = t.hits.borrow_mut();
+    hits.clear();
+    hits.push((r, usize::MAX));
+    for (i, (p, branch)) in shown.iter().enumerate().skip(first).take(rows) {
+        let y = y0 + 1 + (i - first) as i32;
+        hits.push((CellRect::new(r.x + 1, y, r.w - 2, 1), i));
+        let sel = i == t.sel;
+        let bg = sel.then_some(FG);
+        if sel {
+            g.fill(CellRect::new(r.x + 2, y, r.w - 4, 1), ' ', BG, FG);
+        }
+        let fg = if sel { BG } else { FG };
+        let dim = if sel { BG } else { MID };
+        let use_pct = if gpu { t.monitor.gpu_procs.get(&p.pid).copied().unwrap_or(0.0) as f32 * 100.0 } else { p.cpu };
+        let hot = if sel { BG } else if use_pct >= 50.0 { RED } else if use_pct >= 10.0 { ORANGE_C } else { FG };
+        g.text(col_pid, y, &format!("{:>6}", p.pid), dim, bg, right);
+        g.text(col_user, y, &p.user, dim, bg, col_cpu - 1);
+        g.text(col_cpu, y, &format!("{:>5.1}", use_pct), hot, bg, right);
+        g.text(col_mem, y, &format!("{:>7}", crate::files::human(p.mem)), fg, bg, right);
+        let x = g.text(col_name, y, branch, if sel { BG } else { DIM_TEXT }, bg, right);
+        let x = g.text(x, y, &p.name, if sel { BG } else { ACCENT }, bg, right);
+        // the full command line, dimmed, when it says more than the name
+        if p.cmd != p.name {
+            g.text(x + 1, y, &p.cmd, dim, bg, right);
+        }
+    }
+}
+
+/// A filled area chart of `data` (oldest first, newest at the right edge),
+/// `h` rows tall, eight steps per row. Values are shares of `max`.
+fn chart(g: &mut Grid, x: i32, y: i32, w: i32, h: i32, data: &std::collections::VecDeque<f64>, max: f64, color: Rgb) {
+    const STEPS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    for row in 0..h {
+        for col in 0..w {
+            g.put(x + col, y + row, if row == h - 1 { '·' } else { ' ' }, W_LINE);
+        }
+    }
+    let n = w as usize;
+    let skip = data.len().saturating_sub(n);
+    let pad = n.saturating_sub(data.len()) as i32;
+    for (i, v) in data.iter().skip(skip).enumerate() {
+        let eighths = ((v / max.max(1e-9)).clamp(0.0, 1.0) * (h * 8) as f64).round() as i32;
+        let cx = x + pad + i as i32;
+        for row in 0..h {
+            let from_bottom = h - 1 - row;
+            let fill = eighths - from_bottom * 8;
+            if fill >= 8 {
+                g.put(cx, y + row, '█', color);
+            } else if fill > 0 {
+                g.put(cx, y + row, STEPS[(fill - 1) as usize], color);
+            }
+        }
+    }
+}
+
+/// The GPU view: the card, its engines and their history. Returns where the
+/// process list (those using the GPU) starts.
+fn gpu_view(g: &mut Grid, t: &crate::tasks::Tasks, left: i32, inner: i32, y: i32, right: i32) -> i32 {
+    let m = &t.monitor;
+    let card = match &m.card {
+        Some((c, d)) => format!("{c}  {d}"),
+        None => crate::i18n::t("no GPU found").to_string(),
+    };
+    let mut x = g.text(left, y, &card, FG, None, right);
+    if let Some((cur, max)) = m.freq {
+        x = g.text(x + 3, y, &format!("{cur}/{max} MHz"), MID, None, right);
+    }
+    let now = m.gpu.back().copied().unwrap_or(0.0);
+    g.text(x + 3, y, &crate::i18n::tf("busy {}%", &[&format!("{:.0}", now * 100.0)]), ACCENT, None, right);
+    // one bar per engine, two to a row
+    let half = inner / 2;
+    let mut ey = y + 1;
+    if m.engines.is_empty() {
+        g.text(left, ey, crate::i18n::t("no GPU clients of ours to measure yet"), DIM_TEXT, None, right);
+        ey += 1;
+    }
+    for (i, (e, v)) in m.engines.iter().enumerate() {
+        let ex = left + (i as i32 % 2) * half;
+        let bar_w = (half - 22).max(4);
+        g.text(ex, ey, &format!("{e:<10}"), MID, None, ex + 10);
+        let on = (v * bar_w as f64).round() as i32;
+        for k in 0..bar_w {
+            g.put(ex + 11 + k, ey, if k < on { '|' } else { '·' }, if k < on { ACCENT } else { W_LINE });
+        }
+        g.text(ex + 12 + bar_w, ey, &format!("{:>3.0}%", v * 100.0), FG, None, right);
+        if i % 2 == 1 || i + 1 == m.engines.len() {
+            ey += 1;
+        }
+    }
+    chart(g, left, ey, inner, 5, &m.gpu, 1.0, ACCENT);
+    ey + 6
+}
+
+/// Disk and network throughput: two charts each, scaled to their peak.
+fn io_view(g: &mut Grid, t: &crate::tasks::Tasks, left: i32, inner: i32, y: i32, bottom: i32) -> i32 {
+    use crate::sysmon::rate;
+    let m = &t.monitor;
+    let right = left + inner;
+    let half = inner / 2 - 1;
+    let ch = ((bottom - y - 4) / 2).clamp(1, 8);
+    let peak = |d: &std::collections::VecDeque<f64>| d.iter().copied().fold(1024.0, f64::max);
+    let last = |d: &std::collections::VecDeque<f64>| d.back().copied().unwrap_or(0.0);
+    let block = |g: &mut Grid, y: i32, title: &str, names: &[String], a: (&str, &std::collections::VecDeque<f64>), b: (&str, &std::collections::VecDeque<f64>)| {
+        let x = g.text(left, y, crate::i18n::t(title), FG, None, right);
+        g.text(x + 2, y, &names.join(" "), DIM_TEXT, None, right);
+        for (k, (label, d)) in [a, b].into_iter().enumerate() {
+            let cx = left + k as i32 * (half + 2);
+            let top = peak(d);
+            let x = g.text(cx, y + 1, crate::i18n::t(label), MID, None, cx + half);
+            let x = g.text(x + 1, y + 1, &rate(last(d)), ACCENT, None, cx + half);
+            g.text(x + 2, y + 1, &crate::i18n::tf("peak {}", &[&rate(top)]), DIM_TEXT, None, cx + half);
+            chart(g, cx, y + 2, half, ch, d, top, if k == 0 { ACCENT } else { ORANGE_C });
+        }
+    };
+    block(g, y, "disk", &m.disks, ("read", &m.disk_read), ("write", &m.disk_write));
+    block(g, y + ch + 2, "network", &m.ifaces, ("received", &m.net_rx), ("sent", &m.net_tx));
+    // the process list goes on below when there is room for a few rows
+    let end = y + 2 * (ch + 2) + 1;
+    if bottom - end >= 4 {
+        end
+    } else {
+        bottom
+    }
 }
 
 // ── files (mod+e) ──

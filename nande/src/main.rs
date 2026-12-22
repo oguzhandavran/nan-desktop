@@ -33,6 +33,7 @@ mod gamma;
 mod printers;
 mod theme;
 mod tasks;
+mod sysmon;
 mod ipc;
 mod polkit;
 mod profiles;

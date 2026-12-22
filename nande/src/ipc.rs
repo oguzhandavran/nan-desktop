@@ -144,8 +144,10 @@ impl Nan {
                     self.reminders_key(sym, sym.key_char());
                 } else if self.settings.is_some() {
                     self.settings_key(sym, sym.key_char(), None);
+                } else if self.tasks.is_some() {
+                    self.tasks_key(sym, sym.key_char());
                 } else {
-                    return "error: no panel takes keys (picture, editor, files, clocks, kanban, reminders, settings, notifications)".into();
+                    return "error: no panel takes keys (picture, editor, files, clocks, kanban, reminders, settings, tasks, notifications)".into();
                 }
                 "ok".into()
             }
@@ -260,7 +262,7 @@ actions:         any [[bind]] action from the config, for example
                  workspace 3 | move_to 2 | cycle_layout | terminal | launcher
                  lock | scratchpad | caffeine | focus_left | close | fullscreen
                  files [path] | view <picture> | edit [file]
-keys:            press <keysym> [ctrl] [shift]   (the open picture, editor, files, clocks, kanban or reminders panel)
+keys:            press <keysym> [ctrl] [shift]   (the open picture, editor, files, clocks, kanban, reminders or tasks panel)
 ";
 
 #[cfg(test)]
