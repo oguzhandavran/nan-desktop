@@ -10,6 +10,12 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- Paketler: Arch (`dist/aur/nan-desktop`, `nan-desktop-git`), Debian/Ubuntu (`debian/`), Fedora/COPR (`dist/rpm/nan-desktop.spec`) ve Nix flake'i (paket + NixOS modülü: `programs.nande.enable`). Hepsi `install.sh` üzerinden aynı dosyaları kurar; CI her birini derler, hiçbir yere yüklemez.
+- Sürüm betiği `tools/release.sh`: notlar CHANGELOG'dan, imzalı etiket (`git tag -s`; anahtar yoksa komutu yazar), sürüm ikilileri, kaynak arşivi ve `SHA256SUMS`; `v*` etiketi itilince `release.yml` dosyaları GitHub sürümüne ekler.
+- Man sayfaları: `nande.toml(5)` (config.toml'un yorumlarından üretilir) ve `nandm(8)`; sayfalar artık `docs/man/` içinde.
+- Çökme raporları: bir panik `~/.local/state/nande/crashes/` altına geri izleme, sürüm, çekirdek, GPU ve son 200 günlük satırıyla rapor yazar; hiçbir şey gönderilmez.
+- Fuzz testleri: yapılandırma, .desktop, uri-list, epub, kanban, notlar, hatırlatıcılar, `nande msg`, sixel/kitty ve NaNDM ayrıştırıcıları için; `cargo test` içinde sabit tohumlu döngüler, `fuzz/` altında cargo-fuzz hedefleri.
+- Güvenlik incelemesi: `docs/SECURITY-REVIEW.md`; `install.sh` paketler için `DESTDIR`/`PREFIX` ile sahnelenmiş kurulum yapıyor.
 - Bildirimler: satır içi yanıt (`inline-reply`: toast'taki yanıtla düğmesi bir yazı alanı açar, enter gönderir); bildirim merkezinde aynı uygulamanın bildirimleri tek grupta (enter açar, x hepsini siler); saate bağlı rahatsız etme (`dnd_from`/`dnd_to`); uygulama başına izin (`notify_block`: hiç gösterilmez, `notify_quiet`: yalnız geçmişe düşer).
 - Ayarlar › ağ: VPN listesi, bağlan/kes, WireGuard .conf ve OpenVPN .ovpn içe aktarma; hotspot (ad + parola); proxy (yok/elle/otomatik PAC; environment.d, NaNDE ortamı ve gsettings).
 - Wi-Fi panelinde kurumsal ağlar (802.1X): kullanıcı adı + parola, PEAP/TTLS (tab).
@@ -121,6 +127,10 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 - GitHub Actions: clippy (`-D warnings`), testler, IPC fuzz testi.
 
 ### Düzeltilenler
+- `nande msg` soketi 0600, klasörü kullanıcıya ait olmalı; `XDG_RUNTIME_DIR` yoksa `/tmp/nande-<uid>`; istek satırı 64 KiB ile sınırlı.
+- Ekran yakalama: istemcinin seçtiği arabellek konumu artık sınır dışını göstermiyor.
+- Görev yöneticisi, PID başka sürece geçtiyse yanlış süreci sonlandırmıyor; dosyalar panelinde `chown` `-` ile başlayan adları seçenek saymıyor.
+- Çok büyük süreli hatırlatıcı/zamanlayıcı ve nanterm'de kitty'nin dev `s=`/`v=` değerleri çökertmiyor; epub üye adları unzip'e seçenek olarak gitmiyor; NaNDM greetd'den gelen dev yanıtı reddediyor.
 - Tasarım v2 geri alındıktan sonra kalan derleme hataları.
 
 ## [0.1.0]

@@ -158,17 +158,17 @@ GDM/SDDM ile karşılaştırınca eksikler:
 
 ## 6. Kalite, güvenlik, dağıtım
 
-- [ ] **P1** Paketler: Arch (PKGBUILD/AUR), Debian/Ubuntu (.deb), Fedora (RPM spec, COPR), Nix flake;
+- [x] **P1** Paketler: Arch (PKGBUILD/AUR), Debian/Ubuntu (.deb), Fedora (RPM spec, COPR), Nix flake;
   CI'da her biri için derleme
-- [ ] **P1** İmzalı sürümler: imzalı git etiketleri, sürüm notları CHANGELOG'dan otomatik, ikili dosyalar
+- [x] **P1** İmzalı sürümler: imzalı git etiketleri, sürüm notları CHANGELOG'dan otomatik, ikili dosyalar
   için sağlama toplamları
 - [ ] **P1** Performans ölçümleri CI'da: kare süresi, girdi gecikmesi (tuştan ekrana), boşta CPU,
   bellek; eşik aşılınca CI kırmızı
-- [ ] **P1** Güvenlik incelemesi: `unsafe` blokların denetimi, IPC soketi izinleri, polkit eylemleri,
+- [x] **P1** Güvenlik incelemesi: `unsafe` blokların denetimi, IPC soketi izinleri, polkit eylemleri,
   dışarıdan gelen veri ayrıştırıcıları için fuzz testleri (yapılandırma, .desktop, sixel/kitty, uri-list)
 - [ ] **P2** Kullanıcı belgeleri: man sayfaları (`nande(1)`, `nande.toml(5)`, `nandm(8)`, `nanterm(1)`),
   çevrim içi kılavuz, ilk açılışta tanıtım turu
 - [x] **P2** Çeviri altyapısı: gettext/PO ya da Fluent, Weblate gibi bir platform, en az 5 dil
 - [ ] **P2** Kod kapsamı raporu ve entegrasyon testleri: gerçek istemcilerle (GTK, Qt, Electron, Firefox,
   XWayland) protokol testleri, `wlcs` (Wayland conformance suite)
-- [ ] **P3** Çökme raporlama: geri izleme ve sistem bilgisiyle yerel rapor, isteğe bağlı gönderim
+- [x] **P3** Çökme raporlama: geri izleme ve sistem bilgisiyle yerel rapor, isteğe bağlı gönderim
