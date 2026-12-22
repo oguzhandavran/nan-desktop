@@ -36,6 +36,11 @@ use smithay_client_toolkit::reexports::client::globals::registry_queue_init;
 use smithay_client_toolkit::reexports::client::protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface};
 use smithay_client_toolkit::reexports::client::{Connection, QueueHandle};
 use smithay_client_toolkit::reexports::protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1};
+use smithay_client_toolkit::reexports::protocols::wp::fractional_scale::v1::client::{
+    wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+    wp_fractional_scale_v1::{self, WpFractionalScaleV1},
+};
+use smithay_client_toolkit::reexports::protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     delegate_compositor, delegate_keyboard, delegate_output, delegate_pointer, delegate_registry, delegate_seat,
@@ -298,8 +303,19 @@ struct App {
     title: String,
     mods: Modifiers,
 
+    /// the buffer's size in pixels: the window's size times `scale`
     width: i32,
     height: i32,
+    /// the window's size as the compositor sees it
+    logical: (i32, i32),
+    /// the screen's scale (1.25, 1.5, 2...): drawn at that size, shown
+    /// through the viewport at the window's size, so text stays sharp
+    scale: f64,
+    /// the font size asked for, before the scale
+    font_px: f32,
+    viewport: Option<WpViewport>,
+    /// kept alive: it brings the scale
+    _fractional: Option<WpFractionalScaleV1>,
     /// the window's grid
     cols: usize,
     lines: usize,
@@ -602,24 +618,55 @@ impl App {
     }
 
     /// Window pixels to a grid of cells; lay the panes out again.
+    /// The padding around the grid, in buffer pixels.
+    fn pad(&self) -> i32 {
+        (PAD as f64 * self.scale).round() as i32
+    }
+
+    /// The window got a new size (in the compositor's units).
     fn resize(&mut self, w: i32, h: i32) {
-        self.width = w.max(1);
-        self.height = h.max(1);
-        self.cols = (((self.width - 2 * PAD) / self.font.cell_w).max(2)) as usize;
-        self.lines = (((self.height - 2 * PAD) / self.font.cell_h).max(1)) as usize;
+        self.logical = (w.max(1), h.max(1));
+        self.width = (self.logical.0 as f64 * self.scale).round() as i32;
+        self.height = (self.logical.1 as f64 * self.scale).round() as i32;
+        let surface = self.window.wl_surface();
+        match &self.viewport {
+            Some(v) => v.set_destination(self.logical.0, self.logical.1),
+            // whole scales only, without a viewport
+            None => surface.set_buffer_scale(self.scale.round().max(1.0) as i32),
+        }
+        let pad = self.pad();
+        self.cols = (((self.width - 2 * pad) / self.font.cell_w).max(2)) as usize;
+        self.lines = (((self.height - 2 * pad) / self.font.cell_h).max(1)) as usize;
         self.pixels = vec![pal().bg; (self.width * self.height) as usize];
         self.buffer = None;
         self.relayout();
         self.dirty = true;
     }
 
+    /// The font at `px` (before the scale).
     fn set_font(&mut self, px: f32) {
-        match font::Font::load(px) {
+        match font::Font::load(px * self.scale as f32) {
             Ok(f) => {
                 self.font = f;
-                self.resize(self.width, self.height);
+                self.font_px = px;
+                self.resize(self.logical.0, self.logical.1);
             }
             Err(e) => eprintln!("nanterm: {e}"),
+        }
+    }
+
+    /// The compositor told the screen's scale: draw at it.
+    fn set_scale(&mut self, scale: f64) {
+        let scale = scale.clamp(0.5, 8.0);
+        if (scale - self.scale).abs() < 1e-3 {
+            return;
+        }
+        self.scale = scale;
+        if self.configured {
+            self.set_font(self.font_px);
+            self.request_redraw();
+        } else if let Ok(f) = font::Font::load(self.font_px * scale as f32) {
+            self.font = f;
         }
     }
 
@@ -904,8 +951,9 @@ impl App {
 
     fn paint_cell(&mut self, col: usize, row: usize, l: Look) {
         let (cw, ch) = (self.font.cell_w, self.font.cell_h);
-        let x0 = PAD + col as i32 * cw;
-        let y0 = PAD + row as i32 * ch;
+        let pad = self.pad();
+        let x0 = pad + col as i32 * cw;
+        let y0 = pad + row as i32 * ch;
         let wide = l.deco & 4 != 0;
         if l.bg == u32::MAX {
             // the right half of a wide character: its left half paints it
@@ -1041,6 +1089,7 @@ impl App {
         }
 
         let (w, h) = (self.width, self.height);
+        let pad = self.pad();
         let stride = w * 4;
         let buffer = self.buffer.get_or_insert_with(|| self.pool.create_buffer(w, h, stride, wl_shm::Format::Xrgb8888).expect("buffer").0);
         let canvas = match self.pool.canvas(buffer) {
@@ -1059,7 +1108,7 @@ impl App {
             surface.damage_buffer(0, 0, w, h);
         } else {
             for row in &rows_changed {
-                surface.damage_buffer(0, PAD + *row as i32 * self.font.cell_h, w, self.font.cell_h);
+                surface.damage_buffer(0, pad + *row as i32 * self.font.cell_h, w, self.font.cell_h);
             }
         }
         surface.frame(&self.qh, surface.clone());
@@ -1266,7 +1315,7 @@ impl App {
             }
         }
         if m.ctrl && !m.alt && config::get().keys.font_size {
-            let px = self.font.px;
+            let px = self.font_px;
             match sym {
                 Keysym::plus | Keysym::equal | Keysym::KP_Add | Keysym::asterisk => return self.set_font((px + 2.0).min(96.0)),
                 Keysym::minus | Keysym::KP_Subtract => return self.set_font((px - 2.0).max(6.0)),
@@ -1310,9 +1359,10 @@ impl App {
 
     /// Window pixels to a window cell.
     fn window_cell(&self, x: f64, y: f64) -> (usize, usize, Side) {
-        let fx = (x - PAD as f64) / self.font.cell_w as f64;
+        let pad = self.pad() as f64;
+        let fx = (x - pad) / self.font.cell_w as f64;
         let col = (fx.max(0.0) as usize).min(self.cols.saturating_sub(1));
-        let row = (((y - PAD as f64) / self.font.cell_h as f64).max(0.0) as usize).min(self.lines.saturating_sub(1));
+        let row = (((y - pad) / self.font.cell_h as f64).max(0.0) as usize).min(self.lines.saturating_sub(1));
         let side = if fx - fx.floor() < 0.5 { Side::Left } else { Side::Right };
         (col, row, side)
     }
@@ -1384,7 +1434,8 @@ impl App {
     }
 
     fn pointer_event(&mut self, ev: &PointerEvent) {
-        let (x, y) = ev.position;
+        // to buffer pixels, which the grid is laid out in
+        let (x, y) = (ev.position.0 * self.scale, ev.position.1 * self.scale);
         // a held button keeps talking to the focused pane, else the one under the pointer
         let under = {
             let (c, r, _) = self.window_cell(x, y);
@@ -1655,7 +1706,12 @@ mod tests {
 // ── Wayland plumbing ──
 
 impl CompositorHandler for App {
-    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: i32) {}
+    fn scale_factor_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, factor: i32) {
+        // the exact scale comes from wp_fractional_scale when there is one
+        if self._fractional.is_none() {
+            self.set_scale(factor as f64);
+        }
+    }
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
         self.frame_pending = false;
@@ -1690,13 +1746,14 @@ impl WindowHandler for App {
     }
 
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window, configure: WindowConfigure, _: u32) {
-        let default_w = 80 * self.font.cell_w + 2 * PAD;
-        let default_h = 24 * self.font.cell_h + 2 * PAD;
+        let unscale = |v: i32| (v as f64 / self.scale).round() as i32;
+        let default_w = unscale(80 * self.font.cell_w + 2 * self.pad());
+        let default_h = unscale(24 * self.font.cell_h + 2 * self.pad());
         let w = configure.new_size.0.map(|v| v.get() as i32).unwrap_or(default_w);
         let h = configure.new_size.1.map(|v| v.get() as i32).unwrap_or(default_h);
         let first = !self.configured;
         self.configured = true;
-        if first || w != self.width || h != self.height {
+        if first || (w, h) != self.logical {
             self.resize(w, h);
         }
         if first {
@@ -1828,6 +1885,19 @@ delegate_xdg_shell!(App);
 delegate_xdg_window!(App);
 delegate_registry!(App);
 
+smithay_client_toolkit::reexports::client::delegate_noop!(App: ignore WpFractionalScaleManagerV1);
+smithay_client_toolkit::reexports::client::delegate_noop!(App: ignore WpViewporter);
+smithay_client_toolkit::reexports::client::delegate_noop!(App: ignore WpViewport);
+
+impl smithay_client_toolkit::reexports::client::Dispatch<WpFractionalScaleV1, ()> for App {
+    fn event(app: &mut Self, _: &WpFractionalScaleV1, event: wp_fractional_scale_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
+            // in 120ths
+            app.set_scale(scale as f64 / 120.0);
+        }
+    }
+}
+
 impl smithay_client_toolkit::reexports::client::Dispatch<smithay_client_toolkit::reexports::protocols::xdg::system_bell::v1::client::xdg_system_bell_v1::XdgSystemBellV1, ()> for App {
     fn event(
         _: &mut Self,
@@ -1904,7 +1974,8 @@ fn parse_args() -> Args {
 
 fn main() {
     let args = parse_args();
-    let font = match font::Font::load(font::default_px()) {
+    let font_px = font::default_px();
+    let font = match font::Font::load(font_px) {
         Ok(f) => f,
         Err(e) => {
             eprintln!("nanterm: {e}");
@@ -1930,6 +2001,13 @@ fn main() {
     let bell = globals.bind(&qh, 1..=1, ()).ok();
 
     let surface = compositor.create_surface(&qh);
+    // drawing at the screen's exact scale needs both of these
+    let fractional_mgr: Option<WpFractionalScaleManagerV1> = globals.bind(&qh, 1..=1, ()).ok();
+    let viewporter: Option<WpViewporter> = globals.bind(&qh, 1..=1, ()).ok();
+    let (viewport, fractional) = match (&fractional_mgr, &viewporter) {
+        (Some(m), Some(v)) => (Some(v.get_viewport(&surface, &qh, ())), Some(m.get_fractional_scale(&surface, &qh, ()))),
+        _ => (None, None),
+    };
     let window = xdg.create_window(surface, WindowDecorations::RequestServer, &qh);
     window.set_title(args.title.clone());
     window.set_app_id(args.app_id.clone());
@@ -1985,6 +2063,11 @@ fn main() {
         mods: Modifiers::default(),
         width: 0,
         height: 0,
+        logical: (0, 0),
+        scale: 1.0,
+        font_px,
+        viewport,
+        _fractional: fractional,
         cols: 80,
         lines: 24,
         pixels: Vec::new(),
