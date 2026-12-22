@@ -175,6 +175,10 @@ pub struct Nan {
     pub kanban: Option<crate::kanban::Board>,
     /// Sticky notes on the first screen's desktop.
     pub notes: crate::notes::Notes,
+    /// World clocks, stopwatch, timer, the alarm's ring.
+    pub clocks: crate::clocks::Clocks,
+    /// mod+z: their panel.
+    pub clock_panel: Option<crate::clocks::Panel>,
     /// When the reminders were last looked at (None: not yet).
     pub remind_last: Option<chrono::NaiveDateTime>,
     /// Clickable spans of the bar, filled while drawing: (screen, x0, x1, what).
@@ -439,6 +443,8 @@ impl Nan {
             reminders: None,
             kanban: None,
             notes: crate::notes::Notes::load(),
+            clocks: crate::clocks::Clocks::load(),
+            clock_panel: None,
             remind_last: None,
             bar_hits: Default::default(),
             tab_hits: Default::default(),
@@ -935,6 +941,7 @@ impl Nan {
             || self.calendar.is_some()
             || self.reminders.is_some()
             || self.kanban.is_some()
+            || self.clock_panel.is_some()
             || self.net_panel.is_some()
             || self.center.is_some()
             || self.clip_panel.is_some()

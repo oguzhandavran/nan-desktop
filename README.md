@@ -201,6 +201,12 @@ Sticky notes (`mod+y` makes one) sit on the first screen's desktop, under the wi
 `~/.config/nande/notes.txt`. Click one to write in it (esc stops), drag its top strip to move
 it and its ◢ corner to size it; ● changes its colour, × deletes it.
 
+Clocks (`mod+z`) has four tabs (tab or 1-4): world clocks (`~/.config/nande/clocks.txt`; `n`
+adds a city such as `london` or `new york`, summer time comes from the system's zoneinfo),
+alarms (reminders titled `alarm: ...`, every day or on a weekday: `07:00 wake`, `fri 07:30 gym`;
+they ring until a key stops them), a stopwatch with laps and a timer (`25m`, `1h30m`, `10:00`)
+that rings when done. Both keep running with the panel closed.
+
 ### Default apps and file dialogs
 
 In a NaNDE session the built-in tools are the default apps: `nande-files.desktop`

@@ -76,10 +76,17 @@ impl Nan {
                 if sym.raw() == 0 {
                     return format!("error: unknown key '{name}'");
                 }
-                if self.files.is_none() {
-                    return "error: the files panel is not open".into();
+                if self.files.is_some() {
+                    self.files_key(sym, sym.key_char(), ctrl);
+                } else if self.clock_panel.is_some() {
+                    self.clocks_key(sym, sym.key_char());
+                } else if self.kanban.is_some() {
+                    self.kanban_key(sym, sym.key_char());
+                } else if self.reminders.is_some() {
+                    self.reminders_key(sym, sym.key_char());
+                } else {
+                    return "error: no panel takes keys (files, clocks, kanban, reminders)".into();
                 }
-                self.files_key(sym, sym.key_char(), ctrl);
                 "ok".into()
             }
             _ => match crate::config::parse_action(line) {
@@ -193,5 +200,5 @@ actions:         any [[bind]] action from the config, for example
                  workspace 3 | move_to 2 | cycle_layout | terminal | launcher
                  lock | scratchpad | caffeine | focus_left | close | fullscreen
                  files [path] | view <picture> | edit [file]
-keys:            press <keysym> [ctrl]   (the open files panel)
+keys:            press <keysym> [ctrl]   (the open files, clocks, kanban or reminders panel)
 ";

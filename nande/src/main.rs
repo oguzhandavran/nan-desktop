@@ -85,6 +85,7 @@ mod daily;
 mod reminders;
 mod kanban;
 mod notes;
+mod clocks;
 mod graph;
 
 use std::time::Duration;
@@ -502,6 +503,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.printers_tick();
         state.displays_tick();
         TimeoutAction::ToDuration(Duration::from_millis(250))
+    })?;
+
+    // the timer and the alarm's ring
+    event_loop.handle().insert_source(Timer::from_duration(Duration::from_secs(1)), |_, _, state: &mut Nan| {
+        state.clocks_tick();
+        TimeoutAction::ToDuration(Duration::from_secs(1))
     })?;
 
     // reminders: a look every 5 seconds

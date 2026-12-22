@@ -11,6 +11,12 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 
 ### Eklenenler
 
+- **Saatler (`mod+z`):** dört sekme: dünya saatleri (`~/.config/nande/clocks.txt`, şehir adıyla
+  eklenir, yaz saati sistemin zoneinfo'sundan), alarmlar (hatırlatıcı altyapısında "alarm:"
+  satırları; her gün ya da haftanın bir günü, susturulana kadar çalar), kronometre (turlar) ve
+  zamanlayıcı (25dk, 1sa30dk, 10:00; bitince çalar). Kronometre ve zamanlayıcı panel kapalıyken de
+  işler. `nande msg press` artık açık saat, kanban ve hatırlatıcı panellerine de tuş gönderir.
+
 - **Yapışkan notlar (`mod+y`):** ilk ekranın masaüstünde, pencerelerin altında renkli not
   kartları (`~/.config/nande/notes.txt`). Tıklayınca yazılır (esc bitirir), üst şeritten
   sürüklenir, ◢ köşesinden boyutlanır, ● renk değiştirir, × siler.

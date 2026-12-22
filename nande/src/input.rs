@@ -131,6 +131,8 @@ pub enum Action {
     RemindersKey(Keysym, Option<char>),
     Kanban,
     KanbanKey(Keysym, Option<char>),
+    Clocks,
+    ClocksKey(Keysym, Option<char>),
     /// mod+y: a new sticky note.
     NewNote,
     NoteKey(Keysym, Option<char>),
@@ -151,6 +153,7 @@ impl Action {
             Action::Calendar | Action::CalendarKey(..) => Panel::Calendar,
             Action::Reminders | Action::RemindersKey(..) => Panel::Reminders,
             Action::Kanban | Action::KanbanKey(..) => Panel::Kanban,
+            Action::Clocks | Action::ClocksKey(..) => Panel::Clocks,
             Action::Net(_) | Action::NetKey(..) => Panel::Net,
             Action::Notifications | Action::CenterKey(_) => Panel::Center,
             Action::Clipboard | Action::ClipKey(_) => Panel::Clipboard,
@@ -277,6 +280,7 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (false, Keysym::r) => Action::Reminders,
         (true, Keysym::t) | (true, Keysym::T) => Action::Kanban,
         (false, Keysym::y) => Action::NewNote,
+        (false, Keysym::z) => Action::Clocks,
         (false, Keysym::f) => Action::ToggleFloat,
         (true, Keysym::f) | (true, Keysym::F) => Action::Fullscreen,
         (false, Keysym::t) => Action::Monocle,
@@ -807,6 +811,14 @@ impl Nan {
                         FilterResult::Intercept(Action::Focus(0))
                     };
                 }
+                if state.clock_panel.is_some() && !matches!(bound, Some(Action::Clocks)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::ClocksKey(typed, typed.key_char()))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
                 if state.kanban.is_some() && !matches!(bound, Some(Action::Kanban)) {
                     let typed = handle.modified_sym();
                     return if pressed {
@@ -1183,9 +1195,12 @@ impl Nan {
                 self.calendar = None;
                 self.reminders = None;
                 self.kanban = None;
+                self.clock_panel = None;
+                self.clocks.stop_ring();
                 return;
             }
             Action::Dismiss => {
+                self.clocks.stop_ring();
                 if let Some(id) = self.notifications.last().map(|n| n.id) {
                     self.drop_notification(id, crate::notify::Reason::Dismissed);
                 }
@@ -1363,6 +1378,14 @@ impl Nan {
             }
             Action::Kanban => {
                 self.toggle_kanban();
+                return;
+            }
+            Action::Clocks => {
+                self.toggle_clocks();
+                return;
+            }
+            Action::ClocksKey(sym, ch) => {
+                self.clocks_key(sym, ch);
                 return;
             }
             Action::NewNote => {

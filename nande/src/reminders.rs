@@ -205,6 +205,26 @@ fn save(list: &[Reminder]) {
     }
 }
 
+/// Add one to the list.
+pub fn add(r: Reminder) {
+    let now = crate::clock::now().naive_local();
+    let mut list: Vec<Reminder> = load(now).into_iter().filter(|r| r.event.is_none()).collect();
+    list.push(r);
+    save(&list);
+}
+
+/// Take one off the list.
+pub fn remove(r: &Reminder) {
+    let now = crate::clock::now().naive_local();
+    let list: Vec<Reminder> = load(now).into_iter().filter(|x| x.event.is_none() && x != r).collect();
+    save(&list);
+}
+
+/// Alarms are reminders titled "alarm: ...": they ring until stopped.
+pub fn is_alarm(r: &Reminder) -> bool {
+    r.title.starts_with("alarm:")
+}
+
 /// The mod+r list.
 pub struct Panel {
     pub list: Vec<Reminder>,
@@ -395,9 +415,13 @@ impl Nan {
                 value: None,
             }));
         }
-        let sound = "/usr/share/sounds/freedesktop/stereo/complete.oga";
-        if std::path::Path::new(sound).exists() {
-            self.spawn(&["paplay".into(), sound.into()]);
+        if due.iter().any(|r| is_alarm(r)) {
+            self.clocks.ring();
+        } else {
+            let sound = "/usr/share/sounds/freedesktop/stereo/complete.oga";
+            if std::path::Path::new(sound).exists() {
+                self.spawn(&["paplay".into(), sound.into()]);
+            }
         }
         // once-only ones that came are done
         let keep: Vec<Reminder> = list.into_iter().filter(|r| r.event.is_some() || !matches!(r.when, When::Once(t) if t <= now)).collect();
