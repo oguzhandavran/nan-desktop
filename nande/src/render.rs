@@ -37,6 +37,8 @@ render_elements! {
     ZSurface=RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     ZCropped=RescaleRenderElement<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
     ZMemory=RescaleRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>,
+    // colour filters (accessibility): any of the above through a shader
+    Filtered=crate::access::Filtered,
 }
 
 /// CPU-side ASCII layer, re-rasterized only where cells change.
@@ -184,7 +186,11 @@ pub fn elements(
     overlay: Option<&GridLayer>,
     pointers: Option<&Pointers>,
 ) -> Vec<NanElement> {
-    let out = scene(state, si, renderer, layer, overlay, pointers);
+    let out = magnified(state, si, scene(state, si, renderer, layer, overlay, pointers));
+    crate::access::wrap(state.filter, renderer, out)
+}
+
+fn magnified(state: &Nan, si: usize, out: Vec<NanElement>) -> Vec<NanElement> {
     // the magnifier: everything scaled around the pointer, so what is under
     // the pointer stays under it and clicks land where they look
     if state.zoom <= 1.0 || state.lock.is_some() || state.screen_at(state.pointer_loc) != Some(si) {

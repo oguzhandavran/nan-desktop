@@ -2412,7 +2412,7 @@ fn power_menu(g: &mut Grid, sel: usize, state: &Nan) {
 fn help(g: &mut Grid, state: &Nan) {
     let m = state.config.modkey.label();
     // a key written "!ctrl+..." is pressed without the mod key
-    let groups: [(&str, &[(&str, &str)]); 6] = [
+    let groups: [(&str, &[(&str, &str)]); 7] = [
         ("windows", &[
             ("enter", "terminal"), ("d", "launcher"), ("q", "close"), ("j / k", "focus"),
             ("arrows", "focus that way"), ("shift+arrows", "swap that way"),
@@ -2442,7 +2442,11 @@ fn help(g: &mut Grid, state: &Nan) {
         ]),
         ("session", &[
             ("esc", "lock"), ("shift+p", "power menu"), ("shift+c", "keep awake"), ("print", "screenshot"), ("!print", "screenshot area"), ("!shift+print", "screenshot window"),
-            ("shift+space", "keyboard layout"), ("ctrl+= / -", "zoom"), ("ctrl+k", "on-screen keyboard"), ("shift+r", "restart nande"), ("shift+e", "quit"),
+            ("shift+space", "keyboard layout"), ("shift+r", "restart nande"), ("shift+e", "quit"),
+        ]),
+        ("accessibility", &[
+            ("ctrl+= / -", "zoom"), ("ctrl+k", "on-screen keyboard"), ("ctrl+c", "color filter"),
+            ("ctrl+i", "invert colors"), ("ctrl+r", "speak panels"),
         ]),
     ];
     let label = |k: &str| match k.strip_prefix('!') {

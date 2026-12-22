@@ -41,6 +41,7 @@ pub struct File {
     pub rule: Vec<Rule>,
     pub output: Vec<OutputConf>,
     pub night_light: NightLight,
+    pub accessibility: crate::access::Accessibility,
 }
 
 /// `[night_light]`: warmer colours in the evening.
@@ -323,6 +324,7 @@ pub struct Config {
     pub keyboard: Keyboard,
     pub touchpad: Touchpad,
     pub night_light: NightLight,
+    pub accessibility: crate::access::Accessibility,
     pub idle: Idle,
     pub battery: Battery,
     pub autostart: Vec<String>,
@@ -456,6 +458,7 @@ impl Config {
                 return Err(format!("night_light: '{t}' is not a time (use 20:00)"));
             }
         }
+        file.accessibility.check()?;
         for o in &file.output {
             if o.name.is_empty() {
                 return Err("[[output]] needs a name (eDP-1, HDMI-A-1, ...)".into());
@@ -499,6 +502,7 @@ impl Config {
             touchpad: file.touchpad.clone(),
             idle: file.idle.clone(),
             night_light: file.night_light.clone(),
+            accessibility: file.accessibility.clone(),
             battery: file.battery.clone(),
             autostart: file.autostart.clone(),
             binds,
@@ -616,6 +620,13 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "focus_urgent" => Action::FocusUrgent,
         "workspace_back" => Action::WorkspaceBack,
         "night_light" => Action::NightLight,
+        // color_filter cycles; color_filter deuteranopia picks one
+        "color_filter" => Action::ColorFilter(match name.split_whitespace().nth(1) {
+            Some(k) => Some(crate::access::ColorBlind::parse(k)?),
+            None => None,
+        }),
+        "invert_colors" => Action::InvertColors,
+        "speech" => Action::Speech,
         "switcher" => Action::Switcher(false),
         "record" => Action::Record,
         "font_bigger" => Action::FontZoom(1),

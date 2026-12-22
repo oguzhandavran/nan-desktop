@@ -76,6 +76,9 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
                     (Err(e), _) | (_, Err(e)) => tracing::warn!("font {px}: {e}"),
                 }
             }
+            if std::mem::take(&mut state.redraw_all) {
+                damage_tracker = OutputDamageTracker::from_output(&output);
+            }
             let size = backend.window_size();
             layer.update(state, si);
             let show_overlay = overlay.update_overlay(state, si);
@@ -84,7 +87,7 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
                 // the host draws the pointer when nested
                 let elements = render::elements(state, si, renderer, &layer, show_overlay.then_some(&overlay), None);
                 crate::capture::process(state, si, renderer, &elements);
-                if let Err(e) = damage_tracker.render_output(renderer, &mut framebuffer, 0, &elements, crate::theme::clear_color()) {
+                if let Err(e) = damage_tracker.render_output(renderer, &mut framebuffer, 0, &elements, state.filter.clear(crate::theme::clear_color())) {
                     tracing::warn!("render failed: {e:?}");
                 }
                 frames += 1;

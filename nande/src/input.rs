@@ -34,6 +34,12 @@ pub enum Action {
     /// Take the compositor shortcuts back from a client that inhibited them.
     ReleaseShortcuts,
     NightLight,
+    /// Next colour-blind filter (None) or a given one.
+    ColorFilter(Option<crate::access::ColorBlind>),
+    /// Invert all colours on / off.
+    InvertColors,
+    /// Speaking the focused panel item on / off.
+    Speech,
     /// alt+tab / alt+shift+tab
     Switcher(bool),
     Record,
@@ -232,6 +238,9 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
             Keysym::minus | Keysym::KP_Subtract => Some(Action::Zoom(-1)),
             Keysym::_0 => Some(Action::Zoom(0)),
             Keysym::k => Some(Action::Osk),
+            Keysym::c => Some(Action::ColorFilter(None)),
+            Keysym::i => Some(Action::InvertColors),
+            Keysym::r => Some(Action::Speech),
             _ => None,
         };
     }
@@ -1031,6 +1040,9 @@ impl Nan {
             Action::Workspace(i) => self.view(i),
             Action::ReleaseShortcuts => self.release_shortcuts(),
             Action::NightLight => self.toggle_night_light(),
+            Action::ColorFilter(kind) => self.color_filter(kind),
+            Action::InvertColors => self.invert_colors(),
+            Action::Speech => self.toggle_speech(),
             Action::Displays => {
                 self.toggle_displays();
                 return;

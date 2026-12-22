@@ -203,7 +203,7 @@ pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements
         let tf = if matches!(c.target, Target::Save | Target::Pick) { Transform::Normal } else { out_tf };
         let slot = if tf == Transform::Normal { &mut upright } else { &mut buffer_space };
         if slot.is_none() {
-            match read_screen(renderer, elements, (w, h).into(), tf, state.screens[si].scale) {
+            match read_screen(renderer, elements, (w, h).into(), tf, state.screens[si].scale, state.filter.clear(crate::theme::clear_color())) {
                 Ok(p) => *slot = Some(p),
                 Err(e) => {
                     tracing::warn!("capture failed: {e}");
@@ -258,6 +258,7 @@ fn read_screen(
     size: Size<i32, Physical>,
     transform: Transform,
     scale: f64,
+    clear: [f32; 4],
 ) -> Result<Vec<u8>, String> {
     let buf_size = size.to_logical(1).to_buffer(1, Transform::Normal);
     let mut tex: GlesTexture = renderer.create_buffer(Fourcc::Argb8888, buf_size).map_err(|e| format!("{e:?}"))?;
@@ -265,7 +266,7 @@ fn read_screen(
     {
         let damage = [Rectangle::from_size(size)];
         let mut frame = renderer.render(&mut fb, size, transform).map_err(|e| format!("{e:?}"))?;
-        frame.clear(crate::theme::clear_color().into(), &damage).map_err(|e| format!("{e:?}"))?;
+        frame.clear(clear.into(), &damage).map_err(|e| format!("{e:?}"))?;
         draw_render_elements::<GlesRenderer, _, _>(&mut frame, scale, elements, &damage).map_err(|e| format!("{e:?}"))?;
         let _ = frame.finish().map_err(|e| format!("{e:?}"))?;
     }

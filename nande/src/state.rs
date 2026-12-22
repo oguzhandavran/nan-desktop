@@ -201,6 +201,15 @@ pub struct Nan {
     pub restart: bool,
     /// Screen magnifier factor (1.0 = off), around the pointer.
     pub zoom: f64,
+    /// Accessibility: where the magnifier looks when it follows the keyboard
+    /// (focus, text cursor) instead of the pointer; global logical pixels.
+    pub zoom_at: Option<Point<f64, Logical>>,
+    /// The colour filter the screen is drawn through.
+    pub filter: crate::access::Filter,
+    /// Something changed every pixel (a colour filter): repaint whole screens.
+    pub redraw_all: bool,
+    /// Screen reader, auto keyboard, focus tracking.
+    pub access: crate::access::State,
     /// Windows of a restored session still to appear.
     pub session_pending: Vec<crate::session::Pending>,
     pub wallpaper: Option<crate::wallpaper::Wallpaper>,
@@ -460,6 +469,10 @@ impl Nan {
             drag: None,
             restart: false,
             zoom: 1.0,
+            zoom_at: None,
+            filter: Default::default(),
+            redraw_all: false,
+            access: Default::default(),
             session_pending: Vec::new(),
             weather: Default::default(),
             weather_panel: false,

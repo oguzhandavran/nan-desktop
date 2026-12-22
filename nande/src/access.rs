@@ -1,0 +1,598 @@
+//! Accessibility: colour filters for colour-blind users, colour inversion,
+//! and the `[accessibility]` table of config.toml.
+//!
+//! The filters are a 3x3 colour matrix (and an optional inversion) applied
+//! to every texture NaNDE draws, so the whole screen changes, client windows
+//! and NaNDE's own grid alike. Each render element is wrapped in [`Filtered`],
+//! which swaps in a texture shader for its draw and keeps it off direct
+//! scan-out planes (those would bypass the shader).
+
+use std::cell::RefCell;
+
+use serde::Deserialize;
+use smithay::backend::renderer::{
+    element::{Element, Id, Kind, RenderElement, UnderlyingStorage},
+    gles::{GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform, UniformName, UniformType},
+    utils::{CommitCounter, DamageSet, OpaqueRegions},
+};
+use smithay::utils::{Buffer as BufferCoords, Physical, Point, Rectangle, Scale, Transform};
+
+use crate::render::NanElement;
+
+/// `[accessibility]` in config.toml.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Accessibility {
+    /// "none", "protanopia", "deuteranopia" or "tritanopia".
+    pub color_filter: String,
+    /// "correct" (daltonize: shift the colours the eye cannot tell apart
+    /// into ones it can) or "simulate" (show what such an eye sees).
+    pub filter_mode: String,
+    /// Invert all colours (after the filter).
+    pub invert: bool,
+    /// The magnifier follows the keyboard focus and the text cursor.
+    pub magnifier_follow: bool,
+    /// Open the on-screen keyboard when a text field gets the focus, close
+    /// it when the field goes away.
+    pub osk_auto: bool,
+    /// Speak the focused item of NaNDE's own panels (speech-dispatcher).
+    pub speech: bool,
+    /// The program that speaks (gets the text as its last argument).
+    pub speech_command: String,
+}
+
+impl Default for Accessibility {
+    fn default() -> Self {
+        Self {
+            color_filter: "none".into(),
+            filter_mode: "correct".into(),
+            invert: false,
+            magnifier_follow: true,
+            osk_auto: false,
+            speech: false,
+            speech_command: "spd-say".into(),
+        }
+    }
+}
+
+impl Accessibility {
+    pub fn check(&self) -> Result<(), String> {
+        if ColorBlind::parse(&self.color_filter).is_none() {
+            return Err(format!(
+                "accessibility.color_filter: '{}' (use none, protanopia, deuteranopia or tritanopia)",
+                self.color_filter
+            ));
+        }
+        if !matches!(self.filter_mode.as_str(), "correct" | "simulate") {
+            return Err(format!("accessibility.filter_mode: '{}' (use correct or simulate)", self.filter_mode));
+        }
+        if self.speech_command.trim().is_empty() {
+            return Err("accessibility.speech_command is empty (default: spd-say)".into());
+        }
+        Ok(())
+    }
+
+    pub fn filter(&self) -> Filter {
+        Filter {
+            kind: ColorBlind::parse(&self.color_filter).unwrap_or(ColorBlind::None),
+            simulate: self.filter_mode == "simulate",
+            invert: self.invert,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ColorBlind {
+    #[default]
+    None,
+    Protanopia,
+    Deuteranopia,
+    Tritanopia,
+}
+
+impl ColorBlind {
+    pub const ALL: [ColorBlind; 4] = [ColorBlind::None, ColorBlind::Protanopia, ColorBlind::Deuteranopia, ColorBlind::Tritanopia];
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s.trim() {
+            "" | "none" | "off" => ColorBlind::None,
+            "protanopia" => ColorBlind::Protanopia,
+            "deuteranopia" => ColorBlind::Deuteranopia,
+            "tritanopia" => ColorBlind::Tritanopia,
+            _ => return None,
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ColorBlind::None => "none",
+            ColorBlind::Protanopia => "protanopia",
+            ColorBlind::Deuteranopia => "deuteranopia",
+            ColorBlind::Tritanopia => "tritanopia",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        let i = Self::ALL.iter().position(|k| *k == self).unwrap_or(0);
+        Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+
+    /// What a dichromat sees (Machado, Oliveira & Fernandes 2009, severity 1).
+    pub fn simulation(self) -> Mat {
+        match self {
+            ColorBlind::None => IDENTITY,
+            ColorBlind::Protanopia => [
+                [0.152_286, 1.052_583, -0.204_868],
+                [0.114_503, 0.786_281, 0.099_216],
+                [-0.003_882, -0.048_116, 1.051_998],
+            ],
+            ColorBlind::Deuteranopia => [
+                [0.367_322, 0.860_646, -0.227_968],
+                [0.280_085, 0.672_501, 0.047_413],
+                [-0.011_820, 0.042_940, 0.968_881],
+            ],
+            ColorBlind::Tritanopia => [
+                [1.255_528, -0.076_749, -0.178_779],
+                [-0.078_411, 0.930_809, 0.147_602],
+                [0.004_733, 0.691_367, 0.303_900],
+            ],
+        }
+    }
+
+    /// Daltonization: the part of each colour the eye loses (original minus
+    /// simulation) is moved into channels it still tells apart.
+    /// corrected = c + shift * (c - sim(c)) = (I + shift * (I - S)) c
+    pub fn correction(self) -> Mat {
+        let shift: Mat = match self {
+            ColorBlind::None => return IDENTITY,
+            // red-green: the lost red/green difference goes to green and blue
+            ColorBlind::Protanopia | ColorBlind::Deuteranopia => [[0.0, 0.0, 0.0], [0.7, 1.0, 0.0], [0.7, 0.0, 1.0]],
+            // blue-yellow: the lost blue difference goes to red and green
+            ColorBlind::Tritanopia => [[1.0, 0.0, 0.7], [0.0, 1.0, 0.7], [0.0, 0.0, 0.0]],
+        };
+        let lost = sub(IDENTITY, self.simulation());
+        add(IDENTITY, mul(shift, lost))
+    }
+}
+
+pub type Mat = [[f32; 3]; 3];
+
+pub const IDENTITY: Mat = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+fn mul(a: Mat, b: Mat) -> Mat {
+    let mut m = [[0.0; 3]; 3];
+    for (i, row) in m.iter_mut().enumerate() {
+        for (j, v) in row.iter_mut().enumerate() {
+            *v = (0..3).map(|k| a[i][k] * b[k][j]).sum();
+        }
+    }
+    m
+}
+
+fn add(a: Mat, b: Mat) -> Mat {
+    let mut m = a;
+    for i in 0..3 {
+        for j in 0..3 {
+            m[i][j] += b[i][j];
+        }
+    }
+    m
+}
+
+fn sub(a: Mat, b: Mat) -> Mat {
+    let mut m = a;
+    for i in 0..3 {
+        for j in 0..3 {
+            m[i][j] -= b[i][j];
+        }
+    }
+    m
+}
+
+/// What the screen is drawn through right now.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Filter {
+    pub kind: ColorBlind,
+    pub simulate: bool,
+    pub invert: bool,
+}
+
+impl Filter {
+    pub fn active(&self) -> bool {
+        self.kind != ColorBlind::None || self.invert
+    }
+
+    pub fn matrix(&self) -> Mat {
+        if self.simulate {
+            self.kind.simulation()
+        } else {
+            self.kind.correction()
+        }
+    }
+
+    /// The background colour, through the filter (it is not a texture).
+    pub fn clear(&self, c: [f32; 4]) -> [f32; 4] {
+        let [r, g, b] = self.apply([c[0], c[1], c[2]]);
+        [r, g, b, c[3]]
+    }
+
+    /// The colour a pixel ends up as (the shader does the same).
+    pub fn apply(&self, rgb: [f32; 3]) -> [f32; 3] {
+        let m = self.matrix();
+        let mut out = [0.0; 3];
+        for (i, o) in out.iter_mut().enumerate() {
+            *o = (m[i][0] * rgb[0] + m[i][1] * rgb[1] + m[i][2] * rgb[2]).clamp(0.0, 1.0);
+            if self.invert {
+                *o = 1.0 - *o;
+            }
+        }
+        out
+    }
+
+    /// A short name for the OSD: "deuteranopia (correct), inverted".
+    pub fn label(&self) -> String {
+        let t = crate::i18n::t;
+        let mut parts = Vec::new();
+        if self.kind != ColorBlind::None {
+            let mode = t(if self.simulate { "simulate" } else { "correct" });
+            parts.push(format!("{} ({mode})", t(self.kind.name())));
+        }
+        if self.invert {
+            parts.push(t("inverted colors").to_string());
+        }
+        if parts.is_empty() {
+            return t("color filter off").to_string();
+        }
+        parts.join(", ")
+    }
+
+    fn uniforms(&self) -> Vec<Uniform<'static>> {
+        let m = self.matrix();
+        vec![
+            Uniform::new("row0", (m[0][0], m[0][1], m[0][2])),
+            Uniform::new("row1", (m[1][0], m[1][1], m[1][2])),
+            Uniform::new("row2", (m[2][0], m[2][1], m[2][2])),
+            Uniform::new("invert", if self.invert { 1.0f32 } else { 0.0 }),
+        ]
+    }
+}
+
+/// Smithay's texture shader with the matrix after the sample. Colours are
+/// premultiplied, which a linear matrix keeps; inverting premultiplied rgb is
+/// alpha - rgb.
+const SHADER: &str = r#"#version 100
+
+//_DEFINES_
+
+#if defined(EXTERNAL)
+#extension GL_OES_EGL_image_external : require
+#endif
+
+precision mediump float;
+#if defined(EXTERNAL)
+uniform samplerExternalOES tex;
+#else
+uniform sampler2D tex;
+#endif
+
+uniform float alpha;
+varying vec2 v_coords;
+
+#if defined(DEBUG_FLAGS)
+uniform float tint;
+#endif
+
+uniform vec3 row0;
+uniform vec3 row1;
+uniform vec3 row2;
+uniform float invert;
+
+void main() {
+    vec4 color = texture2D(tex, v_coords);
+#if defined(NO_ALPHA)
+    color = vec4(color.rgb, 1.0);
+#endif
+    vec3 c = vec3(dot(row0, color.rgb), dot(row1, color.rgb), dot(row2, color.rgb));
+    c = clamp(c, 0.0, color.a);
+    if (invert > 0.5) {
+        c = vec3(color.a) - c;
+    }
+    color = vec4(c, color.a) * alpha;
+#if defined(DEBUG_FLAGS)
+    if (tint == 1.0)
+        color = vec4(0.0, 0.2, 0.0, 0.2) + color * 0.8;
+#endif
+    gl_FragColor = color;
+}
+"#;
+
+thread_local! {
+    /// The compiled shader (one renderer per process); Err once it failed.
+    static PROGRAM: RefCell<Option<Result<GlesTexProgram, ()>>> = const { RefCell::new(None) };
+}
+
+fn program(renderer: &mut GlesRenderer) -> Option<GlesTexProgram> {
+    PROGRAM.with(|p| {
+        let mut p = p.borrow_mut();
+        if p.is_none() {
+            let names = [
+                UniformName::new("row0", UniformType::_3f),
+                UniformName::new("row1", UniformType::_3f),
+                UniformName::new("row2", UniformType::_3f),
+                UniformName::new("invert", UniformType::_1f),
+            ];
+            *p = Some(renderer.compile_custom_texture_shader(SHADER, &names).map_err(|e| {
+                tracing::warn!("colour filter shader: {e:?}");
+            }));
+        }
+        p.as_ref().and_then(|r| r.as_ref().ok().cloned())
+    })
+}
+
+/// Wrap every element in the filter (no-op when the filter is off).
+pub fn wrap(filter: Filter, renderer: &mut GlesRenderer, elements: Vec<NanElement>) -> Vec<NanElement> {
+    if !filter.active() {
+        return elements;
+    }
+    let Some(program) = program(renderer) else { return elements };
+    let uniforms = filter.uniforms();
+    elements
+        .into_iter()
+        .map(|e| NanElement::Filtered(Filtered { inner: Box::new(e), program: program.clone(), uniforms: uniforms.clone() }))
+        .collect()
+}
+
+/// One element drawn through the colour filter.
+pub struct Filtered {
+    inner: Box<NanElement>,
+    program: GlesTexProgram,
+    uniforms: Vec<Uniform<'static>>,
+}
+
+impl Element for Filtered {
+    fn id(&self) -> &Id {
+        self.inner.id()
+    }
+    fn current_commit(&self) -> CommitCounter {
+        self.inner.current_commit()
+    }
+    fn location(&self, scale: Scale<f64>) -> Point<i32, Physical> {
+        self.inner.location(scale)
+    }
+    fn src(&self) -> Rectangle<f64, BufferCoords> {
+        self.inner.src()
+    }
+    fn transform(&self) -> Transform {
+        self.inner.transform()
+    }
+    fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        self.inner.geometry(scale)
+    }
+    fn damage_since(&self, scale: Scale<f64>, commit: Option<CommitCounter>) -> DamageSet<i32, Physical> {
+        self.inner.damage_since(scale, commit)
+    }
+    fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
+        self.inner.opaque_regions(scale)
+    }
+    fn alpha(&self) -> f32 {
+        self.inner.alpha()
+    }
+    fn kind(&self) -> Kind {
+        // not the cursor plane: that would skip the shader
+        Kind::Unspecified
+    }
+}
+
+impl RenderElement<GlesRenderer> for Filtered {
+    fn draw(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        src: Rectangle<f64, BufferCoords>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque_regions: &[Rectangle<i32, Physical>],
+    ) -> Result<(), GlesError> {
+        frame.override_default_tex_program(self.program.clone(), self.uniforms.clone());
+        let r = self.inner.draw(frame, src, dst, damage, opaque_regions);
+        frame.clear_tex_program_override();
+        r
+    }
+
+    fn underlying_storage(&self, _renderer: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
+        // direct scan-out would show the buffer unfiltered
+        None
+    }
+}
+
+/// Runtime accessibility state that is not configuration.
+#[derive(Default)]
+pub struct State {
+    /// Speech on (starts from the config, mod+ctrl+r flips it).
+    pub speech: bool,
+    /// What was last spoken: (panel, item), so a frame that changes nothing
+    /// says nothing.
+    pub spoken: Option<(String, String)>,
+    /// The speech thread's queue (started on first use).
+    speaker: Option<std::sync::mpsc::Sender<(String, String)>>,
+    /// The on-screen keyboard was opened by a text field (so it also closes
+    /// with it); a keyboard opened by hand stays.
+    pub osk_auto_opened: bool,
+}
+
+impl crate::state::Nan {
+    /// Apply `[accessibility]` after a (re)load.
+    pub fn apply_access(&mut self, old: Option<&crate::config::Config>) {
+        let a = self.config.accessibility.clone();
+        if old.is_none_or(|o| o.accessibility.filter() != a.filter()) {
+            self.set_filter(a.filter());
+        }
+        if old.is_none_or(|o| o.accessibility.speech != a.speech) {
+            self.access.speech = a.speech;
+        }
+    }
+
+    pub fn set_filter(&mut self, f: Filter) {
+        if f != self.filter {
+            self.filter = f;
+            self.redraw_all = true;
+        }
+    }
+
+    /// mod+ctrl+c: the next colour-blind filter (or the one given); kept in
+    /// config.toml.
+    pub fn color_filter(&mut self, kind: Option<ColorBlind>) {
+        let kind = kind.unwrap_or_else(|| self.filter.kind.next());
+        let f = Filter { kind, ..self.filter };
+        self.set_filter(f);
+        self.config.accessibility.color_filter = kind.name().into();
+        if let Err(e) = crate::settings::set_value("accessibility.color_filter", kind.name()) {
+            tracing::warn!("colour filter: {e}");
+        }
+        let label = f.label();
+        self.osd_text(&label);
+        self.say_now(&label);
+    }
+
+    /// mod+ctrl+i: invert all colours; kept in config.toml.
+    pub fn invert_colors(&mut self) {
+        let f = Filter { invert: !self.filter.invert, ..self.filter };
+        self.set_filter(f);
+        self.config.accessibility.invert = f.invert;
+        if let Err(e) = crate::settings::set_bool("accessibility.invert", f.invert) {
+            tracing::warn!("invert colours: {e}");
+        }
+        let label = f.label();
+        self.osd_text(&label);
+        self.say_now(&label);
+    }
+
+    /// mod+ctrl+r: speak NaNDE's panels on / off (for this session; the
+    /// setting is accessibility.speech).
+    pub fn toggle_speech(&mut self) {
+        self.access.speech = !self.access.speech;
+        self.access.spoken = None;
+        let label = crate::i18n::t(if self.access.speech { "speech on" } else { "speech off" });
+        self.osd_text(label);
+        // said either way, so turning it off is heard too
+        self.speak(label, true);
+    }
+
+    /// Speak a line now if speech is on (OSD messages and the like).
+    pub fn say_now(&mut self, text: &str) {
+        if self.access.speech {
+            self.speak(text, false);
+        }
+    }
+
+    /// Hand a line to the speech thread; it cuts off what is still being said.
+    pub fn speak(&mut self, text: &str, force: bool) {
+        if !(self.access.speech || force) || text.trim().is_empty() {
+            return;
+        }
+        let cmd = self.config.accessibility.speech_command.clone();
+        if self.access.speaker.is_none() {
+            let (tx, rx) = std::sync::mpsc::channel::<(String, String)>();
+            let spawned = std::thread::Builder::new().name("speech".into()).spawn(move || speech_thread(rx));
+            if spawned.is_ok() {
+                self.access.speaker = Some(tx);
+            }
+        }
+        if let Some(tx) = &self.access.speaker {
+            let _ = tx.send((cmd, text.trim().to_string()));
+        }
+    }
+}
+
+/// Speaks one line at a time; a newer line replaces the ones still queued and
+/// cancels the one being said.
+fn speech_thread(rx: std::sync::mpsc::Receiver<(String, String)>) {
+    use std::process::{Command, Stdio};
+    let lang = crate::i18n::code();
+    while let Ok(mut job) = rx.recv() {
+        while let Ok(newer) = rx.try_recv() {
+            job = newer;
+        }
+        let (cmd, text) = job;
+        let mut words = cmd.split_whitespace();
+        let Some(prog) = words.next() else { continue };
+        let args: Vec<&str> = words.collect();
+        let spd = std::path::Path::new(prog).file_name().is_some_and(|n| n == "spd-say");
+        if spd {
+            // stop what is being said, then say the new line
+            let _ = Command::new(prog).arg("-C").stdout(Stdio::null()).stderr(Stdio::null()).status();
+        }
+        let mut c = Command::new(prog);
+        c.args(&args);
+        if spd && !lang.is_empty() {
+            c.args(["-l", &lang]);
+        }
+        c.arg("--").arg(&text).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        if let Err(e) = c.status() {
+            tracing::warn!("speech ({prog}): {e}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: [f32; 3], b: [f32; 3]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.02)
+    }
+
+    #[test]
+    fn grey_stays_grey() {
+        // every row of the simulation and correction matrices sums to ~1,
+        // so neutral colours pass unchanged
+        for kind in ColorBlind::ALL {
+            for simulate in [false, true] {
+                let f = Filter { kind, simulate, invert: false };
+                for v in [0.0, 0.5, 1.0] {
+                    assert!(close(f.apply([v, v, v]), [v, v, v]), "{kind:?} sim={simulate} {:?}", f.apply([v, v, v]));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn invert_flips() {
+        let f = Filter { kind: ColorBlind::None, simulate: false, invert: true };
+        assert!(close(f.apply([1.0, 0.0, 0.2]), [0.0, 1.0, 0.8]));
+        assert!(f.active());
+        assert!(!Filter::default().active());
+    }
+
+    #[test]
+    fn simulation_merges_red_and_green() {
+        // a deuteranope cannot tell pure red from a dark yellow-green apart
+        // as well as a normal eye: the red-green difference shrinks
+        let f = Filter { kind: ColorBlind::Deuteranopia, simulate: true, invert: false };
+        let (r, g) = (f.apply([1.0, 0.0, 0.0]), f.apply([0.0, 1.0, 0.0]));
+        let d = |a: [f32; 3], b: [f32; 3]| (a[0] - b[0]).abs() + (a[1] - b[1]).abs() + (a[2] - b[2]).abs();
+        assert!(d(r, g) < d([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]));
+    }
+
+    #[test]
+    fn correction_moves_red_into_blue() {
+        // daltonized red gains blue, so it differs from green on a channel
+        // a protanope still sees
+        let f = Filter { kind: ColorBlind::Protanopia, simulate: false, invert: false };
+        let red = f.apply([1.0, 0.0, 0.0]);
+        assert!(red[2] > 0.3, "{red:?}");
+    }
+
+    #[test]
+    fn config_checks() {
+        let mut a = Accessibility::default();
+        assert!(a.check().is_ok());
+        a.color_filter = "purple".into();
+        assert!(a.check().is_err());
+        a.color_filter = "tritanopia".into();
+        a.filter_mode = "simulate".into();
+        assert!(a.check().is_ok());
+        assert_eq!(a.filter(), Filter { kind: ColorBlind::Tritanopia, simulate: true, invert: false });
+        assert_eq!(ColorBlind::None.next(), ColorBlind::Protanopia);
+        assert_eq!(ColorBlind::Tritanopia.next(), ColorBlind::None);
+    }
+}

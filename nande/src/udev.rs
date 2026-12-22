@@ -534,6 +534,11 @@ fn render_all(b: &mut Backend, state: &mut Nan) {
             }
         }
     }
+    if std::mem::take(&mut state.redraw_all) {
+        for s in b.surfaces.values_mut() {
+            s.compositor.reset_buffers();
+        }
+    }
     let Backend {
         surfaces, renderer, pointers, ..
     } = b;
@@ -560,7 +565,7 @@ fn render_all(b: &mut Backend, state: &mut Nan) {
             crate::capture::process(state, si, renderer, &elements);
             let queued = match s
                 .compositor
-                .render_frame(renderer, &elements, crate::theme::clear_color(), FrameFlags::DEFAULT)
+                .render_frame(renderer, &elements, state.filter.clear(crate::theme::clear_color()), FrameFlags::DEFAULT)
             {
                 Ok(result) => !result.is_empty,
                 Err(e) => {
