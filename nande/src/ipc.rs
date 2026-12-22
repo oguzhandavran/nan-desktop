@@ -66,7 +66,7 @@ impl Nan {
             "windows" => pretty(self.ipc_windows()),
             "outputs" => pretty(self.ipc_outputs()),
             "focused" => pretty(self.ipc_windows().as_array().and_then(|a| a.iter().find(|w| w["focused"] == true).cloned()).unwrap_or(Value::Null)),
-            // a key for the open files panel (scripts, tests): "press Return ctrl"
+            // a key for the open panel (scripts, tests): "press Return ctrl"
             _ if line.starts_with("press ") => {
                 use smithay::input::keyboard::xkb;
                 let mut it = line.split_whitespace().skip(1);
@@ -84,8 +84,10 @@ impl Nan {
                     self.kanban_key(sym, sym.key_char());
                 } else if self.reminders.is_some() {
                     self.reminders_key(sym, sym.key_char());
+                } else if self.settings.is_some() {
+                    self.settings_key(sym, sym.key_char(), None);
                 } else {
-                    return "error: no panel takes keys (files, clocks, kanban, reminders)".into();
+                    return "error: no panel takes keys (files, clocks, kanban, reminders, settings)".into();
                 }
                 "ok".into()
             }
@@ -200,5 +202,5 @@ actions:         any [[bind]] action from the config, for example
                  workspace 3 | move_to 2 | cycle_layout | terminal | launcher
                  lock | scratchpad | caffeine | focus_left | close | fullscreen
                  files [path] | view <picture> | edit [file]
-keys:            press <keysym> [ctrl]   (the open files, clocks, kanban or reminders panel)
+keys:            press <keysym> [ctrl]   (the open files, clocks, kanban, reminders or settings panel)
 ";
