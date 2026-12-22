@@ -132,12 +132,12 @@ pub fn draw(f: &mut Frame, app: &App) {
     let mut keys = vec![Span::raw(" ")];
     if matches!(app.mode, Mode::Login) {
         keys.extend(key("F2", "session"));
-        if area.width >= 100 {
+        if area.width >= 140 {
             keys.extend(key("F3", "keyboard"));
             keys.extend(key("F4", "language"));
         }
     }
-    if area.width >= 130 {
+    if area.width >= 170 {
         keys.extend(key("F5", "contrast"));
         keys.extend(key("F6", "large"));
     }
