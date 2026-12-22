@@ -145,7 +145,7 @@ pub struct General {
     pub theme: Option<String>,
     /// XDG autostart entries to start: "off" (default), "user" or "all".
     pub xdg_autostart: Option<String>,
-    /// Interface language: "tr", "en"; unset follows LANG.
+    /// Interface language: "tr", "en", "de", "es", "fr" (or any code with a user file); unset follows LANG.
     pub language: Option<String>,
     /// Variable refresh rate: "off" (default), "on", or "games" (fullscreen windows).
     pub vrr: Option<String>,
