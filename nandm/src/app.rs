@@ -32,22 +32,21 @@ pub enum Focus {
     User,
     Pass,
     Session,
+    Layout,
+    Lang,
 }
 
 impl Focus {
+    const ORDER: [Focus; 5] = [Focus::User, Focus::Pass, Focus::Session, Focus::Layout, Focus::Lang];
+    fn step(self, by: isize) -> Self {
+        let i = Self::ORDER.iter().position(|f| *f == self).unwrap_or(0) as isize;
+        Self::ORDER[(i + by).rem_euclid(Self::ORDER.len() as isize) as usize]
+    }
     fn next(self) -> Self {
-        match self {
-            Focus::User => Focus::Pass,
-            Focus::Pass => Focus::Session,
-            Focus::Session => Focus::User,
-        }
+        self.step(1)
     }
     fn prev(self) -> Self {
-        match self {
-            Focus::User => Focus::Session,
-            Focus::Pass => Focus::User,
-            Focus::Session => Focus::Pass,
-        }
+        self.step(-1)
     }
 }
 
@@ -130,6 +129,19 @@ pub struct App {
     /// Caps Lock on (polled), and the console keymap.
     pub caps: bool,
     pub keymap: Option<String>,
+
+    /// Keyboard layouts and languages for the session; index 0 ("") is
+    /// the system's own, shown with `sys_layout` / `sys_lang`.
+    pub layouts: Vec<String>,
+    pub layout_idx: usize,
+    pub langs: Vec<String>,
+    pub lang_idx: usize,
+    pub sys_layout: Option<String>,
+    pub sys_lang: Option<String>,
+    /// The logind seat, when it is not seat0.
+    pub seat: Option<String>,
+    state_path: String,
+    pub state: system::State,
 }
 
 impl App {
@@ -140,15 +152,26 @@ impl App {
         let guard = if demo { Guard { memory_only: true, ..Guard::default() } } else { Guard::load() };
         let users = system::users();
         let sessions = sessions::load();
-        let remembered = system::load_remembered();
-        let username = remembered
+        let seat = system::seat();
+        let state_path = system::state_path(seat.as_deref());
+        let state = system::load_state(&state_path);
+        let username = state
             .user
+            .clone()
             .or_else(|| users.first().cloned())
             .unwrap_or_default();
-        let session_idx = remembered
+        let session_idx = state
             .session
-            .and_then(|id| sessions.iter().position(|s| s.id == id))
+            .as_ref()
+            .and_then(|id| sessions.iter().position(|s| s.id == *id))
             .unwrap_or(0);
+        let sys_layout = crate::locale::system_layout();
+        let sys_lang = crate::locale::system_lang();
+        let layouts = crate::locale::layouts(&config.layouts, sys_layout.as_deref());
+        let langs = crate::locale::languages(&config.languages, &crate::locale::generated_locales());
+        let find = |list: &[String], v: &Option<String>| v.as_ref().and_then(|v| list.iter().position(|x| x == v)).unwrap_or(0);
+        let layout_idx = find(&layouts, &state.layout);
+        let lang_idx = find(&langs, &state.lang);
         let focus = if username.is_empty() { Focus::User } else { Focus::Pass };
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -190,6 +213,15 @@ impl App {
             incident: None,
             caps: crate::system::caps_lock(),
             keymap: crate::system::keymap(),
+            layouts,
+            layout_idx,
+            langs,
+            lang_idx,
+            sys_layout,
+            sys_lang,
+            seat,
+            state_path,
+            state,
         };
         for _ in 0..rain_drops {
             let mut d = app.new_drop();
@@ -260,6 +292,8 @@ impl App {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         match k.code {
             KeyCode::F(2) => return self.cycle_session(1),
+            KeyCode::F(3) if matches!(self.mode, Mode::Login) => return self.cycle_layout(1),
+            KeyCode::F(4) if matches!(self.mode, Mode::Login) => return self.cycle_lang(1),
             KeyCode::F(10) => return self.power(Power::Suspend),
             KeyCode::F(11) => return self.power(Power::Reboot),
             KeyCode::F(12) => return self.power(Power::Poweroff),
@@ -341,7 +375,7 @@ impl App {
         match self.focus {
             Focus::User => Some(&mut self.username),
             Focus::Pass => Some(&mut self.password),
-            Focus::Session => None,
+            Focus::Session | Focus::Layout | Focus::Lang => None,
         }
     }
 
@@ -349,6 +383,8 @@ impl App {
         match self.focus {
             Focus::User => self.cycle_user(step),
             Focus::Session => self.cycle_session(step),
+            Focus::Layout => self.cycle_layout(step),
+            Focus::Lang => self.cycle_lang(step),
             Focus::Pass => {}
         }
     }
@@ -369,6 +405,25 @@ impl App {
     fn cycle_session(&mut self, step: isize) {
         let n = self.sessions.len() as isize;
         self.session_idx = (self.session_idx as isize + step).rem_euclid(n) as usize;
+    }
+
+    fn cycle_layout(&mut self, step: isize) {
+        let n = self.layouts.len().max(1) as isize;
+        self.layout_idx = (self.layout_idx as isize + step).rem_euclid(n) as usize;
+    }
+
+    fn cycle_lang(&mut self, step: isize) {
+        let n = self.langs.len().max(1) as isize;
+        self.lang_idx = (self.lang_idx as isize + step).rem_euclid(n) as usize;
+    }
+
+    /// The picked layout ("" = the system's).
+    pub fn layout(&self) -> &str {
+        self.layouts.get(self.layout_idx).map(String::as_str).unwrap_or("")
+    }
+
+    pub fn lang(&self) -> &str {
+        self.langs.get(self.lang_idx).map(String::as_str).unwrap_or("")
     }
 
     pub fn on_tick(&mut self) {
@@ -632,7 +687,11 @@ impl App {
                 session.name, cmd, env
             ));
         } else {
-            system::save_remembered(&user, &session.id);
+            self.state.user = Some(user.clone());
+            self.state.session = Some(session.id.clone());
+            self.state.layout = Some(self.layout().to_string()).filter(|s| !s.is_empty());
+            self.state.lang = Some(self.lang().to_string()).filter(|s| !s.is_empty());
+            system::save_state(&self.state_path, &self.state);
             self.guard.reset();
         }
         // greetd launches the session once the greeter exits
@@ -641,7 +700,9 @@ impl App {
 
     /// The chosen session's command and environment.
     fn session_command(&self) -> (Vec<String>, Vec<String>) {
-        self.session().command()
+        let (cmd, mut env) = self.session().command();
+        env.extend(crate::locale::session_env(self.layout(), self.lang()));
+        (cmd, env)
     }
 
     // ---------- power ----------
@@ -717,11 +778,11 @@ fn prompt_hint(kind: PromptKind) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::ipc::Demo;
 
-    fn app() -> App {
+    pub fn app() -> App {
         let mut a = App::new(Box::new(Demo::default()), Theme::by_name("nan").unwrap(), Config::default(), Vec::new());
         a.status = None;
         a
@@ -738,7 +799,7 @@ mod tests {
         key(a, KeyCode::Enter);
     }
 
-    fn login(user: &str, pw: &str) -> App {
+    pub fn login(user: &str, pw: &str) -> App {
         let mut a = app();
         a.username = user.into();
         a.password = pw.into();
@@ -842,6 +903,29 @@ mod tests {
         assert_eq!(a.prompt.as_ref().unwrap().kind, PromptKind::Password);
         typed(&mut a, "nan");
         assert!(a.should_quit());
+    }
+
+    #[test]
+    fn layout_and_language_reach_the_session() {
+        let mut a = app();
+        a.layouts = vec!["".into(), "tr(f)".into(), "us".into()];
+        a.langs = vec!["".into(), "de_DE.UTF-8".into()];
+        a.layout_idx = 0;
+        a.lang_idx = 0;
+        let (_, env) = a.session_command();
+        assert!(!env.iter().any(|e| e.starts_with("LANG=") || e.starts_with("XKB_")));
+        key(&mut a, KeyCode::F(3));
+        key(&mut a, KeyCode::F(4));
+        let (_, env) = a.session_command();
+        assert!(env.contains(&"XKB_DEFAULT_LAYOUT=tr".to_string()));
+        assert!(env.contains(&"NANDE_XKB_VARIANT=f".to_string()));
+        assert!(env.contains(&"LANG=de_DE.UTF-8".to_string()));
+        // the rows cycle with left/right too
+        a.focus = Focus::Layout;
+        key(&mut a, KeyCode::Right);
+        assert_eq!(a.layout(), "us");
+        key(&mut a, KeyCode::Right);
+        assert_eq!(a.layout(), "");
     }
 
     #[test]

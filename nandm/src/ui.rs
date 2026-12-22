@@ -107,6 +107,7 @@ pub fn draw(f: &mut Frame, app: &App) {
     let left = Line::from(vec![
         Span::styled(" NaNDM ", Style::new().fg(t.accent).bold()),
         Span::styled(format!(" {} ", app.hostname), Style::new().fg(t.fg)),
+        Span::styled(app.seat.as_deref().map(|s| format!(" {s} ")).unwrap_or_default(), Style::new().fg(t.dim)),
     ]);
     let clock = chrono::Local::now().format(" %a %d %b  %H:%M:%S ").to_string();
     overlay(f, header, left, Alignment::Left);
@@ -128,6 +129,10 @@ pub fn draw(f: &mut Frame, app: &App) {
     let mut keys = vec![Span::raw(" ")];
     if matches!(app.mode, Mode::Login) {
         keys.extend(key("F2", "session"));
+        if area.width >= 100 {
+            keys.extend(key("F3", "keyboard"));
+            keys.extend(key("F4", "language"));
+        }
     }
     keys.extend(key("F10", "suspend"));
     keys.extend(key("F11", "reboot"));
@@ -189,7 +194,7 @@ fn login(f: &mut Frame, app: &App, body: Rect, t: Theme) {
     let dx = shake(app);
     let mut art = app.art.lines();
     let greeting = expand(app, &app.config.greeting);
-    let box_h: u16 = if app.prompt.is_some() { 9 } else { 7 };
+    let box_h: u16 = if app.prompt.is_some() { 11 } else { 9 };
     let box_w: u16 = 48.min(body.width);
     let art_h = art.len() as u16 + if greeting.is_empty() { 0 } else { 2 } + 1;
     let show_art = !art.is_empty() && body.height >= art_h + box_h + 3;
@@ -219,7 +224,8 @@ fn login(f: &mut Frame, app: &App, body: Rect, t: Theme) {
     f.render_widget(block, r);
 
     let editing = app.prompt.is_none();
-    let row = |i: u16| Rect::new(inner.x, inner.y + i, inner.width, 1);
+    // rows past a clipped box (tiny terminals) come out empty
+    let row = |i: u16| Rect::new(inner.x, inner.y + i, inner.width, 1).intersection(inner);
     let mut cursor = None;
 
     let c = field(f, t, row(1), "user", &app.username, editing && app.focus == Focus::User);
@@ -254,12 +260,31 @@ fn login(f: &mut Frame, app: &App, body: Rect, t: Theme) {
     if sel {
         marker(f, t, row(3));
     }
+    // keyboard layout and language for the session
+    let choice = |picked: &str, system: Option<&str>| -> String {
+        match (picked, system) {
+            ("", Some(s)) => format!("default ({s})"),
+            ("", None) => "default".to_string(),
+            (p, _) => p.to_string(),
+        }
+    };
+    for (i, focus, label, value) in [
+        (4, Focus::Layout, "keyboard", choice(app.layout(), app.sys_layout.as_deref())),
+        (5, Focus::Lang, "language", choice(app.lang(), app.sys_lang.as_deref())),
+    ] {
+        let on = editing && app.focus == focus;
+        let shown = if on { format!("< {value} >") } else { format!("  {value}") };
+        field(f, t, row(i), label, &shown, false);
+        if on {
+            marker(f, t, row(i));
+        }
+    }
     if let Some(p) = &app.prompt {
         // PAM's own words on one row, the answer on the next
         let text = format!("  {}", p.text);
-        f.render_widget(Paragraph::new(Span::styled(text, Style::new().fg(t.accent).bold())), row(5));
+        f.render_widget(Paragraph::new(Span::styled(text, Style::new().fg(t.accent).bold())), row(7));
         let shown = if p.secret { "*".repeat(p.input.chars().count()) } else { p.input.clone() };
-        let c = field(f, t, row(6), prompt_label(p.kind), &shown, true);
+        let c = field(f, t, row(8), prompt_label(p.kind), &shown, true);
         cursor = cursor.or(c);
     }
     if let Some(pos) = cursor {
@@ -415,6 +440,9 @@ pub fn draw_pattern(f: &mut Frame, p: &Pattern, body: Rect, y: u16, dx: i32, t: 
 
 /// One "> label   value" row. Returns the cursor position when focused.
 fn field(f: &mut Frame, t: Theme, r: Rect, label: &str, value: &str, focused: bool) -> Option<Position> {
+    if r.is_empty() {
+        return None;
+    }
     let prefix = format!("  {label:<LABEL_W$} ");
     let avail = (r.width as usize).saturating_sub(prefix.chars().count() + 2);
     let n = value.chars().count();
@@ -477,5 +505,40 @@ fn draw_rain(f: &mut Frame, app: &App, area: Rect, t: Theme) {
                 cell.set_char(g).set_style(if i == 0 { head } else { dim });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::tests::{app, login};
+    use ratatui::{backend::TestBackend, Terminal};
+
+    fn screen(a: &App, w: u16, h: u16) -> String {
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| draw(f, a)).unwrap();
+        let buf = term.backend().buffer().clone();
+        (0..h).map(|y| (0..w).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>() + "\n").collect()
+    }
+
+    #[test]
+    fn draws_at_any_size() {
+        let states = [app(), login("expired", "nan"), login("otp", "nan"), login("key", "")];
+        for a in &states {
+            for (w, h) in [(80, 24), (120, 40), (40, 12), (20, 5), (1, 1)] {
+                screen(a, w, h);
+            }
+        }
+    }
+
+    #[test]
+    fn prompt_text_and_pam_lines_are_shown() {
+        let mut a = login("expired", "nan");
+        let s = screen(&a, 100, 40);
+        assert!(s.contains("password expired"), "{s}");
+        a.pump();
+        let s = screen(&a, 100, 40);
+        assert!(s.contains("Current password:"), "{s}");
+        assert!(s.contains("keyboard") && s.contains("language"), "{s}");
     }
 }

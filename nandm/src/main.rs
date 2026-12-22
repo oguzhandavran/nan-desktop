@@ -5,6 +5,7 @@ mod art;
 mod config;
 mod guard;
 mod ipc;
+mod locale;
 mod pam;
 mod pattern;
 mod sessions;

@@ -28,6 +28,13 @@ pub struct Config {
     /// double | single | rounded | thick
     pub border: String,
 
+    /// Keyboard layouts offered for the session ("tr", "tr(f)", "us").
+    /// Empty: the system layout and "us".
+    pub layouts: Vec<String>,
+    /// Languages offered for the session ("tr_TR.UTF-8"). Empty: the
+    /// locales generated in /etc/locale.gen.
+    pub languages: Vec<String>,
+
     pub security: Security,
 }
 
@@ -57,6 +64,8 @@ impl Default for Config {
             rain_glyphs: "01Na:./|\\+".into(),
             box_title: "login".into(),
             border: "double".into(),
+            layouts: Vec::new(),
+            languages: Vec::new(),
             security: Security::default(),
         }
     }
