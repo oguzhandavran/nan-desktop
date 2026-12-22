@@ -55,6 +55,7 @@ impl SeatHandler for Nan {
         let dh = &self.display_handle;
         let client = focused.and_then(|s| dh.get_client(s.id()).ok());
         set_data_device_focus(dh, seat, client);
+        self.access_focus_changed(focused);
     }
 }
 delegate_seat!(Nan);

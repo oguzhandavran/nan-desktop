@@ -929,6 +929,10 @@ impl Nan {
                 pos.y = pos.y.clamp(r.loc.y as f64, (r.loc.y + r.size.h - 1) as f64);
             }
         }
+        // the pointer moved: the magnifier follows it again, not the keyboard
+        if pos != self.pointer_loc {
+            self.zoom_at = None;
+        }
         self.pointer_loc = pos;
         if self.drag.is_some() {
             self.update_drag();

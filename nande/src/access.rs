@@ -17,6 +17,11 @@ use smithay::backend::renderer::{
 };
 use smithay::utils::{Buffer as BufferCoords, Physical, Point, Rectangle, Scale, Transform};
 
+use smithay::reexports::wayland_protocols::wp::text_input::zv3::server::zwp_text_input_v3::{self, ZwpTextInputV3};
+use smithay::reexports::wayland_server::{backend::ClientId, protocol::wl_surface::WlSurface, Client, Resource};
+use smithay::utils::Logical;
+use smithay::wayland::text_input::TextInputSeat;
+
 use crate::render::NanElement;
 
 /// `[accessibility]` in config.toml.
@@ -417,6 +422,31 @@ pub struct State {
     /// The on-screen keyboard was opened by a text field (so it also closes
     /// with it); a keyboard opened by hand stays.
     pub osk_auto_opened: bool,
+    /// text-input-v3 objects of clients, as far as NaNDE follows them.
+    fields: Vec<Field>,
+    /// text-inputs NaNDE sent `enter` to itself (Smithay does it only when
+    /// an input method runs): (object, surface).
+    entered: Vec<(ZwpTextInputV3, WlSurface)>,
+}
+
+/// One client text-input: what it asked for, pending until its commit.
+struct Field {
+    ti: ZwpTextInputV3,
+    pending_enable: Option<bool>,
+    pending_rect: Option<Rectangle<i32, Logical>>,
+    enabled: bool,
+}
+
+/// Clients that bound the input-method manager (fcitx5 and the like):
+/// while one runs, Smithay does the text-input enter/leave itself.
+pub static IME_CLIENTS: std::sync::Mutex<Vec<ClientId>> = std::sync::Mutex::new(Vec::new());
+
+/// A client made an input method.
+pub fn note_ime_client(client: &Client) {
+    let mut v = IME_CLIENTS.lock().unwrap();
+    if !v.contains(&client.id()) {
+        v.push(client.id());
+    }
 }
 
 impl crate::state::Nan {
@@ -499,6 +529,179 @@ impl crate::state::Nan {
         }
         if let Some(tx) = &self.access.speaker {
             let _ = tx.send((cmd, text.trim().to_string()));
+        }
+    }
+}
+
+
+// ── text fields: the on-screen keyboard opens for them, the magnifier follows the caret ──
+
+impl crate::state::Nan {
+    fn ime_running(&self) -> bool {
+        let dh = self.display_handle.backend_handle();
+        let mut v = IME_CLIENTS.lock().unwrap();
+        v.retain(|c| dh.get_client_credentials(c.clone()).is_ok());
+        !v.is_empty()
+    }
+
+    /// Whether NaNDE wants to hear about text fields at all.
+    fn follows_fields(&self) -> bool {
+        let a = &self.config.accessibility;
+        a.osk_auto || a.magnifier_follow
+    }
+
+    /// Keyboard focus moved (or a text-input appeared): tell text-inputs
+    /// about it when no input method does, so clients report their fields.
+    pub fn text_input_sync(&mut self) {
+        let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
+        self.text_input_sync_to(focus.as_ref());
+    }
+
+    /// As text_input_sync, with the focus given (inside focus_changed the
+    /// keyboard is locked: asking it would deadlock).
+    fn text_input_sync_to(&mut self, focus: Option<&WlSurface>) {
+        let want = self.follows_fields() && !self.ime_running();
+        let entered = std::mem::take(&mut self.access.entered);
+        let mut keep = Vec::new();
+        for (ti, surface) in entered {
+            if !ti.is_alive() {
+                continue;
+            }
+            if want && focus == Some(&surface) {
+                keep.push((ti, surface));
+            } else if surface.is_alive() {
+                ti.leave(&surface);
+                ti.done(0);
+            }
+        }
+        if want {
+            self.seat.text_input().with_focused_text_input(|ti, surface| {
+                if !keep.iter().any(|(t, _)| t == ti) {
+                    ti.enter(surface);
+                    keep.push((ti.clone(), surface.clone()));
+                }
+            });
+        }
+        self.access.entered = keep;
+    }
+
+    /// A text-input request, seen before Smithay handles it.
+    pub fn text_input_request(&mut self, ti: &ZwpTextInputV3, request: &zwp_text_input_v3::Request) {
+        use zwp_text_input_v3::Request as R;
+        let at = match self.access.fields.iter().position(|f| f.ti == *ti) {
+            Some(i) => i,
+            None => {
+                self.access.fields.push(Field { ti: ti.clone(), pending_enable: None, pending_rect: None, enabled: false });
+                self.access.fields.len() - 1
+            }
+        };
+        match request {
+            R::Enable => {
+                let f = &mut self.access.fields[at];
+                f.pending_enable = Some(true);
+                // enable resets the state, the caret included
+                f.pending_rect = None;
+            }
+            R::Disable => self.access.fields[at].pending_enable = Some(false),
+            R::SetCursorRectangle { x, y, width, height } => {
+                self.access.fields[at].pending_rect = Some(Rectangle::new((*x, *y).into(), (*width, *height).into()));
+            }
+            R::Commit => {
+                let f = &mut self.access.fields[at];
+                let was = f.enabled;
+                if let Some(e) = f.pending_enable.take() {
+                    f.enabled = e;
+                }
+                let now = f.enabled;
+                let rect = f.pending_rect.take();
+                if now && !was {
+                    self.field_focused(true);
+                } else if was && !now {
+                    self.field_focused(false);
+                }
+                if let (true, Some(r)) = (now, rect) {
+                    self.caret_moved(ti, r);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn text_input_gone(&mut self, ti: &ZwpTextInputV3) {
+        let enabled = self.access.fields.iter().any(|f| f.ti == *ti && f.enabled);
+        self.access.fields.retain(|f| f.ti != *ti && f.ti.is_alive());
+        self.access.entered.retain(|(t, _)| t != ti);
+        if enabled {
+            self.field_focused(false);
+        }
+    }
+
+    /// A text field got (true) or lost (false) the focus.
+    fn field_focused(&mut self, on: bool) {
+        tracing::info!("text field {}", if on { "focused" } else { "left" });
+        if !self.config.accessibility.osk_auto {
+            return;
+        }
+        if on {
+            if self.osk.is_none() {
+                self.toggle_osk();
+                self.access.osk_auto_opened = true;
+            }
+            return;
+        }
+        if !self.access.osk_auto_opened {
+            return;
+        }
+        // moving from one field to the next disables and enables again:
+        // close only if no field is back a moment later
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        let _ = self.loop_handle.insert_source(Timer::from_duration(std::time::Duration::from_millis(400)), |_, _, state: &mut crate::state::Nan| {
+            let any = state.access.fields.iter().any(|f| f.enabled && f.ti.is_alive());
+            if !any && state.access.osk_auto_opened && state.osk.is_some() {
+                state.toggle_osk();
+            }
+            if !any {
+                state.access.osk_auto_opened = false;
+            }
+            TimeoutAction::Drop
+        });
+    }
+
+    /// The text cursor of the focused field moved (surface-local rectangle).
+    fn caret_moved(&mut self, ti: &ZwpTextInputV3, r: Rectangle<i32, Logical>) {
+        if !self.config.accessibility.magnifier_follow {
+            return;
+        }
+        let Some(focus) = self.seat.get_keyboard().and_then(|k| k.current_focus()) else { return };
+        if !focus.id().same_client_as(&ti.id()) {
+            return;
+        }
+        let Some(origin) = self.surface_origin(&focus) else { return };
+        let c = r.loc.to_f64() + Point::from((r.size.w as f64 / 2.0, r.size.h as f64 / 2.0));
+        self.zoom_at = Some(origin + c);
+    }
+
+    /// The keyboard focus moved to another window: the magnifier follows
+    /// (unless the pointer is already over it: then it was a click).
+    pub fn access_focus_changed(&mut self, focused: Option<&WlSurface>) {
+        self.text_input_sync_to(focused);
+        if self.zoom <= 1.0 || !self.config.accessibility.magnifier_follow {
+            return;
+        }
+        let Some(w) = focused.and_then(|s| self.find_window(s)).map(|(_, w)| w) else { return };
+        let Some(geo) = self.space.element_geometry(&w) else { return };
+        if geo.to_f64().contains(self.pointer_loc) {
+            return;
+        }
+        self.zoom_at = Some(geo.loc.to_f64() + Point::from((geo.size.w as f64 / 2.0, geo.size.h as f64 / 2.0)));
+    }
+
+    /// Where the magnifier is centred: the keyboard's place when it follows
+    /// the keyboard, else the pointer.
+    pub fn zoom_center(&self) -> Point<f64, Logical> {
+        match self.zoom_at {
+            Some(p) if self.config.accessibility.magnifier_follow => p,
+            _ => self.pointer_loc,
         }
     }
 }

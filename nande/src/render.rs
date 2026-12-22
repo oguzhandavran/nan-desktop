@@ -193,10 +193,11 @@ pub fn elements(
 fn magnified(state: &Nan, si: usize, out: Vec<NanElement>) -> Vec<NanElement> {
     // the magnifier: everything scaled around the pointer, so what is under
     // the pointer stays under it and clicks land where they look
-    if state.zoom <= 1.0 || state.lock.is_some() || state.screen_at(state.pointer_loc) != Some(si) {
+    let center = state.zoom_center();
+    if state.zoom <= 1.0 || state.lock.is_some() || state.screen_at(center) != Some(si) {
         return out;
     }
-    let at: Point<i32, Physical> = (state.pointer_loc - state.screens[si].origin.to_f64()).to_physical(state.screens[si].scale).to_i32_round();
+    let at: Point<i32, Physical> = (center - state.screens[si].origin.to_f64()).to_physical(state.screens[si].scale).to_i32_round();
     let scale = Scale::from(state.zoom);
     out.into_iter()
         .map(|e| match e {
