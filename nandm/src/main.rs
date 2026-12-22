@@ -3,6 +3,7 @@
 mod a11y;
 mod app;
 mod art;
+mod autologin;
 mod config;
 mod guard;
 mod ipc;
@@ -26,12 +27,15 @@ nandm - NaN display manager (greetd greeter)
 usage: nandm [--demo] [--theme NAME] [--config PATH]
        sudo nandm --set-pattern
        sudo nandm --unlock
+       pkexec nandm --autologin on SESSION | off | status
 
   --demo          run without greetd (password: nan, pattern: 12369)
   --theme NAME    nan, green, amber, cyan, red, magenta, blue, mono
   --config PATH   default /etc/nandm/config.toml
   --set-pattern   draw the unlock pattern for the lockdown screen
   --unlock        clear a lockdown (failure counters and timers)
+  --autologin     greetd initial_session for your own account at boot
+                  (on SESSION: a wayland-sessions id such as nande; off; status)
   -h, --help      show this help
 
 keys:
@@ -55,6 +59,10 @@ fn main() -> io::Result<()> {
             "--theme" => theme_arg = args.next(),
             "--config" => config_path = args.next().unwrap_or_default(),
             "--set-pattern" => return setpattern::run(),
+            "--autologin" => {
+                let rest: Vec<String> = args.collect();
+                std::process::exit(autologin::run(&rest));
+            }
             "--unlock" => {
                 guard::Guard::default().save();
                 println!("nandm: lockdown cleared");
