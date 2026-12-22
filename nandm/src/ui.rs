@@ -23,7 +23,10 @@ const GLITCH: &[char] = &['█', '▓', '▒', '░', '#', '%', '@', '&', '$', '
 
 /// Theme for this frame: red while an alarm is up.
 fn theme(app: &App) -> Theme {
-    if !app.config.security.effects {
+    if app.high_contrast {
+        return Theme::high_contrast();
+    }
+    if !app.effects() {
         return app.theme;
     }
     if !matches!(app.mode, Mode::Login) {
@@ -40,7 +43,7 @@ fn theme(app: &App) -> Theme {
 
 /// Horizontal shake right after a failure.
 fn shake(app: &App) -> i32 {
-    if !app.config.security.effects {
+    if !app.effects() {
         return 0;
     }
     let Some((level, t)) = app.alarm else { return 0 };
@@ -51,7 +54,7 @@ fn shake(app: &App) -> i32 {
 
 /// How many cells to corrupt this frame.
 fn glitch_amount(app: &App) -> usize {
-    if !app.config.security.effects {
+    if !app.effects() {
         return 0;
     }
     let Some((level, t)) = app.alarm else { return 0 };
@@ -133,6 +136,10 @@ pub fn draw(f: &mut Frame, app: &App) {
             keys.extend(key("F3", "keyboard"));
             keys.extend(key("F4", "language"));
         }
+    }
+    if area.width >= 130 {
+        keys.extend(key("F5", "contrast"));
+        keys.extend(key("F6", "large"));
     }
     keys.extend(key("F10", "suspend"));
     keys.extend(key("F11", "reboot"));
@@ -485,7 +492,7 @@ fn overlay(f: &mut Frame, r: Rect, line: Line, align: Alignment) {
 
 fn draw_rain(f: &mut Frame, app: &App, area: Rect, t: Theme) {
     let glyphs: Vec<char> = app.config.rain_glyphs.chars().collect();
-    if glyphs.is_empty() {
+    if glyphs.is_empty() || !app.rain_on() {
         return;
     }
     let dim = Style::new().fg(t.dim);

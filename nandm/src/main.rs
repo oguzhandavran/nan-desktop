@@ -1,5 +1,6 @@
 //! NaNDM: an ASCII display manager, implemented as a greetd greeter.
 
+mod a11y;
 mod app;
 mod art;
 mod config;
@@ -32,6 +33,11 @@ usage: nandm [--demo] [--theme NAME] [--config PATH]
   --set-pattern   draw the unlock pattern for the lockdown screen
   --unlock        clear a lockdown (failure counters and timers)
   -h, --help      show this help
+
+keys:
+  F2 session  F3 keyboard layout  F4 language  (for the session)
+  F5 high contrast  F6 large text  (remembered)
+  F10 suspend  F11 reboot  F12 power off  (press twice)
 
 greetd config (/etc/greetd/config.toml):
   [default_session]

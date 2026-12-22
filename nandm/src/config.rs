@@ -36,6 +36,33 @@ pub struct Config {
     pub languages: Vec<String>,
 
     pub security: Security,
+    pub accessibility: Accessibility,
+}
+
+#[derive(Deserialize, Debug, Clone)]
+#[serde(default, deny_unknown_fields)]
+pub struct Accessibility {
+    /// Start in high contrast (F5 toggles; the last choice is remembered).
+    pub high_contrast: bool,
+    /// Start with large text (F6 toggles): a big console font.
+    pub large_text: bool,
+    /// The console font for large text. Empty: the first of ter-v32b,
+    /// ter-132b, ter-v28b, ter-128b, latarcyrheb-sun32, solar24x32 found.
+    pub large_font: String,
+    /// "auto": a still screen (no rain, no glitches) when speakup is
+    /// loaded; "on" / "off" force it.
+    pub screen_reader: String,
+}
+
+impl Default for Accessibility {
+    fn default() -> Self {
+        Self {
+            high_contrast: false,
+            large_text: false,
+            large_font: String::new(),
+            screen_reader: "auto".into(),
+        }
+    }
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -67,6 +94,7 @@ impl Default for Config {
             layouts: Vec::new(),
             languages: Vec::new(),
             security: Security::default(),
+            accessibility: Accessibility::default(),
         }
     }
 }
@@ -96,5 +124,17 @@ impl Config {
                 }
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn example_config_parses() {
+        let c: Config = toml::from_str(include_str!("../config.example.toml")).expect("config.example.toml");
+        assert_eq!(c.accessibility.screen_reader, "auto");
+        assert!(c.layouts.is_empty());
     }
 }

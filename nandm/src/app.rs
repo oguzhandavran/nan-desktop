@@ -50,7 +50,7 @@ impl Focus {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusKind {
     Info,
     Error,
@@ -142,6 +142,12 @@ pub struct App {
     pub seat: Option<String>,
     state_path: String,
     pub state: system::State,
+
+    /// Accessibility: colors, a big console font, a still screen for speakup.
+    pub high_contrast: bool,
+    pub large_text: bool,
+    pub screen_reader: bool,
+    large_font: Option<String>,
 }
 
 impl App {
@@ -180,6 +186,10 @@ impl App {
             | 1;
 
         let rain_drops = if config.rain { config.rain_density } else { 0 };
+        let high_contrast = config.accessibility.high_contrast || state.high_contrast;
+        let large_text = config.accessibility.large_text || state.large_text;
+        let screen_reader = crate::a11y::screen_reader(&config.accessibility.screen_reader);
+        let large_font = crate::a11y::large_font(Some(config.accessibility.large_font.as_str()));
         let mut app = Self {
             backend,
             theme,
@@ -222,7 +232,16 @@ impl App {
             seat,
             state_path,
             state,
+            high_contrast,
+            large_text,
+            screen_reader,
+            large_font,
         };
+        if app.large_text {
+            if let Err(e) = app.apply_font() {
+                notes.push(e);
+            }
+        }
         for _ in 0..rain_drops {
             let mut d = app.new_drop();
             d.y = app.randf();
@@ -294,6 +313,8 @@ impl App {
             KeyCode::F(2) => return self.cycle_session(1),
             KeyCode::F(3) if matches!(self.mode, Mode::Login) => return self.cycle_layout(1),
             KeyCode::F(4) if matches!(self.mode, Mode::Login) => return self.cycle_lang(1),
+            KeyCode::F(5) => return self.toggle_contrast(),
+            KeyCode::F(6) => return self.toggle_large(),
             KeyCode::F(10) => return self.power(Power::Suspend),
             KeyCode::F(11) => return self.power(Power::Reboot),
             KeyCode::F(12) => return self.power(Power::Poweroff),
@@ -415,6 +436,55 @@ impl App {
     fn cycle_lang(&mut self, step: isize) {
         let n = self.langs.len().max(1) as isize;
         self.lang_idx = (self.lang_idx as isize + step).rem_euclid(n) as usize;
+    }
+
+    /// Red flashes, shaking and glitches: off in high contrast and for a
+    /// screen reader.
+    pub fn effects(&self) -> bool {
+        self.config.security.effects && !self.high_contrast && !self.screen_reader
+    }
+
+    /// Matrix rain in the background.
+    pub fn rain_on(&self) -> bool {
+        !self.high_contrast && !self.screen_reader
+    }
+
+    fn save_a11y(&mut self) {
+        self.state.high_contrast = self.high_contrast;
+        self.state.large_text = self.large_text;
+        if !self.is_demo() {
+            system::save_state(&self.state_path, &self.state);
+        }
+    }
+
+    fn toggle_contrast(&mut self) {
+        self.high_contrast = !self.high_contrast;
+        self.save_a11y();
+        self.set_status(if self.high_contrast { "high contrast on" } else { "high contrast off" }, StatusKind::Info);
+    }
+
+    fn apply_font(&self) -> Result<(), String> {
+        if !self.large_text {
+            return crate::a11y::set_large(None);
+        }
+        match &self.large_font {
+            Some(f) => crate::a11y::set_large(Some(f)),
+            None => Err("large text: no big console font found (install terminus-font)".into()),
+        }
+    }
+
+    fn toggle_large(&mut self) {
+        self.large_text = !self.large_text;
+        match self.apply_font() {
+            Ok(()) => {
+                self.save_a11y();
+                self.set_status(if self.large_text { "large text on" } else { "large text off" }, StatusKind::Info);
+            }
+            Err(e) => {
+                self.large_text = !self.large_text;
+                self.set_status(e, StatusKind::Error);
+            }
+        }
     }
 
     /// The picked layout ("" = the system's).
@@ -926,6 +996,29 @@ pub mod tests {
         assert_eq!(a.layout(), "us");
         key(&mut a, KeyCode::Right);
         assert_eq!(a.layout(), "");
+    }
+
+    #[test]
+    fn high_contrast_stills_the_screen() {
+        let mut a = app();
+        a.high_contrast = false;
+        a.screen_reader = false;
+        assert!(a.effects() && a.rain_on());
+        key(&mut a, KeyCode::F(5));
+        assert!(a.high_contrast);
+        assert!(!a.effects() && !a.rain_on());
+        assert!(a.state.high_contrast);
+    }
+
+    #[test]
+    fn large_text_off_the_console_says_why() {
+        let mut a = app();
+        a.large_text = false;
+        if !crate::a11y::on_console() {
+            key(&mut a, KeyCode::F(6));
+            assert!(!a.large_text);
+            assert_eq!(a.status.as_ref().unwrap().1, StatusKind::Error);
+        }
     }
 
     #[test]
