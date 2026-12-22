@@ -287,6 +287,15 @@ pub struct Rule {
     pub fullscreen: Option<bool>,
     /// floats and shows on every workspace (picture-in-picture players)
     pub sticky: Option<bool>,
+    /// a floating frame of this many cells, "100x30", in the middle
+    pub size: Option<String>,
+}
+
+/// "100x30" as (columns, rows); both at least 12x4.
+pub fn parse_size(s: &str) -> Option<(i32, i32)> {
+    let (w, h) = s.trim().split_once(['x', 'X', '×'])?;
+    let (w, h) = (w.trim().parse::<i32>().ok()?, h.trim().parse::<i32>().ok()?);
+    (w >= 12 && h >= 4 && w <= 1000 && h <= 1000).then_some((w, h))
 }
 
 impl Rule {

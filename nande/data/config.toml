@@ -90,7 +90,8 @@
 # action = "workspace 5"
 
 # Window rules: app_id and title match case-insensitively, '*' is a wildcard.
-# Find a window's app_id in the dashboard (mod+a).
+# Find a window's app_id in the dashboard (mod+a). Settings → apps → window
+# rules edits these too. size = "100x30" floats it at that many cells.
 #
 # [[rule]]
 # app_id = "firefox"
@@ -99,6 +100,7 @@
 # [[rule]]
 # app_id = "pavucontrol"
 # float = true
+# size = "90x28"
 #
 # [[rule]]
 # app_id = "mpv"

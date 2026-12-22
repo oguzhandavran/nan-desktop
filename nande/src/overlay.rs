@@ -1512,6 +1512,56 @@ fn settings_sub(g: &mut Grid, r: CellRect, left: i32, right: i32, sub: &crate::s
             }
             crate::ui::hint(g, r, "enter default  t test page  e resume  d remove/cancel  a add  esc back");
         }
+        Sub::Rules { sel, rows: list, input } => {
+            g.text(left, r.y + 2, t("window rules: new windows that match go where you say"), ACCENT, None, right);
+            if list.is_empty() && input.is_none() {
+                g.text(left, top, t("no rules yet: a adds one for the focused app"), MID, None, right);
+            }
+            let first = crate::ui::scroll(list.len(), rows, *sel);
+            for (k, rule) in list.iter().enumerate().skip(first).take(rows) {
+                let y = top + (k - first) as i32;
+                let on = k == *sel;
+                hits.push((CellRect::new(left - 1, y, right - left + 2, 1), k, false));
+                if on {
+                    g.fill(CellRect::new(left - 1, y, right - left + 2, 1), ' ', BG, FG);
+                }
+                let (fg, bg) = if on { (BG, Some(FG)) } else { (FG, None) };
+                let mut what = rule.app_id.clone().unwrap_or_else(|| "*".into());
+                if let Some(title) = &rule.title {
+                    what.push_str(&format!(" \"{title}\""));
+                }
+                let x = g.text(left, y, &what, fg, bg, left + 30);
+                let mut parts = Vec::new();
+                if let Some(ws) = rule.workspace {
+                    parts.push(crate::i18n::tf("workspace {}", &[&ws.to_string()]));
+                }
+                for (on_, label) in [(rule.float, "floating"), (rule.fullscreen, "fullscreen"), (rule.sticky, "on every workspace")] {
+                    if on_ == Some(true) {
+                        parts.push(t(label).to_string());
+                    }
+                }
+                if let Some(size) = &rule.size {
+                    parts.push(size.clone());
+                }
+                let x = x.max(left + 31);
+                g.text(x, y, "→ ", if on { BG } else { DIM }, bg, right);
+                g.text(x + 2, y, &parts.join(" · "), if on { BG } else { MID }, bg, right);
+            }
+            if let Some((field, text)) = input {
+                let y = r.y + r.h - 2;
+                let label = match field {
+                    crate::settings::RuleField::New | crate::settings::RuleField::App => t("app id (* wildcard): "),
+                    crate::settings::RuleField::Title => t("title (* wildcard, empty = any): "),
+                    crate::settings::RuleField::Size => t("size, columns x rows (empty = own): "),
+                };
+                let x = g.text(left, y, label, ACCENT, None, right);
+                let x = g.text(x, y, text, FG, None, right);
+                g.put_bg(x, y, ' ', BG, ACCENT);
+                crate::ui::hint(g, r, "enter save  esc cancel");
+            } else {
+                crate::ui::hint(g, r, "a add  1-9 ws  0 none  f float  F full  s sticky  z size  t title  e app  d del  esc");
+            }
+        }
         Sub::Autostart { sel, rows: list, input, xdg } => {
             let x = g.text(left, r.y + 2, t("startup apps"), ACCENT, None, right);
             if xdg == "off" && list.iter().any(|r| matches!(r, AutoRow::Xdg(_))) {

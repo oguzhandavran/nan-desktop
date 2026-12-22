@@ -214,12 +214,20 @@ impl Nan {
                 }
             }
             let Some(wsi) = self.workspaces.iter().position(|x| x.windows.contains(w)) else { continue };
-            let float = if r.sticky == Some(true) { Some(true) } else { r.float };
+            let size = r.size.as_deref().and_then(config::parse_size);
+            let float = if r.sticky == Some(true) || size.is_some() { Some(true) } else { r.float };
             match float {
                 Some(true) => {
                     let area = self.screens.get(self.active).map(|s| s.work_area());
                     if let Some(area) = area {
                         self.float_new(wsi, w, area);
+                        // the rule's size, in the middle, instead of the window's own
+                        if let Some((cols, rows)) = size {
+                            let (cols, rows) = (cols.min(area.w), rows.min(area.h));
+                            let r = crate::grid::CellRect::new(area.x + (area.w - cols) / 2, area.y + (area.h - rows) / 2, cols, rows);
+                            self.workspaces[wsi].set_float(w, r);
+                            self.fit_pending.retain(|x| x != w);
+                        }
                     }
                 }
                 Some(false) => self.workspaces[wsi].unfloat(w),

@@ -10,6 +10,7 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- Ayarlar → uygulamalar → pencere kuralları: uygulama (ve isteğe bağlı başlık) için çalışma alanı, yüzen, tam ekran, her alanda ve boyut; `a` odaktaki uygulamayla başlar. Kurallara yeni `size = "100x30"` alanı (hücre olarak, ortada yüzer). Bildirimler sayfasında sessiz saatler (`dnd_from`/`dnd_to`).
 - Resim görüntüleyici AVIF, HEIC, SVG, TIFF ve RAW açıyor (kurulu araçlarla: heif-convert, rsvg-convert, dcraw_emu, dwebp, magick); JPEG/PNG/WebP EXIF yönüne göre dönüyor; `i` EXIF bilgi kutusunu gösteriyor. `e` ile basit düzenleme: sürükleyerek kırpma, `[`/`]` boyut, `b`/`B` parlaklık, `c`/`C` karşıtlık, enter ile yeni adla kaydetme.
 - nanterm kabuk entegrasyonu (OSC 133): biten komutun yanında ✓ / ✗ kod, ctrl+shift+z / ctrl+shift+x ile komuttan komuta atlama; bash/zsh için `shell-integration.sh`. Programların panoyu okuması (OSC 52) `clipboard_read = true` ile açılıyor. Kesirli ölçekte (1.25, 1.5…) keskin çizim (wp_fractional_scale + viewporter).
 - Düzenleyicide çoklu imleç (ctrl+d sonraki eşleşme, alt+tık imleç ekle/kaldır, alt+shift+yukarı/aşağı sütun seçimi) ve girintiye göre kod katlama (F9, ctrl+shift+[ / ], shift+F9 hepsini aç). Satırı çoğaltma ctrl+shift+d'ye taşındı.

@@ -37,6 +37,15 @@ pub enum Kind {
     Do(&'static str),
 }
 
+/// The field of a window rule being typed.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum RuleField {
+    New,
+    App,
+    Title,
+    Size,
+}
+
 /// A list shown in place of the items.
 pub enum Sub {
     Keys { sel: usize, rows: Vec<crate::shortcuts::Row>, capture: bool, pending: Option<String> },
@@ -47,6 +56,9 @@ pub enum Sub {
     Account { sel: usize, page: crate::account::Shared, input: Option<String>, parts: Vec<String> },
     /// CUPS: printers, then jobs; `adding` picks a device to add
     Printers { sel: usize, q: crate::printers::SharedQueue, adding: Option<usize> },
+    /// [[rule]] tables: app → workspace, floating, size. `input` is a
+    /// field being typed: (which, text).
+    Rules { sel: usize, rows: Vec<crate::config::Rule>, input: Option<(RuleField, String)> },
     /// a system page (VPN, power, users...); `input` a question being answered
     Sys { sel: usize, page: crate::syspage::Shared, input: Option<crate::syspage::Prompt> },
 }
@@ -62,6 +74,7 @@ impl Sub {
         match self {
             Sub::Keys { rows, .. } => rows.len(),
             Sub::Autostart { rows, .. } => rows.len(),
+            Sub::Rules { rows, .. } => rows.len(),
             Sub::Printers { q, adding: None, .. } => {
                 let q = q.lock().unwrap();
                 q.printers.len() + q.jobs.len()
@@ -74,7 +87,7 @@ impl Sub {
 
     pub fn sel(&mut self) -> &mut usize {
         match self {
-            Sub::Keys { sel, .. } | Sub::Autostart { sel, .. } | Sub::Printers { sel, .. } | Sub::Account { sel, .. } | Sub::Sys { sel, .. } => sel,
+            Sub::Keys { sel, .. } | Sub::Autostart { sel, .. } | Sub::Rules { sel, .. } | Sub::Printers { sel, .. } | Sub::Account { sel, .. } | Sub::Sys { sel, .. } => sel,
         }
     }
 }
@@ -137,6 +150,8 @@ pub const ITEMS: &[Item] = &[
     it("network", "hotspot", "", Kind::Sub("hotspot"), ""),
     it("network", "proxy", "", Kind::Sub("proxy"), ""),
     it("notifications", "do not disturb", "", Kind::Live("dnd"), ""),
+    it("notifications", "quiet from (22:00)", "general.dnd_from", Kind::Text(""), ""),
+    it("notifications", "quiet until (07:00)", "general.dnd_to", Kind::Text(""), ""),
     it("power", "power mode", "", Kind::Live("profile"), ""),
     it("power", "keep awake", "", Kind::Live("awake"), ""),
     it("power", "battery & lid", "", Kind::Sub("power"), ""),
@@ -167,6 +182,7 @@ pub const ITEMS: &[Item] = &[
     it("apps", "screenshot folder", "general.screenshot_dir", Kind::Text(""), ""),
     it("apps", "xdg autostart", "general.xdg_autostart", Kind::Choice(&["off", "user", "all"], 0), ""),
     it("apps", "startup apps", "", Kind::Sub("autostart"), ""),
+    it("apps", "window rules", "", Kind::Sub("rules"), ""),
     it("about", "NaNDE", "", Kind::Info("version"), ""),
     it("about", "user", "", Kind::Info("host"), ""),
     it("about", "system", "", Kind::Info("os"), ""),
@@ -198,6 +214,8 @@ pub struct Settings {
     /// what a system command running on a thread said
     note: Arc<Mutex<Option<String>>>,
     pub sub: Option<Sub>,
+    /// the focused window's app id: what a new window rule starts from
+    pub suggest: String,
     /// when the system report was copied (the item says so for a while)
     pub copied: Option<std::time::Instant>,
 }
@@ -233,6 +251,7 @@ impl Settings {
             sys: Default::default(),
             note: Default::default(),
             sub: None,
+            suggest: String::new(),
             copied: None,
         }
     }
@@ -254,6 +273,7 @@ impl Settings {
                 crate::account::load(page.clone());
                 Sub::Account { sel: 0, page, input: None, parts: Vec::new() }
             }
+            "rules" => Sub::Rules { sel: 0, rows: self.rule_rows(), input: None },
             "printers" => {
                 let q = crate::printers::SharedQueue::default();
                 crate::printers::refresh(q.clone());
@@ -275,6 +295,40 @@ impl Settings {
         }
         rows.extend(crate::autostart::entries().into_iter().map(AutoRow::Xdg));
         rows
+    }
+
+    /// The [[rule]] tables as rules (one that does not parse shows empty).
+    fn rule_rows(&self) -> Vec<crate::config::Rule> {
+        let Some(a) = self.doc.get("rule").and_then(|a| a.as_array_of_tables()) else { return Vec::new() };
+        a.iter().map(|t| toml::from_str(&t.to_string()).unwrap_or_default()).collect()
+    }
+
+    /// Change rule `i`'s `key` (None removes it); a new rule when `i` is past the end.
+    fn set_rule(&mut self, i: usize, key: &str, v: Option<toml_edit::Item>) {
+        if self.doc.get("rule").and_then(|a| a.as_array_of_tables()).is_none() {
+            self.doc.insert("rule", toml_edit::Item::ArrayOfTables(toml_edit::ArrayOfTables::new()));
+        }
+        let Some(a) = self.doc["rule"].as_array_of_tables_mut() else { return };
+        if i >= a.len() {
+            a.push(toml_edit::Table::new());
+        }
+        let Some(t) = a.get_mut(i.min(a.len() - 1)) else { return };
+        match v {
+            Some(v) => {
+                t.insert(key, v);
+            }
+            None => {
+                t.remove(key);
+            }
+        }
+    }
+
+    fn refresh_rules(&mut self, sel: Option<usize>) {
+        let rows = self.rule_rows();
+        if let Some(Sub::Rules { rows: r, sel: s, .. }) = self.sub.as_mut() {
+            *s = sel.unwrap_or(*s).min(rows.len().saturating_sub(1));
+            *r = rows;
+        }
     }
 
     fn autostart_array(&mut self) -> &mut toml_edit::Array {
@@ -510,6 +564,92 @@ impl Settings {
                         *adding = Some(0);
                     }
                     (_, Some('r')) => crate::printers::refresh(q.clone()),
+                    _ => {}
+                }
+                false
+            }
+            Sub::Rules { sel, rows, input } => {
+                let i = *sel;
+                if let Some((field, text)) = input.as_mut() {
+                    match sym {
+                        K::Escape => *input = None,
+                        K::Return | K::KP_Enter => {
+                            let (field, text) = (*field, text.trim().to_string());
+                            *input = None;
+                            match field {
+                                RuleField::New if !text.is_empty() => {
+                                    let n = rows.len();
+                                    self.set_rule(n, "app_id", Some(value(text)));
+                                    self.refresh_rules(Some(n));
+                                }
+                                RuleField::App if !text.is_empty() => {
+                                    self.set_rule(i, "app_id", Some(value(text)));
+                                    self.refresh_rules(None);
+                                }
+                                RuleField::Title => {
+                                    self.set_rule(i, "title", (!text.is_empty()).then(|| value(text)));
+                                    self.refresh_rules(None);
+                                }
+                                RuleField::Size => {
+                                    if !text.is_empty() && crate::config::parse_size(&text).is_none() {
+                                        self.error = Some(crate::i18n::t("size is columns x rows, like 100x30").into());
+                                        return false;
+                                    }
+                                    self.set_rule(i, "size", (!text.is_empty()).then(|| value(text)));
+                                    self.refresh_rules(None);
+                                }
+                                _ => return false,
+                            }
+                            return true;
+                        }
+                        K::BackSpace => {
+                            text.pop();
+                        }
+                        _ => {
+                            if let Some(c) = ch.filter(|c| !c.is_control()) {
+                                text.push(c);
+                            }
+                        }
+                    }
+                    return false;
+                }
+                let rule = rows.get(i).cloned();
+                match (sym, ch) {
+                    (K::Escape | K::q, _) => self.sub = None,
+                    (K::Up | K::k, _) => *sel = (i + n.max(1) - 1) % n.max(1),
+                    (K::Down | K::j, _) => *sel = (i + 1) % n.max(1),
+                    (_, Some('a' | 'n' | '+')) => *input = Some((RuleField::New, self.suggest.clone())),
+                    (_, Some('e')) if rule.is_some() => *input = Some((RuleField::App, rule.and_then(|r| r.app_id).unwrap_or_default())),
+                    (_, Some('t')) if rule.is_some() => *input = Some((RuleField::Title, rule.and_then(|r| r.title).unwrap_or_default())),
+                    (_, Some('z')) if rule.is_some() => *input = Some((RuleField::Size, rule.and_then(|r| r.size).unwrap_or_default())),
+                    (_, Some(c @ '0'..='9')) if rule.is_some() => {
+                        let ws = c.to_digit(10).unwrap_or(0) as i64;
+                        self.set_rule(i, "workspace", (ws > 0).then(|| value(ws)));
+                        self.refresh_rules(None);
+                        return true;
+                    }
+                    (_, Some(c @ ('f' | 'F' | 's'))) if rule.is_some() => {
+                        let r = rule.unwrap_or_default();
+                        let (key, now) = match c {
+                            'f' => ("float", r.float),
+                            'F' => ("fullscreen", r.fullscreen),
+                            _ => ("sticky", r.sticky),
+                        };
+                        let next = now != Some(true);
+                        self.set_rule(i, key, next.then(|| value(true)));
+                        self.refresh_rules(None);
+                        return true;
+                    }
+                    (K::Delete, _) | (_, Some('d')) if rule.is_some() => {
+                        if let Some(a) = self.doc.get_mut("rule").and_then(|a| a.as_array_of_tables_mut()) {
+                            a.remove(i);
+                            if a.is_empty() {
+                                self.doc.remove("rule");
+                            }
+                        }
+                        self.refresh_rules(None);
+                        return true;
+                    }
                     _ => {}
                 }
                 false
@@ -832,7 +972,9 @@ impl Nan {
     pub fn settings_key(&mut self, sym: smithay::input::keyboard::Keysym, ch: Option<char>, combo: Option<String>) {
         use smithay::input::keyboard::Keysym as K;
         let modkey = self.config.modkey;
+        let suggest = self.ws().focused().map(crate::state::window_app_id).unwrap_or_default();
         let Some(s) = self.settings.as_mut() else { return };
+        s.suggest = suggest;
         if s.sub.is_some() {
             if s.sub_key(sym, ch, combo.as_deref(), modkey) {
                 s.save();
