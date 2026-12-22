@@ -698,3 +698,6 @@
 "left drawer" = "tiroir gauche"
 "right drawer" = "tiroir droit"
 "side drawers" = "tiroirs latéraux"
+"{} {} ({})? y/n" = "{} {} ({}) ? y/n"
+"{}m" = "{} min"
+"passage card" = "carte du passage"

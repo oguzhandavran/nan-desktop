@@ -699,3 +699,5 @@
 "right drawer" = "sağ çekmece"
 "side drawers" = "yan çekmeceler"
 "passage card" = "pasaj kartı"
+"{} {} ({})? y/n" = "{} {} ({})? y/n"
+"{}m" = "{}dk"

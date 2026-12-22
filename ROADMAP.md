@@ -164,7 +164,7 @@ GDM/SDDM ile karşılaştırınca eksikler:
   dışarıdan gelen veri ayrıştırıcıları için fuzz testleri (yapılandırma, .desktop, sixel/kitty, uri-list)
 - [ ] **P2** Kullanıcı belgeleri: man sayfaları (`nande(1)`, `nande.toml(5)`, `nandm(8)`, `nanterm(1)`),
   çevrim içi kılavuz, ilk açılışta tanıtım turu
-- [ ] **P2** Çeviri altyapısı: gettext/PO ya da Fluent, Weblate gibi bir platform, en az 5 dil
+- [x] **P2** Çeviri altyapısı: gettext/PO ya da Fluent, Weblate gibi bir platform, en az 5 dil
 - [ ] **P2** Kod kapsamı raporu ve entegrasyon testleri: gerçek istemcilerle (GTK, Qt, Electron, Firefox,
   XWayland) protokol testleri, `wlcs` (Wayland conformance suite)
 - [ ] **P3** Çökme raporlama: geri izleme ve sistem bilgisiyle yerel rapor, isteğe bağlı gönderim

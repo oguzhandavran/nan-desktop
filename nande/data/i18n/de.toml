@@ -698,3 +698,6 @@
 "left drawer" = "linke schublade"
 "right drawer" = "rechte schublade"
 "side drawers" = "seitenschubladen"
+"{} {} ({})? y/n" = "{} {} ({})? y/n"
+"{}m" = "{} min"
+"passage card" = "Textkarte"

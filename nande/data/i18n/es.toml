@@ -698,3 +698,6 @@
 "left drawer" = "cajón izquierdo"
 "right drawer" = "cajón derecho"
 "side drawers" = "cajones laterales"
+"{} {} ({})? y/n" = "¿{} {} ({})? y/n"
+"{}m" = "{} min"
+"passage card" = "tarjeta del pasaje"

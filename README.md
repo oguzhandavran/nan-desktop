@@ -229,6 +229,13 @@ first install restart the portal once: `systemctl --user restart xdg-desktop-por
 Monitors: `[[output]]` in the config (mode, position, transform, enabled), or
 `wlr-randr` / `kanshi` at runtime.
 
+## Languages
+
+NaNDE speaks English, Turkish, German, Spanish and French. It follows `LANG`, or set
+`language = "de"` in the `[general]` section of config.toml, or pick one in the settings panel.
+Any other language works by dropping a file into `~/.config/nande/lang/<code>.toml`; see
+[docs/TRANSLATING.md](docs/TRANSLATING.md).
+
 ## Launcher
 
 `mod+d` finds apps (most used first). It also understands:
