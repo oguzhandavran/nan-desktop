@@ -1172,7 +1172,7 @@ fn settings_sub(g: &mut Grid, r: CellRect, left: i32, right: i32, sub: &crate::s
                     g.fill(CellRect::new(left - 1, y, right - left + 2, 1), ' ', BG, FG);
                 }
                 let bg = if on { Some(FG) } else { None };
-                g.text(left, y, &row.label, if on { BG } else { FG }, bg, left + label_w);
+                g.text(left, y, t(&row.label), if on { BG } else { FG }, bg, left + label_w);
                 let vx = if row.label.is_empty() { left } else { left + label_w + 1 };
                 let c = match row.tone {
                     _ if on => BG,
