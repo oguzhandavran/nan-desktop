@@ -149,6 +149,9 @@ pub struct Nan {
     pub stats: Stats,
     pub osd: crate::media::OsdSlot,
     pub lock: Option<crate::lock::Lock>,
+    /// A lock client's hold on the session (ext-session-lock-v1).
+    pub ext_lock: Option<crate::sessionlock::ExtLock>,
+    pub session_lock_state: smithay::wayland::session_lock::SessionLockManagerState,
     /// a press on a file manager row: where, and the files it would drag
     pub files_press: Option<(smithay::utils::Point<f64, smithay::utils::Logical>, Vec<std::path::PathBuf>)>,
     /// files being dragged out of the file manager
@@ -371,6 +374,8 @@ impl Nan {
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let viewporter_state = ViewporterState::new::<Self>(&dh);
+        // any client may lock (only the one that locked can unlock)
+        let session_lock_state = smithay::wayland::session_lock::SessionLockManagerState::new::<Self, _>(&dh, |_| true);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
         let screencopy = crate::capture::ScreencopyState::new(&dh);
@@ -433,6 +438,8 @@ impl Nan {
             stats: Stats::new(),
             osd: Default::default(),
             lock: None,
+            ext_lock: None,
+            session_lock_state,
             files_press: None,
             file_drag: None,
             app_drag: None,
@@ -911,7 +918,9 @@ impl Nan {
         }
 
         // nothing gets keys while locked
-        let focus = if self.lock.is_some() {
+        let focus = if self.ext_lock.is_some() {
+            self.lock_keyboard_focus()
+        } else if self.lock.is_some() {
             None
         } else {
             self.layer_keyboard_focus()

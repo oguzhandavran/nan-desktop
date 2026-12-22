@@ -392,7 +392,13 @@ impl Nan {
                 use smithay::input::pointer::RelativeMotionEvent;
                 use smithay::wayland::pointer_constraints::{with_pointer_constraint, PointerConstraint};
                 let pointer = self.seat.get_pointer().unwrap();
-                let under = if self.lock.is_some() { None } else { self.surface_under(self.pointer_loc) };
+                let under = if self.ext_lock.is_some() {
+                    self.lock_surface_under(self.pointer_loc)
+                } else if self.lock.is_some() {
+                    None
+                } else {
+                    self.surface_under(self.pointer_loc)
+                };
                 // games and 3D apps lock the pointer: motion goes out as relative only
                 let mut locked = false;
                 let mut confined = false;
@@ -434,6 +440,13 @@ impl Nan {
                 self.pointer_to(pos, event.time_msec());
             }
             InputEvent::PointerButton { .. } | InputEvent::PointerAxis { .. } if self.lock.is_some() => {}
+            // a lock client holds the session: its surface gets the clicks, nothing else
+            InputEvent::PointerButton { event, .. } if self.ext_lock.is_some() => {
+                let pointer = self.seat.get_pointer().unwrap();
+                let serial = SERIAL_COUNTER.next_serial();
+                pointer.button(self, &ButtonEvent { button: event.button_code(), state: event.state(), serial, time: event.time_msec() });
+                pointer.frame(self);
+            }
             InputEvent::GestureSwipeBegin { event, .. } => {
                 self.gesture = Some((event.fingers(), 0.0, 0.0));
             }
@@ -585,7 +598,7 @@ impl Nan {
             InputEvent::PointerAxis { event, .. } => {
                 // over the bar: the wheel turns the volume or walks the workspaces
                 let v = event.amount_v120(Axis::Vertical).map(|v| v * 15.0 / 120.0).or_else(|| event.amount(Axis::Vertical)).unwrap_or(0.0);
-                if self.bar_scroll(v) || (v != 0.0 && (self.image_wheel(v, self.seat.get_keyboard().is_some_and(|k| k.modifier_state().ctrl)) || self.editor_wheel(v) || self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v) || self.calendar_wheel(v) || self.drawer_wheel(v) || self.desk_wheel(v))) {
+                if !self.locked() && self.bar_scroll(v) || (!self.locked() && v != 0.0 && (self.image_wheel(v, self.seat.get_keyboard().is_some_and(|k| k.modifier_state().ctrl)) || self.editor_wheel(v) || self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v) || self.calendar_wheel(v) || self.drawer_wheel(v) || self.desk_wheel(v))) {
                     return;
                 }
                 let source = event.source();
@@ -641,6 +654,10 @@ impl Nan {
                     } else {
                         FilterResult::Intercept(Action::Focus(0))
                     };
+                }
+                // a lock client gets every other key, untouched
+                if state.ext_lock.is_some() {
+                    return FilterResult::Forward;
                 }
                 if state.color_pick && state.lock.is_none() {
                     if pressed && handle.modified_sym() == Keysym::Escape {
@@ -933,7 +950,13 @@ impl Nan {
         }
         let pointer = self.seat.get_pointer().unwrap();
         // the file manager panel hides what is under it (and takes drops itself)
-        let under = if self.lock.is_some() || self.drag.is_some() || self.over_files_panel(pos) { None } else { self.surface_under(pos) };
+        let under = if self.ext_lock.is_some() {
+            self.lock_surface_under(pos)
+        } else if self.lock.is_some() || self.drag.is_some() || self.over_files_panel(pos) {
+            None
+        } else {
+            self.surface_under(pos)
+        };
         pointer.motion(
             self,
             under.clone(),

@@ -50,8 +50,9 @@ Kodda var, gerçek oturumda henüz denenmedi. Sorun çıkanları bildir, düzelt
 Bugün 40'a yakın protokol var; eksikler, uygulamaların "başka masaüstünde çalışıyor,
 burada çalışmıyor" dediği yerler:
 
-- [ ] **P1** `ext-session-lock-v1`: swaylock, hyprlock gibi dış kilit ekranları; kendi kilidimiz
-  de aynı yoldan geçsin (kilit çökerse oturum açık kalmasın, ekran kırmızı kilitli kalsın)
+- [x] **P1** `ext-session-lock-v1`: swaylock, hyprlock gibi dış kilit ekranları; kilit istemcisi
+  açmadan çökerse oturum açılmaz, NaNDE'nin kendi PAM kilidi devralır; `locked` ancak tüm ekranlar
+  boş çizildikten sonra gider
 - [ ] **P1** Kendi `xdg-desktop-portal` arka ucu (`nande-portal`): ekran paylaşımı PipeWire ile
   (pencere / ekran seçici NaNDE panelinde), ekran görüntüsü, renk seçici, `org.freedesktop.appearance`
   (koyu/açık tema, vurgu rengi), genel kısayollar (`GlobalShortcuts`). Bugün xdg-desktop-portal-wlr'a dayanıyoruz

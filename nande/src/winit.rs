@@ -107,6 +107,7 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
             }
 
             render::send_frames(state, si, &output);
+            state.lock_blanked(si);
             state.space.refresh();
             state.popups.cleanup();
             let _ = state.display_handle.flush_clients();

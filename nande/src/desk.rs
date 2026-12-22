@@ -498,7 +498,16 @@ impl Nan {
         // the day's passage: the calendar, with all of it
         if let Some(d) = crate::desktop::daily_rect(self, s.cols - self.drawer_widths(si).1, s.rows, left) {
             if col >= d.x && col < d.x + d.w && row >= d.y && row < d.y + d.h {
-                self.calendar = Some(crate::calendar::Calendar::open());
+                if row == d.y {
+                    // the heading folds or opens the card
+                    let open = !crate::desktop::card_open(self);
+                    self.config.general.daily_card = Some(open);
+                    if let Err(e) = crate::settings::set_bool("general.daily_card", open) {
+                        tracing::warn!("daily_card: {e}");
+                    }
+                } else {
+                    self.calendar = Some(crate::calendar::Calendar::open());
+                }
                 return true;
             }
         }

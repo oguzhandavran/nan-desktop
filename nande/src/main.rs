@@ -87,6 +87,7 @@ mod kanban;
 mod notes;
 mod clocks;
 mod drawers;
+mod sessionlock;
 mod graph;
 
 use std::time::Duration;
@@ -485,6 +486,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.recording_tick();
         state.files_tick();
         state.drawer_tick();
+        state.lock_watch();
         state.desk_tick();
         state.editor_tick();
         state.image_tick();

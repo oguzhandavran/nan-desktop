@@ -159,6 +159,9 @@ pub struct General {
     /// The day's passage from a book of daily readings, under the clock and
     /// in the calendar (default on when the book is there).
     pub daily: Option<bool>,
+    /// The passage card on the desktop: open (default) or folded to its
+    /// heading; a click on the heading switches.
+    pub daily_card: Option<bool>,
     /// That book: an epub with "January 1st" ... headings (default
     /// ~/.local/share/nande/daily.epub).
     pub daily_book: Option<String>,

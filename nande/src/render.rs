@@ -187,7 +187,7 @@ pub fn elements(
     let out = scene(state, si, renderer, layer, overlay, pointers);
     // the magnifier: everything scaled around the pointer, so what is under
     // the pointer stays under it and clicks land where they look
-    if state.zoom <= 1.0 || state.lock.is_some() || state.screen_at(state.pointer_loc) != Some(si) {
+    if state.zoom <= 1.0 || state.locked() || state.screen_at(state.pointer_loc) != Some(si) {
         return out;
     }
     let at: Point<i32, Physical> = (state.pointer_loc - state.screens[si].origin.to_f64()).to_physical(state.screens[si].scale).to_i32_round();
@@ -220,6 +220,18 @@ fn scene(
             let pos = (state.pointer_loc - origin.to_f64()).to_physical(scale).to_i32_round();
             out.extend(pointer_elements(state, renderer, p, pos, screen.scale));
         }
+    }
+
+    // a lock client holds the session: its surface, else black; nothing else
+    if let Some(l) = &state.ext_lock {
+        if let Some(ls) = l.surface_for(&screen.output) {
+            out.extend(
+                render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<_>>(renderer, ls.wl_surface(), (0, 0), scale, 1.0, Kind::Unspecified)
+                    .into_iter()
+                    .map(NanElement::Surface),
+            );
+        }
+        return out;
     }
 
     // the overview's (and alt+tab's) live windows sit in front of its panel
@@ -367,6 +379,9 @@ pub fn send_frames(state: &Nan, si: usize, output: &Output) {
         }
     }
     crate::layers::send_layer_frames(output, now);
+    if let Some(ls) = state.ext_lock.as_ref().and_then(|l| l.surface_for(output)) {
+        send_frames_surface_tree(ls.wl_surface(), output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));
+    }
     if let CursorImageStatus::Surface(s) = &state.cursor_status {
         if state.screen_at(state.pointer_loc) == Some(si) {
             send_frames_surface_tree(s, output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));

@@ -447,6 +447,16 @@ pub fn clock_rect(state: &Nan, cols: i32, rows: i32, left: i32) -> Option<CellRe
 /// Rows of the day's passage card under the clock.
 const CARD_H: i32 = 8;
 
+/// Is the passage card open (else folded to its heading line)?
+pub fn card_open(state: &Nan) -> bool {
+    state.config.general.daily_card != Some(false)
+}
+
+/// Rows the card takes: all of it, or the heading alone.
+fn card_h(state: &Nan) -> i32 {
+    if card_open(state) { CARD_H } else { 1 }
+}
+
 /// The day's passage, when it shows on the desktop.
 fn daily_today(state: &Nan) -> Option<&'static crate::daily::Entry> {
     if state.config.general.daily == Some(false) {
@@ -464,7 +474,8 @@ pub fn daily_rect(state: &Nan, cols: i32, rows: i32, left: i32) -> Option<CellRe
     let w = p.w.max(56).min(cols - left - 4);
     let x = (p.x + (p.w - w) / 2).max(left + 1);
     let y = c.y + c.h + 1;
-    (y + CARD_H < rows && w >= 30).then(|| CellRect::new(x, y, w, CARD_H))
+    let h = card_h(state);
+    (y + h < rows && w >= 30).then(|| CellRect::new(x, y, w, h))
 }
 
 /// The clock and the passage card together (for the graph to keep clear of).
@@ -488,7 +499,18 @@ fn daily_card(g: &mut Grid, r: CellRect, e: &crate::daily::Entry) {
     for x in r.x..end {
         g.put(x, r.y, '─', LINE);
     }
-    g.text(r.x + 2, r.y, &label, SUBTLE, Some(BG), end);
+    let x = g.text(r.x + 2, r.y, &label, SUBTLE, Some(BG), end);
+    // a click on the heading folds the card: − open, + folded (the title shows)
+    if r.h == 1 {
+        let room = (end - 6 - x).max(0) as usize;
+        let title: String = e.title.chars().take(room).collect();
+        if room > 4 {
+            g.text(x, r.y, &format!("{} ", title.to_lowercase()), ACCENT, Some(BG), end - 5);
+        }
+        g.text(end - 5, r.y, " + ", FAINT, Some(BG), end);
+        return;
+    }
+    g.text(end - 5, r.y, " − ", FAINT, Some(BG), end);
     let tw = (r.w - 4) as usize;
     let title: String = e.title.chars().take(tw).collect();
     g.text(r.x + 2, r.y + 1, &title, ACCENT, None, end);
@@ -522,7 +544,7 @@ fn clock_panel_rect(state: &Nan, cols: i32, rows: i32, left: i32) -> Option<Cell
     let x0 = if left > 0 { left + (cols - left - w) / 2 } else { (cols - w) / 2 };
     // with the passage card under it, the two are centred together
     let below = if daily_today(state).is_some() {
-        if clock_open(state) { CARD_H + 1 } else { CARD_H + 1 - h / 2 }
+        if clock_open(state) { card_h(state) + 1 } else { card_h(state) + 1 - h / 2 }
     } else {
         0
     };
