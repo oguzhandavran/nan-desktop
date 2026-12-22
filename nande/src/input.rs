@@ -1574,6 +1574,33 @@ impl Nan {
         use crate::net::{act, Op};
         let slot = self.net.clone();
         let Some(p) = self.net_panel.as_mut() else { return };
+        // a WPA-Enterprise sign-in: user name, then password
+        if let Some(e) = p.eap.as_mut() {
+            match sym {
+                Keysym::Escape => p.eap = None,
+                Keysym::Tab => e.ttls = !e.ttls,
+                Keysym::BackSpace => {
+                    e.text.pop();
+                }
+                Keysym::Return | Keysym::KP_Enter if e.identity.is_none() => {
+                    if !e.text.trim().is_empty() {
+                        e.identity = Some(std::mem::take(&mut e.text).trim().to_string());
+                    }
+                }
+                Keysym::Return | Keysym::KP_Enter => {
+                    let e = p.eap.take().unwrap();
+                    if !e.text.is_empty() {
+                        act(slot, Op::ConnectEap { ssid: e.ssid, identity: e.identity.unwrap_or_default(), password: e.text, ttls: e.ttls });
+                    }
+                }
+                _ => {
+                    if let Some(c) = ch.filter(|c| !c.is_control()) {
+                        e.text.push(c);
+                    }
+                }
+            }
+            return;
+        }
         // typing a Wi-Fi password
         if let Some((_, text)) = p.input.as_mut() {
             match sym {
@@ -1664,7 +1691,9 @@ impl Nan {
             Keysym::Return | Keysym::KP_Enter => {
                 if wifi {
                     if let Some(ap) = ap.filter(|a| !a.active) {
-                        if ap.secure && !ap.known {
+                        if ap.enterprise && !ap.known {
+                            p.eap = Some(crate::net::Eap { ssid: ap.ssid, ..Default::default() });
+                        } else if ap.secure && !ap.known {
                             p.input = Some((ap.ssid, String::new()));
                         } else {
                             act(slot, Op::Connect { ssid: ap.ssid, password: None, known: ap.known });
