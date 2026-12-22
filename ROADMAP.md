@@ -56,9 +56,9 @@ burada çalışmıyor" dediği yerler:
 - [ ] **P1** Kendi `xdg-desktop-portal` arka ucu (`nande-portal`): ekran paylaşımı PipeWire ile
   (pencere / ekran seçici NaNDE panelinde), ekran görüntüsü, renk seçici, `org.freedesktop.appearance`
   (koyu/açık tema, vurgu rengi), genel kısayollar (`GlobalShortcuts`). Bugün xdg-desktop-portal-wlr'a dayanıyoruz
-- [ ] **P1** `ext-image-copy-capture-v1` + `ext-image-capture-source-v1` (screencopy'nin yerini alan
+- [x] **P1** `ext-image-copy-capture-v1` + `ext-image-capture-source-v1` (screencopy'nin yerini alan
   standart), pencere bazında yakalama ile
-- [ ] **P1** `wlr-foreign-toplevel-management` ve `ext-workspace-v1`: waybar, nwg-panel, dock'lar
+- [x] **P1** `wlr-foreign-toplevel-management` ve `ext-workspace-v1`: waybar, nwg-panel, dock'lar
   pencereleri ve çalışma alanlarını görsün, yönetsin
 - [x] **P2** `wp-security-context-v1`: Flatpak/sandbox istemcileri ayrıcalıklı protokollere
   (screencopy, data-control, virtual-keyboard, output-management) erişemesin
