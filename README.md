@@ -197,6 +197,10 @@ per column, a `- ` per card). Arrows or hjkl pick, `H`/`L` move a card to the co
 space sends it to the next one, `J`/`K` reorder, `n` adds, enter edits, `x` deletes; the mouse
 drags cards between columns.
 
+Sticky notes (`mod+y` makes one) sit on the first screen's desktop, under the windows, kept in
+`~/.config/nande/notes.txt`. Click one to write in it (esc stops), drag its top strip to move
+it and its ◢ corner to size it; ● changes its colour, × deletes it.
+
 ### Default apps and file dialogs
 
 In a NaNDE session the built-in tools are the default apps: `nande-files.desktop`

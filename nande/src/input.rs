@@ -131,6 +131,9 @@ pub enum Action {
     RemindersKey(Keysym, Option<char>),
     Kanban,
     KanbanKey(Keysym, Option<char>),
+    /// mod+y: a new sticky note.
+    NewNote,
+    NoteKey(Keysym, Option<char>),
     Lock,
     /// A key typed on the lock screen (and whether ctrl is down: ctrl keys
     /// work the music player).
@@ -273,6 +276,7 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (false, Keysym::c) => Action::Calendar,
         (false, Keysym::r) => Action::Reminders,
         (true, Keysym::t) | (true, Keysym::T) => Action::Kanban,
+        (false, Keysym::y) => Action::NewNote,
         (false, Keysym::f) => Action::ToggleFloat,
         (true, Keysym::f) | (true, Keysym::F) => Action::Fullscreen,
         (false, Keysym::t) => Action::Monocle,
@@ -492,6 +496,8 @@ impl Nan {
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.bar_click(event.button_code()) => {}
             InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.notes_press(event.button_code()) => {}
+            InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.clock_click(event.button_code()) => {}
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.desk_click(event.button_code()) => {}
@@ -503,6 +509,7 @@ impl Nan {
                     self.files_press = None;
                     self.desk_release();
                     self.kanban_release();
+                    self.notes_release();
                     if self.overview_press.is_some() {
                         self.overview_release();
                     }
@@ -824,6 +831,15 @@ impl Nan {
                         FilterResult::Intercept(Action::Focus(0))
                     };
                 }
+                // writing in a sticky note: keys go there (shortcuts still work)
+                if state.notes.edit.is_some() && bound.is_none() && !state.modal_open() {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::NoteKey(typed, typed.key_char()))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
                 // 1-5 flip the dashboard's quick toggles
                 let digit = handle.modified_sym().key_char().and_then(|c| c.to_digit(10)).filter(|d| (1..=5).contains(d));
                 if let (true, None, Some(d)) = (state.dashboard, &bound, digit) {
@@ -894,6 +910,9 @@ impl Nan {
             self.files_drag_motion(pos);
         }
         self.desk_motion();
+        if self.notes.drag.is_some() {
+            self.notes_motion();
+        }
         let pointer = self.seat.get_pointer().unwrap();
         // the file manager panel hides what is under it (and takes drops itself)
         let under = if self.lock.is_some() || self.drag.is_some() || self.over_files_panel(pos) { None } else { self.surface_under(pos) };
@@ -1344,6 +1363,14 @@ impl Nan {
             }
             Action::Kanban => {
                 self.toggle_kanban();
+                return;
+            }
+            Action::NewNote => {
+                self.new_note();
+                return;
+            }
+            Action::NoteKey(sym, ch) => {
+                self.note_key(sym, ch);
                 return;
             }
             Action::KanbanKey(sym, ch) => {

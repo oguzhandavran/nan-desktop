@@ -84,6 +84,7 @@ mod desk;
 mod daily;
 mod reminders;
 mod kanban;
+mod notes;
 mod graph;
 
 use std::time::Duration;

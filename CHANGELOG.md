@@ -11,6 +11,10 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 
 ### Eklenenler
 
+- **Yapışkan notlar (`mod+y`):** ilk ekranın masaüstünde, pencerelerin altında renkli not
+  kartları (`~/.config/nande/notes.txt`). Tıklayınca yazılır (esc bitirir), üst şeritten
+  sürüklenir, ◢ köşesinden boyutlanır, ● renk değiştirir, × siler.
+
 - **Kanban yapılacaklar (`mod+shift+t`):** `~/.config/nande/kanban.md` (her sütun `## başlık`,
   her kart `- `) sütunları; oklar/hjkl seçer, H/L kartı yan sütuna, boşluk sonraki sütuna taşır,
   J/K sıralar, `n` yeni, enter düzenle, `x` sil; kartlar fareyle sütunlar arası sürüklenir.

@@ -650,6 +650,7 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "calendar" => Action::Calendar,
         "reminders" => Action::Reminders,
         "kanban" => Action::Kanban,
+        "note" => Action::NewNote,
         "weather" => Action::Weather,
         "wifi" => Action::Net(0),
         "bluetooth" => Action::Net(1),

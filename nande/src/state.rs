@@ -173,6 +173,8 @@ pub struct Nan {
     pub reminders: Option<crate::reminders::Panel>,
     /// mod+shift+t: the kanban to-do board.
     pub kanban: Option<crate::kanban::Board>,
+    /// Sticky notes on the first screen's desktop.
+    pub notes: crate::notes::Notes,
     /// When the reminders were last looked at (None: not yet).
     pub remind_last: Option<chrono::NaiveDateTime>,
     /// Clickable spans of the bar, filled while drawing: (screen, x0, x1, what).
@@ -436,6 +438,7 @@ impl Nan {
             calendar: None,
             reminders: None,
             kanban: None,
+            notes: crate::notes::Notes::load(),
             remind_last: None,
             bar_hits: Default::default(),
             tab_hits: Default::default(),

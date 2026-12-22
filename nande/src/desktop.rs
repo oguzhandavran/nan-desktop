@@ -65,6 +65,11 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         empty_workspace(&mut g, state, screen.workspace, clock_left(state, si));
     }
 
+    // sticky notes, on the first screen's desktop (windows cover them)
+    if si == 0 {
+        state.notes.draw(&mut g);
+    }
+
     for t in screen.tiles.iter().filter(|t| !t.floating && !t.fullscreen) {
         let f = t.frame;
         g.fill(f.inner(), ' ', BG, BG);
