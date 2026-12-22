@@ -930,6 +930,9 @@ impl Nan {
         if keyboard.current_focus() != focus {
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         }
+        // task bars and workspace lists see the new state at once
+        self.sync_toplevels();
+        self.sync_workspaces();
     }
 
     /// A short message in the OSD box (layout changes and the like).

@@ -90,6 +90,9 @@ mod drawers;
 mod sessionlock;
 mod security;
 mod timing;
+mod toplevels;
+mod extworkspace;
+mod imagecopy;
 mod graph;
 
 use std::time::Duration;
@@ -484,6 +487,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state.outman_refresh();
         }
         state.sync_toplevel_list();
+        state.sync_toplevels();
+        state.sync_workspaces();
+        state.image_copy_tick();
         state.night_light_tick();
         state.recording_tick();
         state.files_tick();

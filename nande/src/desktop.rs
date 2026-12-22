@@ -165,10 +165,7 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
         let elsewhere = state.screens.iter().enumerate().any(|(j, s)| j != si && s.workspace == i);
         let urgent = state.ws_urgent(i);
         // "3" or "3:web" when the workspace has a name
-        let n = match state.config.general.workspace_names.get(i).filter(|s| !s.is_empty()) {
-            Some(name) => format!("{}:{}", i + 1, name),
-            None => (i + 1).to_string(),
-        };
+        let n = crate::extworkspace::label(&state.config.general.workspace_names, i);
         let (label, color) = if urgent && i != screen.workspace {
             (format!("!{n}!"), ORANGE)
         } else if i == screen.workspace {
