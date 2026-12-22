@@ -7,6 +7,7 @@ sudo install -Dm755 target/release/nandm /usr/local/bin/nandm
 sudo install -Dm755 target/release/nande /usr/local/bin/nande
 sudo install -Dm755 target/release/nanterm /usr/local/bin/nanterm
 sudo install -Dm644 nanterm/data/nanterm.desktop /usr/local/share/applications/nanterm.desktop
+sudo install -Dm644 nanterm/data/shell-integration.sh /usr/local/share/nanterm/shell-integration.sh
 sudo install -Dm644 dist/man/nande.1 /usr/local/share/man/man1/nande.1
 sudo install -Dm644 dist/man/nanterm.1 /usr/local/share/man/man1/nanterm.1
 sudo install -Dm755 nande/data/nande-session /usr/local/bin/nande-session

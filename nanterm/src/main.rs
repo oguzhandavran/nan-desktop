@@ -7,6 +7,7 @@ mod font;
 mod graphics;
 mod keys;
 mod panes;
+mod shell;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -22,7 +23,7 @@ use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::color::Colors;
-use alacritty_terminal::term::{Config, Term, TermMode};
+use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
 use alacritty_terminal::tty;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 
@@ -233,6 +234,8 @@ struct Pane {
     rect: Rect,
     /// columns, for the picture filter to fit pictures in
     cols: Arc<std::sync::atomic::AtomicUsize>,
+    /// shell integration: each command's exit code
+    marks: shell::Marks,
 }
 
 impl Pane {
@@ -374,7 +377,9 @@ impl App {
         let id = self.next_pane;
         self.next_pane += 1;
         let proxy = Proxy { id, tx: self.events.clone() };
-        let config = Config { scrolling_history: config::get().history.unwrap_or(10_000).min(200_000), ..Config::default() };
+        // OSC 52: programs may always copy; reading the clipboard only when allowed
+        let osc52 = if config::get().clipboard_read { Osc52::CopyPaste } else { Osc52::OnlyCopy };
+        let config = Config { scrolling_history: config::get().history.unwrap_or(10_000).min(200_000), osc52, ..Config::default() };
         let size = Size { cols: rect.cols.max(2), lines: rect.lines.max(1) };
         let term = Arc::new(FairMutex::new(Term::new(config, &size, proxy.clone())));
         let mut opts = opts.unwrap_or_else(|| tty::Options {
@@ -387,7 +392,8 @@ impl App {
             opts.working_directory = dir;
         }
         let cols = Arc::new(std::sync::atomic::AtomicUsize::new(size.cols));
-        let mut pane = Pane { term: term.clone(), pty: None, shell_pid: None, title: "nanterm".into(), rect, cols: cols.clone() };
+        let marks = shell::Marks::default();
+        let mut pane = Pane { term: term.clone(), pty: None, shell_pid: None, title: "nanterm".into(), rect, cols: cols.clone(), marks: marks.clone() };
         let pty = match tty::new(&opts, pane.window_size(&self.font), 0) {
             Ok(p) => p,
             Err(e) => {
@@ -396,7 +402,7 @@ impl App {
             }
         };
         pane.shell_pid = Some(pty.child().id());
-        let pty = match graphics::GfxPty::new(pty, cols) {
+        let pty = match graphics::GfxPty::new(pty, cols, marks) {
             Ok(p) => p,
             Err(e) => {
                 eprintln!("nanterm: pty: {e}");
@@ -691,6 +697,8 @@ impl App {
         let at = |row: usize, col: usize| (r.row + row) * self.cols + r.col + col;
         let fits = |row: usize, col: usize| row < r.lines && col < r.cols && r.row + row < self.lines && r.col + col < self.cols;
         let mut runs: HashMap<(usize, u32, u16), usize> = HashMap::new();
+        // rows holding a prompt mark, and its command's number
+        let mut prompts: Vec<(usize, usize)> = Vec::new();
         for ic in content.display_iter {
             let row = ic.point.line.0 + offset;
             let col = ic.point.column.0;
@@ -699,6 +707,9 @@ impl App {
             }
             let row = row as usize;
             let cell = ic.cell;
+            if let Some(n) = cell.zerowidth().and_then(shell::decode) {
+                prompts.push((row, n));
+            }
             if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
                 out[at(row, col)] = Look { c: ' ', fg: pal().fg, bg: u32::MAX, deco: 0, img: 0 };
                 continue;
@@ -750,6 +761,28 @@ impl App {
                 deco |= 4;
             }
             out[at(row, col)] = Look { c: cell.c, fg, bg, deco, img };
+        }
+        // each finished command's exit code at the right end of its prompt row
+        if !content.mode.contains(TermMode::ALT_SCREEN) && !prompts.is_empty() {
+            let marks = p.marks.lock().unwrap();
+            for (row, n) in prompts {
+                let Some(Some(code)) = marks.get(n) else { continue };
+                let (text, fg) = if *code == 0 { ("✓".to_string(), pal().ansi[2]) } else { (format!("✗ {code}"), pal().ansi[1]) };
+                let len = text.chars().count();
+                if r.cols < len + 2 {
+                    continue;
+                }
+                let start = r.cols - len - 1;
+                // only over empty cells: never hide what the prompt shows
+                let free = (start - 1..r.cols).all(|c| fits(row, c) && out[at(row, c)].c == ' ' && out[at(row, c)].img == 0);
+                if free {
+                    for (k, c) in text.chars().enumerate() {
+                        let l = &mut out[at(row, start + k)];
+                        l.c = c;
+                        l.fg = fg;
+                    }
+                }
+            }
         }
         // the cursor: solid in the focused pane, hollow elsewhere
         let cur = content.cursor;
@@ -1051,7 +1084,7 @@ impl App {
         }
         if let Ok(mut child) = cmd.stdin(std::process::Stdio::piped()).spawn() {
             if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(text.as_bytes());
+                let _ = stdin.write_all(shell::strip(text).as_bytes());
             }
             std::thread::spawn(move || {
                 let _ = child.wait();
@@ -1099,6 +1132,31 @@ impl App {
     // ── keys ──
 
     /// Tabs and splits. True when the key was one of them.
+    /// Scroll so the previous (older) or next prompt is at the top.
+    fn jump_prompt(&mut self, older: bool) {
+        let term = self.term();
+        let mut t = term.lock();
+        if t.mode().contains(TermMode::ALT_SCREEN) {
+            return;
+        }
+        let offset = t.grid().display_offset() as i32;
+        let top = -offset;
+        let (history, lines, cols) = (t.grid().history_size() as i32, t.screen_lines() as i32, t.columns());
+        let marked = |l: i32| {
+            let row = &t.grid()[Line(l)];
+            (0..cols).any(|c| row[Column(c)].zerowidth().and_then(shell::decode).is_some())
+        };
+        let target = if older { (-history..top).rev().find(|&l| marked(l)) } else { (top + 1..lines).find(|&l| marked(l)) };
+        let want = match target {
+            Some(l) => (-l).max(0),
+            None if older => return,
+            None => 0,
+        };
+        t.scroll_display(Scroll::Delta(want - offset));
+        drop(t);
+        self.request_redraw();
+    }
+
     fn layout_key(&mut self, sym: Keysym) -> bool {
         let m = self.mods;
         let keys = &config::get().keys;
@@ -1189,6 +1247,9 @@ impl App {
                     self.paste(&t);
                     return;
                 }
+                // shell integration: from prompt to prompt
+                Keysym::Z | Keysym::z => return self.jump_prompt(true),
+                Keysym::X | Keysym::x => return self.jump_prompt(false),
                 // a new window in the shell's current folder
                 Keysym::N | Keysym::n => {
                     let dir = self.cur().cwd();
