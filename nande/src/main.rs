@@ -1,6 +1,12 @@
 //! NaNDE: a Wayland desktop where everything but the apps is ASCII.
 
+mod about;
 mod account;
+mod firewall;
+mod power;
+mod syspage;
+mod users;
+mod vpn;
 mod annotate;
 mod brain;
 mod fingerprint;

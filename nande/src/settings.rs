@@ -33,6 +33,8 @@ pub enum Kind {
     Sys(&'static str),
     /// enter opens a list inside settings: "keys" or "autostart"
     Sub(&'static str),
+    /// enter does something: "report" copies the system report
+    Do(&'static str),
 }
 
 /// A list shown in place of the items.
@@ -45,6 +47,8 @@ pub enum Sub {
     Account { sel: usize, page: crate::account::Shared, input: Option<String>, parts: Vec<String> },
     /// CUPS: printers, then jobs; `adding` picks a device to add
     Printers { sel: usize, q: crate::printers::SharedQueue, adding: Option<usize> },
+    /// a system page (VPN, power, users...); `input` a question being answered
+    Sys { sel: usize, page: crate::syspage::Shared, input: Option<crate::syspage::Prompt> },
 }
 
 pub enum AutoRow {
@@ -64,12 +68,13 @@ impl Sub {
             }
             Sub::Printers { q, adding: Some(_), .. } => q.lock().unwrap().devices.as_ref().map_or(0, |d| d.len()),
             Sub::Account { .. } => 3,
+            Sub::Sys { page, .. } => page.lock().unwrap().rows().len(),
         }
     }
 
     pub fn sel(&mut self) -> &mut usize {
         match self {
-            Sub::Keys { sel, .. } | Sub::Autostart { sel, .. } | Sub::Printers { sel, .. } | Sub::Account { sel, .. } => sel,
+            Sub::Keys { sel, .. } | Sub::Autostart { sel, .. } | Sub::Printers { sel, .. } | Sub::Account { sel, .. } | Sub::Sys { sel, .. } => sel,
         }
     }
 }
@@ -123,9 +128,13 @@ pub const ITEMS: &[Item] = &[
     it("sound", "outputs and inputs", "", Kind::Open("sound"), ""),
     it("network", "wifi", "", Kind::Open("wifi"), ""),
     it("network", "bluetooth", "", Kind::Open("bluetooth"), ""),
+    it("network", "vpn", "", Kind::Sub("vpn"), ""),
+    it("network", "hotspot", "", Kind::Sub("hotspot"), ""),
+    it("network", "proxy", "", Kind::Sub("proxy"), ""),
     it("notifications", "do not disturb", "", Kind::Live("dnd"), ""),
     it("power", "power mode", "", Kind::Live("profile"), ""),
     it("power", "keep awake", "", Kind::Live("awake"), ""),
+    it("power", "battery & lid", "", Kind::Sub("power"), ""),
     it("power", "screen off after", "idle.screen_off", Kind::Int(300, 0, 7200, 60), "s"),
     it("power", "lock after", "idle.lock", Kind::Int(330, 0, 7200, 60), "s"),
     it("power", "suspend after", "idle.suspend", Kind::Int(900, 0, 14400, 300), "s"),
@@ -144,7 +153,10 @@ pub const ITEMS: &[Item] = &[
     it("date & region", "set time automatically", "", Kind::Sys("ntp"), ""),
     it("date & region", "system language", "", Kind::Sys("locale"), ""),
     it("account", "user account", "", Kind::Sub("account"), ""),
+    it("account", "other users", "", Kind::Sub("users"), ""),
     it("printers", "printers & jobs", "", Kind::Sub("printers"), ""),
+    it("security & sharing", "firewall", "", Kind::Sub("firewall"), ""),
+    it("security & sharing", "sharing", "", Kind::Sub("sharing"), ""),
     it("apps", "terminal", "general.terminal", Kind::Choice(&["kitty", "alacritty", "foot", "nanterm", "wezterm"], 0), ""),
     it("apps", "mount usb disks", "general.automount", Kind::Bool(true), ""),
     it("apps", "screenshot folder", "general.screenshot_dir", Kind::Text(""), ""),
@@ -152,12 +164,17 @@ pub const ITEMS: &[Item] = &[
     it("apps", "startup apps", "", Kind::Sub("autostart"), ""),
     it("about", "NaNDE", "", Kind::Info("version"), ""),
     it("about", "user", "", Kind::Info("host"), ""),
+    it("about", "system", "", Kind::Info("os"), ""),
     it("about", "kernel", "", Kind::Info("kernel"), ""),
+    it("about", "session", "", Kind::Info("session"), ""),
+    it("about", "computer", "", Kind::Info("machine"), ""),
     it("about", "processor", "", Kind::Info("cpu"), ""),
+    it("about", "graphics", "", Kind::Info("gpu"), ""),
     it("about", "memory", "", Kind::Info("memory"), ""),
     it("about", "disk", "", Kind::Info("disk"), ""),
     it("about", "uptime", "", Kind::Info("uptime"), ""),
     it("about", "config file", "", Kind::Info("config"), ""),
+    it("about", "system report", "", Kind::Do("report"), ""),
 ];
 
 pub struct Settings {
@@ -176,6 +193,8 @@ pub struct Settings {
     /// what a system command running on a thread said
     note: Arc<Mutex<Option<String>>>,
     pub sub: Option<Sub>,
+    /// when the system report was copied (the item says so for a while)
+    pub copied: Option<std::time::Instant>,
 }
 
 fn split(key: &str) -> (&str, &str) {
@@ -192,6 +211,7 @@ impl Settings {
         let s = Settings::from_doc(doc, error);
         crate::defaults::scan(s.defaults.clone());
         sys_read(s.sys.clone());
+        crate::about::start();
         s
     }
 
@@ -208,6 +228,7 @@ impl Settings {
             sys: Default::default(),
             note: Default::default(),
             sub: None,
+            copied: None,
         }
     }
 
@@ -217,6 +238,10 @@ impl Settings {
     }
 
     pub fn open_sub(&mut self, name: &str, modkey: crate::state::ModKey) {
+        if let Some(kind) = crate::syspage::Kind::from_name(name) {
+            self.sub = Some(Sub::Sys { sel: 0, page: crate::syspage::open(kind), input: None });
+            return;
+        }
         self.sub = Some(match name {
             "keys" => Sub::Keys { sel: 0, rows: crate::shortcuts::rows(&self.doc, modkey), capture: false, pending: None },
             "account" => {
@@ -315,6 +340,35 @@ impl Settings {
                         return true;
                     }
                     _ => {}
+                }
+                false
+            }
+            Sub::Sys { sel, page, input } => {
+                if let Some(q) = input.as_mut() {
+                    match sym {
+                        K::Escape => *input = None,
+                        K::BackSpace => {
+                            q.text.pop();
+                        }
+                        K::Tab if q.path => q.text = crate::editor::complete_path(&q.text),
+                        K::Return | K::KP_Enter => {
+                            let q = input.take().expect("a question");
+                            *input = crate::syspage::submit(page, q);
+                        }
+                        _ => {
+                            if let Some(c) = ch.filter(|c| !c.is_control()) {
+                                q.text.push(c);
+                            }
+                        }
+                    }
+                    return false;
+                }
+                *sel = (*sel).min(n.saturating_sub(1));
+                match sym {
+                    K::Escape | K::q => self.sub = None,
+                    K::Up | K::k => *sel = (*sel + n.max(1) - 1) % n.max(1),
+                    K::Down | K::j => *sel = (*sel + 1) % n.max(1),
+                    _ => *input = crate::syspage::key(page, *sel, sym, ch),
                 }
                 false
             }
@@ -537,6 +591,8 @@ impl Settings {
                 if s.is_empty() { "default".into() } else { s.into() }
             }
             Kind::Open(_) | Kind::Sub(_) => "open  >".into(),
+            Kind::Do(_) if self.copied.is_some_and(|t| t.elapsed().as_secs() < 5) => "copied to the clipboard".into(),
+            Kind::Do(_) => "copy  >".into(),
             Kind::Live(_) | Kind::Info(_) => String::new(),
             Kind::App(c) => match self.defaults.lock().unwrap().as_ref().map(|d| d[c].clone()) {
                 None => "looking...".into(),
@@ -613,7 +669,7 @@ impl Settings {
                 self.input = Some(cur.and_then(|v| v.as_str().map(String::from)).unwrap_or_default());
                 return false;
             }
-            Kind::Open(_) | Kind::Live(_) | Kind::Info(_) | Kind::Sub(_) => return false,
+            Kind::Open(_) | Kind::Live(_) | Kind::Info(_) | Kind::Sub(_) | Kind::Do(_) => return false,
             Kind::App(c) => {
                 let mut guard = self.defaults.lock().unwrap();
                 let Some(ch) = guard.as_mut().map(|d| &mut d[c]) else { return false };
@@ -822,6 +878,12 @@ impl Nan {
                 return;
             }
             (Kind::Info(_), Some(_)) => return,
+            (Kind::Do("report"), Some(_)) => {
+                s.copied = Some(std::time::Instant::now());
+                let text = self.system_report();
+                self.set_clipboard(text);
+                return;
+            }
             _ => {}
         }
         let changed = match sym {
@@ -1020,7 +1082,7 @@ impl Nan {
     pub fn info_value(&self, name: &str) -> String {
         let st = &self.stats;
         match name {
-            "version" => format!("{} (Wayland)", env!("CARGO_PKG_VERSION")),
+            "version" => format!("{} (smithay {})", env!("CARGO_PKG_VERSION"), crate::about::smithay_version()),
             "host" => st.user_host.clone(),
             "kernel" => st.kernel.clone(),
             "cpu" => cpu_name(),
@@ -1028,8 +1090,29 @@ impl Nan {
             "disk" => format!("{} of {} used", crate::stats::human(st.disk_used), crate::stats::human(st.disk_total)),
             "uptime" => crate::stats::uptime(st.uptime_s),
             "config" => crate::config::path().display().to_string(),
+            "session" => crate::about::session(),
+            "os" | "machine" | "gpu" => match crate::about::get() {
+                None => "...".into(),
+                Some(f) if name == "os" => f.os.clone(),
+                Some(f) if name == "machine" => f.machine.clone(),
+                Some(f) if f.gpus.is_empty() => "?".into(),
+                Some(f) => f.gpus.join(", "),
+            },
             _ => String::new(),
         }
+    }
+
+    /// The text "copy system report" puts on the clipboard.
+    pub fn system_report(&self) -> String {
+        let screens: Vec<String> = self
+            .screens
+            .iter()
+            .map(|s| {
+                let mode = s.output.current_mode().map(|m| format!("{}x{}@{}", m.size.w, m.size.h, (m.refresh as f64 / 1000.0).round())).unwrap_or_default();
+                format!("{} {mode} scale {}", s.output.name(), s.scale)
+            })
+            .collect();
+        crate::about::report(&self.stats, &cpu_name(), &screens)
     }
 }
 

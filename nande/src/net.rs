@@ -14,6 +14,8 @@ pub struct Ap {
     pub active: bool,
     /// A saved NetworkManager profile exists for it.
     pub known: bool,
+    /// WPA-Enterprise (802.1X): asks for a user name as well as a password.
+    pub enterprise: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -101,6 +103,8 @@ pub enum Op {
     WifiPower(bool),
     WifiRescan,
     Connect { ssid: String, password: Option<String>, known: bool },
+    /// A WPA-Enterprise network: PEAP or TTLS with a user name and password.
+    ConnectEap { ssid: String, identity: String, password: String, ttls: bool },
     Disconnect(String),
     Forget(String),
     /// Bring a saved connection (a VPN) up.
@@ -120,7 +124,7 @@ pub enum Op {
     AudioMove { stream: String, sink: String },
 }
 
-fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
+pub fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
     match Command::new(cmd).args(args).output() {
         Ok(o) if o.status.success() => Ok(String::from_utf8_lossy(&o.stdout).into_owned()),
         Ok(o) => {
@@ -140,14 +144,28 @@ fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
     }
 }
 
-fn have(cmd: &str) -> bool {
+/// The nmcli line that saves a WPA-Enterprise profile: PEAP with MSCHAPv2
+/// inside, or TTLS with PAP inside (what most universities and offices use).
+pub fn eap_profile(ssid: &str, identity: &str, password: &str, ttls: bool) -> Vec<String> {
+    let (eap, inner) = if ttls { ("ttls", "pap") } else { ("peap", "mschapv2") };
+    [
+        "nmcli", "connection", "add", "type", "wifi", "con-name", ssid, "ssid", ssid,
+        "wifi-sec.key-mgmt", "wpa-eap", "802-1x.eap", eap, "802-1x.phase2-auth", inner,
+        "802-1x.identity", identity, "802-1x.password", password,
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+pub fn have(cmd: &str) -> bool {
     std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
         .unwrap_or(false)
 }
 
 /// Split one `nmcli -t` line on unescaped ':' and unescape `\:` / `\\`.
-fn nm_fields(line: &str) -> Vec<String> {
+pub fn nm_fields(line: &str) -> Vec<String> {
     let mut out = vec![String::new()];
     let mut esc = false;
     for c in line.chars() {
@@ -205,6 +223,7 @@ fn read_status(has_nm: bool, has_bt: bool) -> (bool, Vec<Ap>, bool, Vec<BtDev>) 
                     secure: !f[3].is_empty() && f[3] != "--",
                     active: f[0] == "*",
                     known: known.contains(&f[1]),
+                    enterprise: f[3].contains("802.1X"),
                 };
                 // one row per SSID: keep the strongest / the one in use
                 match aps.iter_mut().find(|a: &&mut Ap| a.ssid == ap.ssid) {
@@ -423,7 +442,7 @@ pub fn act(slot: Slot, op: Op) {
         Op::WifiPower(true) => crate::i18n::t("turning wifi on").to_string(),
         Op::WifiPower(false) => crate::i18n::t("turning wifi off").to_string(),
         Op::WifiRescan => crate::i18n::t("scanning").to_string(),
-        Op::Connect { ssid, .. } => crate::i18n::tf("connecting to {}", &[ssid]),
+        Op::Connect { ssid, .. } | Op::ConnectEap { ssid, .. } => crate::i18n::tf("connecting to {}", &[ssid]),
         Op::Disconnect(s) => crate::i18n::tf("disconnecting {}", &[s]),
         Op::Up(s) => crate::i18n::tf("connecting {}", &[s]),
         Op::Forget(s) => crate::i18n::tf("forgetting {}", &[s]),
@@ -505,6 +524,15 @@ pub fn act(slot: Slot, op: Op) {
                 }
                 r.map(|_| crate::i18n::tf("connected to {}", &[&ssid]))
             }
+            Op::ConnectEap { ssid, identity, password, ttls } => {
+                let add = eap_profile(&ssid, &identity, &password, ttls);
+                let a: Vec<&str> = add.iter().map(String::as_str).collect();
+                let r = run(a[0], &a[1..]).and_then(|_| run("nmcli", &["connection", "up", "id", &ssid]));
+                if r.is_err() {
+                    let _ = run("nmcli", &["connection", "delete", "id", &ssid]);
+                }
+                r.map(|_| crate::i18n::tf("connected to {}", &[&ssid]))
+            }
             Op::Disconnect(ssid) => run("nmcli", &["connection", "down", "id", &ssid]).map(|_| format!("{ssid} disconnected")),
             Op::Forget(ssid) => run("nmcli", &["connection", "delete", "id", &ssid]).map(|_| format!("{ssid} forgotten")),
             Op::Up(name) => run("nmcli", &["connection", "up", "id", &name]).map(|_| format!("{name} connected")),
@@ -576,6 +604,19 @@ pub struct Panel {
     pub sel: usize,
     /// Typing a Wi-Fi password: (ssid, text).
     pub input: Option<(String, String)>,
+    /// Signing in to a WPA-Enterprise network.
+    pub eap: Option<Eap>,
+}
+
+/// The two questions a WPA-Enterprise network asks: user name, then password.
+#[derive(Default)]
+pub struct Eap {
+    pub ssid: String,
+    /// TTLS instead of PEAP (tab switches)
+    pub ttls: bool,
+    /// set once the user name is entered; `text` is the password then
+    pub identity: Option<String>,
+    pub text: String,
 }
 
 /// Signal strength as 1..=4 ticks.

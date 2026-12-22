@@ -1153,6 +1153,56 @@ fn settings_sub(g: &mut Grid, r: CellRect, left: i32, right: i32, sub: &crate::s
             };
             crate::ui::hint(g, r, hint);
         }
+        Sub::Sys { sel, page, input } => {
+            use crate::syspage::Tone;
+            let p = page.lock().unwrap();
+            g.text(left, r.y + 2, t(p.kind.title()), ACCENT, None, right);
+            let list = p.rows();
+            if list.is_empty() {
+                g.text(left, top, t(p.empty()), MID, None, right);
+            }
+            let label_w = 24;
+            let sel = (*sel).min(list.len().saturating_sub(1));
+            let first = crate::ui::scroll(list.len(), rows, sel);
+            for (k, row) in list.iter().enumerate().skip(first).take(rows) {
+                let y = top + (k - first) as i32;
+                let on = k == sel;
+                hits.push((CellRect::new(left - 1, y, right - left + 2, 1), k, false));
+                if on {
+                    g.fill(CellRect::new(left - 1, y, right - left + 2, 1), ' ', BG, FG);
+                }
+                let bg = if on { Some(FG) } else { None };
+                g.text(left, y, &row.label, if on { BG } else { FG }, bg, left + label_w);
+                let vx = if row.label.is_empty() { left } else { left + label_w + 1 };
+                let c = match row.tone {
+                    _ if on => BG,
+                    Tone::Normal => FG,
+                    Tone::Choice | Tone::On => ACCENT,
+                    Tone::Off | Tone::Dim => MID,
+                    Tone::Warn => crate::desktop::ORANGE,
+                };
+                let shown = match row.tone {
+                    Tone::Choice => format!("< {} >", row.value),
+                    Tone::On => format!("[x] {}", row.value),
+                    Tone::Off => format!("[ ] {}", row.value),
+                    _ => row.value.clone(),
+                };
+                g.text(vx, y, &shown, c, bg, right);
+            }
+            if let Some((msg, bad)) = &p.msg {
+                g.text(left, r.y + r.h - 3, msg, if *bad { crate::desktop::ORANGE } else { ACCENT }, None, right);
+            }
+            if let Some(q) = input {
+                let y = r.y + r.h - 2;
+                let shown = if q.secret { "•".repeat(q.text.chars().count()) } else { q.text.clone() };
+                let x = g.text(left, y, &q.label, ACCENT, None, right);
+                let x = g.text(x, y, &shown, FG, None, right);
+                g.put_bg(x.min(right), y, ' ', BG, ACCENT);
+                crate::ui::hint(g, r, if q.path { "enter ok  tab complete  esc cancel" } else { "enter ok  esc cancel" });
+            } else {
+                crate::ui::hint(g, r, crate::syspage::hint(p.kind));
+            }
+        }
         Sub::Account { sel, page, input, parts } => {
             let p = page.lock().unwrap();
             g.text(left, r.y + 2, t("user account"), ACCENT, None, right);
@@ -2666,7 +2716,16 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
     // status / password line
     let y = r.y + r.h - 3;
     crate::ui::rule(g, r, y);
-    if let Some((ssid, text)) = &p.input {
+    if let Some(e) = &p.eap {
+        let method = if e.ttls { "TTLS" } else { "PEAP" };
+        let (label, shown) = match &e.identity {
+            None => (crate::i18n::tf("{} user name for {}: ", &[method, &e.ssid]), e.text.clone()),
+            Some(id) => (crate::i18n::tf("password for {} at {}: ", &[id, &e.ssid]), "*".repeat(e.text.chars().count())),
+        };
+        let x = g.text(left, y + 1, &label, FG, None, right);
+        let x = g.text(x, y + 1, &shown, ACCENT, None, right);
+        g.put_bg(x, y + 1, ' ', BG, ACCENT);
+    } else if let Some((ssid, text)) = &p.input {
         let x = g.text(left, y + 1, &crate::i18n::tf("password for {}: ", &[&ssid.to_string()]), FG, None, right);
         let x = g.text(x, y + 1, &"*".repeat(text.chars().count()), ACCENT, None, right);
         g.put_bg(x, y + 1, ' ', BG, ACCENT);
@@ -2681,7 +2740,13 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
         let x = g.text(x, y + 1, crate::i18n::t(if on { "on" } else { "off" }), if on { GREEN } else { MID }, None, right);
         g.text(x, y + 1, crate::i18n::t("   v toggle"), MID, None, right);
     }
-    let hint = if p.input.is_some() { " enter connect  esc cancel " } else { hint };
+    let hint = if p.eap.is_some() {
+        " enter next  tab PEAP/TTLS  esc cancel "
+    } else if p.input.is_some() {
+        " enter connect  esc cancel "
+    } else {
+        hint
+    };
     crate::ui::hint(g, r, hint);
 }
 

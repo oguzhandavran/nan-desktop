@@ -1,44 +1,57 @@
-//! Power profiles through power-profiles-daemon (`powerprofilesctl`):
-//! performance, balanced, power-saver. Read and set on a thread so the
-//! compositor never waits on D-Bus.
+//! Power profiles through power-profiles-daemon over D-Bus: performance,
+//! balanced, power-saver. Read and set on a thread so the compositor never
+//! waits on D-Bus.
 
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, Debug, PartialEq)]
 pub struct Profiles {
     /// The active profile, "" when unknown or no daemon.
     pub active: String,
     /// Offered profiles, in the daemon's order.
     pub all: Vec<String>,
+    /// Why performance is held back ("lap-detected", "high-operating-temperature"), "" when it is not.
+    pub degraded: String,
 }
 
 pub type Slot = Arc<Mutex<Profiles>>;
 
-fn read() -> Option<Profiles> {
-    let out = Command::new("powerprofilesctl").arg("list").output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    Some(parse(&String::from_utf8_lossy(&out.stdout)))
+/// The daemon's object: the current name first, then the old one (before 0.20).
+fn proxy(conn: &zbus::blocking::Connection) -> Option<zbus::blocking::Proxy<'static>> {
+    [
+        ("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
+        ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"),
+    ]
+    .into_iter()
+    .find_map(|(name, path)| {
+        let p = zbus::blocking::Proxy::new(conn, name, path, name).ok()?;
+        p.get_property::<String>("ActiveProfile").ok().map(|_| p)
+    })
 }
 
-/// `powerprofilesctl list`: "* performance:" marks the active one.
-pub fn parse(text: &str) -> Profiles {
-    let mut p = Profiles::default();
-    for line in text.lines() {
-        let active = line.starts_with('*');
-        let name = line.trim_start_matches('*').trim();
-        if line.starts_with("    ") || !name.ends_with(':') {
-            continue;
-        }
-        let name = name.trim_end_matches(':').to_string();
-        if active {
-            p.active = name.clone();
-        }
-        p.all.push(name);
-    }
-    p
+pub fn read() -> Option<Profiles> {
+    let conn = zbus::blocking::Connection::system().ok()?;
+    let p = proxy(&conn)?;
+    let list: Vec<std::collections::HashMap<String, zbus::zvariant::OwnedValue>> = p.get_property("Profiles").ok()?;
+    let all = list.iter().filter_map(|m| String::try_from(m.get("Profile")?.try_clone().ok()?).ok()).collect();
+    Some(Profiles {
+        active: p.get_property("ActiveProfile").ok()?,
+        all,
+        degraded: p.get_property("PerformanceDegraded").unwrap_or_default(),
+    })
+}
+
+pub fn set(name: &str) -> Result<(), String> {
+    let conn = zbus::blocking::Connection::system().map_err(|e| e.to_string())?;
+    let p = proxy(&conn).ok_or_else(|| crate::i18n::t("needs power-profiles-daemon").to_string())?;
+    p.set_property("ActiveProfile", name).map_err(|e| e.to_string())
+}
+
+/// The profile `dir` steps away from the active one, wrapping around.
+pub fn next(p: &Profiles, dir: i64) -> Option<&String> {
+    let n = p.all.len().max(1) as i64;
+    let at = p.all.iter().position(|x| *x == p.active).unwrap_or(0) as i64;
+    p.all.get((at + dir).rem_euclid(n) as usize)
 }
 
 /// Refresh in the background.
@@ -54,10 +67,8 @@ pub fn refresh(slot: Slot) {
 pub fn step(slot: Slot, dir: i64) {
     std::thread::spawn(move || {
         let Some(p) = read() else { return };
-        let n = p.all.len().max(1) as i64;
-        let at = p.all.iter().position(|x| *x == p.active).unwrap_or(0) as i64;
-        if let Some(next) = p.all.get((at + dir).rem_euclid(n) as usize) {
-            let _ = Command::new("powerprofilesctl").args(["set", next]).status();
+        if let Some(Err(e)) = next(&p, dir).map(|n| set(n)) {
+            tracing::warn!("power profile: {e}");
         }
         if let Some(p) = read() {
             *slot.lock().unwrap() = p;
@@ -67,24 +78,25 @@ pub fn step(slot: Slot, dir: i64) {
 
 /// Switch to the profile after the active one, then refresh.
 pub fn cycle(slot: Slot) {
-    std::thread::spawn(move || {
-        let Some(p) = read() else { return };
-        let i = p.all.iter().position(|n| *n == p.active).map(|i| (i + 1) % p.all.len().max(1)).unwrap_or(0);
-        if let Some(next) = p.all.get(i) {
-            let _ = Command::new("powerprofilesctl").args(["set", next]).status();
-        }
-        if let Some(p) = read() {
-            *slot.lock().unwrap() = p;
-        }
-    });
+    step(slot, 1);
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn parses_list() {
-        let p = super::parse("* performance:\n    CpuDriver:\tintel_pstate\n\n  balanced:\n    CpuDriver:\tx\n\n  power-saver:\n");
-        assert_eq!(p.active, "performance");
-        assert_eq!(p.all, ["performance", "balanced", "power-saver"]);
+    fn steps_wrap() {
+        let p = Profiles { active: "performance".into(), all: vec!["power-saver".into(), "balanced".into(), "performance".into()], degraded: String::new() };
+        assert_eq!(next(&p, 1).unwrap(), "power-saver");
+        assert_eq!(next(&p, -1).unwrap(), "balanced");
+    }
+
+    #[test]
+    fn reads_the_daemon_when_there_is_one() {
+        // read only; on a machine without the daemon this is None
+        if let Some(p) = read() {
+            assert!(p.all.contains(&p.active), "{p:?}");
+        }
     }
 }
