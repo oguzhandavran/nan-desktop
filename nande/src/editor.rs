@@ -10,6 +10,10 @@ use smithay::input::keyboard::Keysym;
 use crate::grid::CellRect;
 use crate::state::Nan;
 
+mod fold;
+mod multi;
+pub use multi::Caret;
+
 const TAB: usize = 4;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const UNDO_MAX: usize = 300;
@@ -85,6 +89,10 @@ pub struct Editor {
     pub wrap: bool,
     /// spaces as ·, tabs as →, trailing blanks marked (ctrl+.)
     pub show_ws: bool,
+    /// cursors besides the main one
+    pub extra: Vec<Caret>,
+    /// folded blocks: the line that stays and the last one hidden
+    pub folds: Vec<(usize, usize)>,
 }
 
 /// Display width of the first `col` chars of a line (tabs to the next stop).
@@ -183,6 +191,8 @@ impl Editor {
             open_request: None,
             wrap: false,
             show_ws: false,
+            extra: Vec::new(),
+            folds: Vec::new(),
         }
     }
 
@@ -254,6 +264,9 @@ impl Editor {
     }
 
     fn after_jump(&mut self) {
+        // other cursors and folds do not survive undo
+        self.extra.clear();
+        self.folds.clear();
         self.cur.0 = self.cur.0.min(self.lines.len() - 1);
         self.cur.1 = self.cur.1.min(len(&self.lines[self.cur.0]));
         self.anchor = None;
@@ -406,7 +419,7 @@ impl Editor {
         text + "\n"
     }
 
-    /// ctrl+d: the line (or the selection) once more.
+    /// ctrl+shift+d: the line (or the selection) once more.
     pub fn duplicate(&mut self) {
         if let Some(t) = self.selected_text() {
             let end = self.selection().map(|s| s.1).unwrap_or(self.cur);
@@ -490,7 +503,14 @@ impl Editor {
     }
 
     fn vertical(&mut self, rows: isize, select: bool) {
-        let r = (self.cur.0 as isize + rows).clamp(0, self.lines.len() as isize - 1) as usize;
+        // one shown line at a time: folded lines are stepped over
+        let mut r = self.cur.0;
+        for _ in 0..rows.unsigned_abs() {
+            match self.visible_step(r, rows > 0) {
+                Some(k) => r = k,
+                None => break,
+            }
+        }
         let c = col_at(&self.lines[r], self.want);
         self.go((r, c), select, true);
     }
@@ -498,6 +518,9 @@ impl Editor {
     /// Put the cursor at a cell of the text area (a click).
     /// Screen rows line `r` takes: one, or more when wrapping.
     pub fn height(&self, r: usize, cols: usize) -> usize {
+        if self.hidden(r) {
+            return 0;
+        }
         if !self.wrap {
             return 1;
         }
@@ -505,22 +528,29 @@ impl Editor {
         w / cols.max(1) + 1
     }
 
-    pub fn click(&mut self, row: usize, x: usize, select: bool) {
-        if self.wrap {
-            let cols = self.cols.get().max(1);
-            let mut row = row;
-            let mut r = self.top;
-            while r + 1 < self.lines.len() && row >= self.height(r, cols) {
-                row -= self.height(r, cols);
-                r += 1;
-            }
-            let c = col_at(&self.lines[r], row.min(self.height(r, cols) - 1) * cols + x);
-            self.go((r, c), select, false);
+    /// The text position under a cell of the text area.
+    fn at_cell(&self, row: usize, x: usize) -> Pos {
+        let cols = self.cols.get().max(1);
+        let mut row = row;
+        let mut r = self.top;
+        // hidden lines take no rows, wrapped ones take several
+        while r + 1 < self.lines.len() && row >= self.height(r, cols) {
+            row -= self.height(r, cols);
+            r += 1;
+        }
+        let x = if self.wrap { row.min(self.height(r, cols).max(1) - 1) * cols + x } else { self.left + x };
+        (r, col_at(&self.lines[r], x))
+    }
+
+    /// A click: the cursor goes there; with alt a cursor is added (or taken away).
+    pub fn click(&mut self, row: usize, x: usize, select: bool, alt: bool) {
+        let p = self.at_cell(row, x);
+        if alt {
+            self.toggle_caret(p);
             return;
         }
-        let r = (self.top + row).min(self.lines.len() - 1);
-        let c = col_at(&self.lines[r], self.left + x);
-        self.go((r, c), select, false);
+        self.extra.clear();
+        self.go(p, select, false);
     }
 
     pub fn scroll(&mut self, by: isize) {
@@ -531,22 +561,27 @@ impl Editor {
     /// Keep the cursor on screen.
     pub fn follow(&mut self, rows: usize, cols: usize) {
         let rows = rows.max(1);
-        if self.wrap {
-            self.left = 0;
+        if self.wrap || !self.folds.is_empty() {
             let cols = cols.max(4);
             if self.cur.0 < self.top {
                 self.top = self.cur.0;
             }
+            // a top line inside a fold shows as its fold's first line
+            while self.top > 0 && self.hidden(self.top) {
+                self.top -= 1;
+            }
             // rows down to the cursor's own row of its line
-            let at = disp(&self.lines[self.cur.0], self.cur.1) / cols;
+            let at = if self.wrap { disp(&self.lines[self.cur.0], self.cur.1) / cols } else { 0 };
             let mut used: usize = (self.top..self.cur.0).map(|r| self.height(r, cols)).sum::<usize>() + at + 1;
             while used > rows && self.top < self.cur.0 {
                 used -= self.height(self.top, cols);
                 self.top += 1;
             }
-            return;
-        }
-        if self.cur.0 < self.top {
+            if self.wrap {
+                self.left = 0;
+                return;
+            }
+        } else if self.cur.0 < self.top {
             self.top = self.cur.0;
         } else if self.cur.0 >= self.top + rows {
             self.top = self.cur.0 + 1 - rows;
@@ -659,10 +694,147 @@ impl Editor {
 
     /// A key. Returns false when the editor should close. Clipboard text
     /// to set comes back in `copy`; `paste` is the clipboard's text.
-    pub fn key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool, shift: bool, paste: Option<&str>, copy: &mut Option<String>) -> bool {
+    #[allow(clippy::too_many_arguments)]
+    pub fn key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool, shift: bool, alt: bool, paste: Option<&str>, copy: &mut Option<String>) -> bool {
         if self.prompt.is_some() {
             self.prompt_key(sym, ch, shift);
+            self.reveal();
             return true;
+        }
+        let (row, before, many) = (self.cur.0, self.lines.len(), !self.extra.is_empty());
+        let keep = self.edit_key(sym, ch, ctrl, shift, alt, paste, copy);
+        if many && self.lines.len() != before {
+            // edits at many places: line numbers of folds are not worth guessing
+            self.folds.clear();
+        }
+        self.folds_after_edit(row, before);
+        keep
+    }
+
+    /// Arrow keys, home and end (ctrl: by word, to the file's ends) for
+    /// the main cursor. False for other keys.
+    fn move_key(&mut self, sym: Keysym, ctrl: bool, shift: bool) -> bool {
+        match (sym, ctrl) {
+            (Keysym::Left, true) => self.go(self.word_left(self.cur), shift, false),
+            (Keysym::Right, true) => self.go(self.word_right(self.cur), shift, false),
+            (Keysym::Home, true) => self.go((0, 0), shift, false),
+            (Keysym::End, true) => {
+                let last = self.lines.len() - 1;
+                self.go((last, len(&self.lines[last])), shift, false);
+            }
+            (Keysym::Left, false) => {
+                let to = match self.selection() {
+                    Some((a, _)) if !shift => a,
+                    _ => self.step_left(self.cur),
+                };
+                self.go(to, shift, false);
+            }
+            (Keysym::Right, false) => {
+                let to = match self.selection() {
+                    Some((_, b)) if !shift => b,
+                    _ => self.step_right(self.cur),
+                };
+                self.go(to, shift, false);
+            }
+            (Keysym::Up, false) => self.vertical(-1, shift),
+            (Keysym::Down, false) => self.vertical(1, shift),
+            (Keysym::Home, false) => {
+                // first the indent's end, then the line's start
+                let line = &self.lines[self.cur.0];
+                let indent = line.chars().take_while(|c| c.is_whitespace()).count();
+                let c = if self.cur.1 == indent { 0 } else { indent };
+                self.go((self.cur.0, c), shift, false);
+            }
+            (Keysym::End, false) => self.go((self.cur.0, len(&self.lines[self.cur.0])), shift, false),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Keys that work with many cursors; true when handled here.
+    fn multi_key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool, shift: bool, paste: Option<&str>, copy: &mut Option<String>) -> bool {
+        if matches!(sym, Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down | Keysym::Home | Keysym::End) && !(ctrl && matches!(sym, Keysym::Up | Keysym::Down)) {
+            self.each_caret(|e| {
+                e.move_key(sym, ctrl, shift);
+            });
+            self.last_edit = None;
+            return true;
+        }
+        if ctrl {
+            match sym {
+                Keysym::c => *copy = self.selected_all(),
+                Keysym::x => {
+                    *copy = self.selected_all();
+                    self.edit_all(EditKind::Other, |_, _, c| c.selection().map(|(a, b)| (a, b, String::new())));
+                }
+                Keysym::v => {
+                    if let Some(t) = paste.filter(|t| !t.is_empty()) {
+                        self.insert_all(t);
+                        self.last_edit = None;
+                    }
+                }
+                Keysym::BackSpace => self.backspace_all(true),
+                Keysym::Delete => self.delete_all(true),
+                _ => return false,
+            }
+            return true;
+        }
+        match sym {
+            Keysym::Escape => {
+                self.extra.clear();
+                self.anchor = None;
+            }
+            Keysym::Return | Keysym::KP_Enter => self.newline_all(),
+            Keysym::BackSpace => self.backspace_all(false),
+            Keysym::Delete => self.delete_all(false),
+            Keysym::Tab => self.tab_all(),
+            _ => match ch.filter(|c| !c.is_control()) {
+                Some(c) => self.insert_all(&c.to_string()),
+                None => return false,
+            },
+        }
+        true
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn edit_key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool, shift: bool, alt: bool, paste: Option<&str>, copy: &mut Option<String>) -> bool {
+        // folding: ctrl+shift+[ / ], F9 toggles, shift+F9 opens all
+        let handled = match sym {
+            Keysym::braceleft | Keysym::bracketleft if ctrl && shift => {
+                self.fold();
+                true
+            }
+            Keysym::braceright | Keysym::bracketright if ctrl && shift => self.unfold() || true,
+            Keysym::F9 if shift => {
+                self.folds.clear();
+                true
+            }
+            Keysym::F9 => {
+                self.toggle_fold();
+                true
+            }
+            // alt+shift+up/down: a cursor more in the same column
+            Keysym::Up | Keysym::Down if alt && shift && !ctrl => {
+                self.add_caret_vertical(sym == Keysym::Down);
+                true
+            }
+            Keysym::d | Keysym::D if ctrl && !shift => {
+                self.add_next_match();
+                true
+            }
+            _ => false,
+        };
+        if handled {
+            return true;
+        }
+        if !self.extra.is_empty() {
+            if self.multi_key(sym, ch, ctrl, shift, paste, copy) {
+                return true;
+            }
+            // anything else is for one cursor; saving and undo keep them for now
+            if !(ctrl && matches!(sym, Keysym::s | Keysym::S | Keysym::z | Keysym::Z | Keysym::y | Keysym::Up | Keysym::Down)) {
+                self.extra.clear();
+            }
         }
         let rows = self.rows.get().max(1) as isize;
         if ctrl {
@@ -695,7 +867,7 @@ impl Editor {
                     }
                 }
                 Keysym::k => *copy = Some(self.cut_line()),
-                Keysym::d => self.duplicate(),
+                Keysym::d | Keysym::D => self.duplicate(),
                 Keysym::f => {
                     let seed = self.selected_text().filter(|t| !t.contains('\n')).unwrap_or_else(|| self.find.clone());
                     self.prompt = Some(Prompt::Find(seed));
@@ -723,13 +895,9 @@ impl Editor {
                     }
                 }
                 Keysym::q | Keysym::w => return self.close_request(),
-                Keysym::Home => self.go((0, 0), shift, false),
-                Keysym::End => {
-                    let last = self.lines.len() - 1;
-                    self.go((last, len(&self.lines[last])), shift, false);
+                Keysym::Home | Keysym::End | Keysym::Left | Keysym::Right => {
+                    self.move_key(sym, true, shift);
                 }
-                Keysym::Left => self.go(self.word_left(self.cur), shift, false),
-                Keysym::Right => self.go(self.word_right(self.cur), shift, false),
                 Keysym::BackSpace => self.backspace(true),
                 Keysym::Delete => self.delete(true),
                 Keysym::Up => self.scroll(-1),
@@ -745,22 +913,9 @@ impl Editor {
                 }
                 return self.close_request();
             }
-            Keysym::Left => {
-                let to = match self.selection() {
-                    Some((a, _)) if !shift => a,
-                    _ => self.step_left(self.cur),
-                };
-                self.go(to, shift, false);
+            Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down | Keysym::Home | Keysym::End => {
+                self.move_key(sym, false, shift);
             }
-            Keysym::Right => {
-                let to = match self.selection() {
-                    Some((_, b)) if !shift => b,
-                    _ => self.step_right(self.cur),
-                };
-                self.go(to, shift, false);
-            }
-            Keysym::Up => self.vertical(-1, shift),
-            Keysym::Down => self.vertical(1, shift),
             Keysym::Page_Up => {
                 self.scroll(-rows);
                 self.vertical(-rows, shift);
@@ -769,14 +924,6 @@ impl Editor {
                 self.scroll(rows);
                 self.vertical(rows, shift);
             }
-            Keysym::Home => {
-                // first the indent's end, then the line's start
-                let line = &self.lines[self.cur.0];
-                let indent = line.chars().take_while(|c| c.is_whitespace()).count();
-                let c = if self.cur.1 == indent { 0 } else { indent };
-                self.go((self.cur.0, c), shift, false);
-            }
-            Keysym::End => self.go((self.cur.0, len(&self.lines[self.cur.0])), shift, false),
             Keysym::Return | Keysym::KP_Enter => self.newline(),
             Keysym::BackSpace => self.backspace(false),
             Keysym::Delete => self.delete(false),
@@ -1170,7 +1317,8 @@ impl Nan {
         if !(ctrl && matches!(sym, Keysym::s)) {
             e.message = None;
         }
-        let keep = e.key(sym, ch, ctrl, shift, paste.as_deref(), &mut copy);
+        let alt = self.seat.get_keyboard().is_some_and(|k| k.modifier_state().alt);
+        let keep = e.key(sym, ch, ctrl, shift, alt, paste.as_deref(), &mut copy);
         let (rows, cols) = (e.rows.get(), e.cols.get());
         // ctrl+up/down only scroll; every other key brings the cursor into view
         if !(ctrl && matches!(sym, Keysym::Up | Keysym::Down)) {
@@ -1203,6 +1351,7 @@ impl Nan {
 
     /// Clicks go to the editor while it is open: it never closes on one.
     pub fn editor_click(&mut self, button: u32, shift: bool) -> bool {
+        let alt = self.seat.get_keyboard().is_some_and(|k| k.modifier_state().alt);
         let Some(e) = self.editor.as_mut() else { return false };
         let Some(s) = self.screens.get(self.active) else { return true };
         let local = self.pointer_loc - s.origin.to_f64();
@@ -1210,7 +1359,8 @@ impl Nan {
         let (area, gutter) = e.area.get();
         if button == 0x110 && col >= area.x && col < area.x + area.w && row >= area.y && row < area.y + area.h {
             e.prompt = None;
-            e.click((row - area.y) as usize, (col - area.x - gutter).max(0) as usize, shift);
+            e.click((row - area.y) as usize, (col - area.x - gutter).max(0) as usize, shift, alt);
+            e.reveal();
         }
         true
     }
@@ -1340,9 +1490,9 @@ mod tests {
         e.cols.set(10);
         assert_eq!((e.height(0, 10), e.height(1, 10)), (3, 1));
         // the third screen row is the long line's last part
-        e.click(2, 3, false);
+        e.click(2, 3, false, false);
         assert_eq!(e.cur, (0, 23));
-        e.click(3, 2, false);
+        e.click(3, 2, false, false);
         assert_eq!(e.cur, (1, 2));
         // a cursor at the end of the long line, two rows tall view: top moves on
         e.top = 0;

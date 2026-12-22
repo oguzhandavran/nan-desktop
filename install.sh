@@ -57,6 +57,9 @@ put_fixed 755 nande/data/nande-session "$PREFIX/bin/nande-session"
 put 755 nande/data/nande-open "$PREFIX/bin/nande-open"
 put 755 nande/data/nande-claude-statusline "$PREFIX/bin/nande-claude-statusline"
 
+# nanterm's shell integration (OSC 133 prompt marks) for bash and zsh
+put 644 nanterm/data/shell-integration.sh "$PREFIX/share/nanterm/shell-integration.sh"
+
 # manual pages
 put 644 docs/man/nande.1 "$PREFIX/share/man/man1/nande.1"
 put 644 docs/man/nanterm.1 "$PREFIX/share/man/man1/nanterm.1"

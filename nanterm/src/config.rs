@@ -9,6 +9,7 @@
 //! history = 10000          # lines of scrollback
 //! shell = "/usr/bin/fish"
 //! restore_tabs = false     # reopen the last window's tabs and folders
+//! clipboard_read = false   # let programs read the clipboard (OSC 52)
 //!
 //! [colors]                 # "#rrggbb"
 //! foreground = "#e8f0ea"
@@ -33,6 +34,7 @@ pub struct Config {
     pub history: Option<usize>,
     pub shell: Option<String>,
     pub restore_tabs: bool,
+    pub clipboard_read: bool,
     pub colors: Colors,
     pub keys: Keys,
 }

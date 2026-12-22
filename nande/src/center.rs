@@ -367,13 +367,13 @@ mod tests {
 
     #[test]
     fn quiet_hours_wrap_midnight() {
-        let t = |s: &str| chrono::NaiveTime::parse_from_str(s, "%H:%M").unwrap();
-        assert!(in_quiet_hours(Some("22:00"), Some("07:00"), t("23:30")));
-        assert!(in_quiet_hours(Some("22:00"), Some("07:00"), t("06:59")));
-        assert!(!in_quiet_hours(Some("22:00"), Some("07:00"), t("07:00")));
-        assert!(!in_quiet_hours(Some("22:00"), Some("07:00"), t("12:00")));
-        assert!(in_quiet_hours(Some("13:00"), Some("14:00"), t("13:30")));
-        assert!(!in_quiet_hours(Some("13:00"), None, t("13:30")));
-        assert!(!in_quiet_hours(Some("bad"), Some("14:00"), t("13:30")));
+        let at = |s: &str| chrono::NaiveTime::parse_from_str(s, "%H:%M").unwrap();
+        assert!(in_quiet_hours(Some("22:00"), Some("07:00"), at("23:30")));
+        assert!(in_quiet_hours(Some("22:00"), Some("07:00"), at("06:59")));
+        assert!(!in_quiet_hours(Some("22:00"), Some("07:00"), at("07:00")));
+        assert!(!in_quiet_hours(Some("22:00"), Some("07:00"), at("12:00")));
+        assert!(in_quiet_hours(Some("13:00"), Some("14:00"), at("13:30")));
+        assert!(!in_quiet_hours(Some("13:00"), None, at("13:30")));
+        assert!(!in_quiet_hours(Some("bad"), Some("14:00"), at("13:30")));
     }
 }

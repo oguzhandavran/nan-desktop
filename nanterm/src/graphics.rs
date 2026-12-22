@@ -408,6 +408,8 @@ pub(crate) fn fuzz_stream(data: &[u8], cols: usize) -> Vec<u8> {
         state: State::Text,
         out: VecDeque::new(),
         kitty: Kitty::default(),
+        marks: Default::default(),
+        mark_due: None,
     };
     f.feed(data);
     f.out.into_iter().collect()
@@ -418,8 +420,13 @@ pub(crate) fn fuzz_stream(data: &[u8], cols: usize) -> Vec<u8> {
 enum State {
     Text,
     Esc,
+    /// inside a CSI or an escape with intermediates: passed on, but its
+    /// bytes are not text (a prompt mark must not land in the middle)
+    Ctl,
     /// collecting DCS (true) or APC (false); the escape before ST seen
     Seq { dcs: bool, buf: Vec<u8>, esc: bool },
+    /// collecting an OSC; the escape before ST seen
+    Osc { buf: Vec<u8>, esc: bool },
 }
 
 pub struct Filter {
@@ -429,49 +436,156 @@ pub struct Filter {
     state: State,
     out: VecDeque<u8>,
     kitty: Kitty,
+    /// shell integration: the exit codes, and a prompt mark waiting for the
+    /// prompt's first character (with the UTF-8 bytes it still needs)
+    marks: crate::shell::Marks,
+    mark_due: Option<(usize, u8)>,
 }
 
 impl Filter {
     fn feed(&mut self, bytes: &[u8]) {
         for &b in bytes {
-            match &mut self.state {
-                State::Text => {
-                    if b == 0x1b {
-                        self.state = State::Esc;
-                    } else {
-                        self.out.push_back(b);
-                    }
-                }
-                State::Esc => match b {
-                    b'P' => self.state = State::Seq { dcs: true, buf: Vec::new(), esc: false },
-                    b'_' => self.state = State::Seq { dcs: false, buf: Vec::new(), esc: false },
-                    0x1b => self.out.push_back(0x1b),
-                    _ => {
-                        self.out.extend([0x1b, b]);
-                        self.state = State::Text;
-                    }
-                },
-                State::Seq { dcs, buf, esc } => {
-                    if *esc {
-                        *esc = false;
-                        if b == b'\\' {
-                            let (dcs, buf) = (*dcs, std::mem::take(buf));
-                            self.state = State::Text;
-                            self.finish(dcs, buf);
-                            continue;
-                        }
-                        buf.push(0x1b);
-                    }
-                    if b == 0x1b {
-                        *esc = true;
-                    } else if buf.len() < MAX_SEQ {
-                        buf.push(b);
-                    } else {
-                        // too big: give up on it
-                        self.state = State::Text;
-                    }
+            self.byte(b);
+        }
+    }
+
+    fn byte(&mut self, b: u8) {
+        match &mut self.state {
+            State::Text => {
+                if b == 0x1b {
+                    self.state = State::Esc;
+                } else {
+                    self.out.push_back(b);
+                    self.text_byte(b);
                 }
             }
+            State::Esc => match b {
+                b'P' => self.state = State::Seq { dcs: true, buf: Vec::new(), esc: false },
+                b'_' => self.state = State::Seq { dcs: false, buf: Vec::new(), esc: false },
+                b']' => self.state = State::Osc { buf: Vec::new(), esc: false },
+                0x1b => self.out.push_back(0x1b),
+                // CSI, or an escape with intermediates (charsets): until the final byte
+                b'[' | 0x20..=0x2f => {
+                    self.out.extend([0x1b, b]);
+                    self.state = State::Ctl;
+                }
+                _ => {
+                    self.out.extend([0x1b, b]);
+                    self.state = State::Text;
+                }
+            },
+            State::Ctl => {
+                if b == 0x1b {
+                    // cut short by another escape
+                    self.state = State::Esc;
+                    return;
+                }
+                self.out.push_back(b);
+                if (0x40..=0x7e).contains(&b) {
+                    self.state = State::Text;
+                }
+            }
+            State::Seq { dcs, buf, esc } => {
+                if *esc {
+                    *esc = false;
+                    if b == b'\\' {
+                        let (dcs, buf) = (*dcs, std::mem::take(buf));
+                        self.state = State::Text;
+                        self.finish(dcs, buf);
+                        return;
+                    }
+                    buf.push(0x1b);
+                }
+                if b == 0x1b {
+                    *esc = true;
+                } else if buf.len() < MAX_SEQ {
+                    buf.push(b);
+                } else {
+                    // too big: give up on it
+                    self.state = State::Text;
+                }
+            }
+            State::Osc { buf, esc } => {
+                if *esc {
+                    let buf = std::mem::take(buf);
+                    self.state = State::Text;
+                    if b == b'\\' {
+                        self.finish_osc(buf, b"\x1b\\");
+                    } else {
+                        // an escape cut it short: pass it on as it came
+                        self.out.extend([0x1b, b']']);
+                        self.out.extend(buf);
+                        self.state = State::Esc;
+                        self.byte(b);
+                    }
+                    return;
+                }
+                match b {
+                    0x07 => {
+                        let buf = std::mem::take(buf);
+                        self.state = State::Text;
+                        self.finish_osc(buf, b"\x07");
+                    }
+                    0x1b => *esc = true,
+                    // only short ones are looked at; long ones (OSC 52) stream on
+                    _ if buf.len() >= 64 => {
+                        self.out.extend([0x1b, b']']);
+                        self.out.extend(std::mem::take(buf));
+                        self.out.push_back(b);
+                        self.state = State::Text;
+                    }
+                    _ => buf.push(b),
+                }
+            }
+        }
+    }
+
+    /// A text byte went out: a waiting prompt mark goes after the first
+    /// whole printable character.
+    fn text_byte(&mut self, b: u8) {
+        let Some((n, left)) = self.mark_due else { return };
+        let done = if left > 0 {
+            if b & 0xc0 != 0x80 {
+                // a broken sequence: wait for the next character
+                self.mark_due = Some((n, 0));
+                return;
+            }
+            left == 1
+        } else if b >= 0xc0 {
+            self.mark_due = Some((n, b.leading_ones() as u8 - 1));
+            return;
+        } else {
+            (0x20..0x7f).contains(&b)
+        };
+        if done {
+            self.out.extend(crate::shell::encode(n).bytes());
+            self.mark_due = None;
+        } else if left > 0 {
+            self.mark_due = Some((n, left - 1));
+        }
+    }
+
+    /// An OSC is complete. Shell marks stay here; the rest goes on.
+    fn finish_osc(&mut self, buf: Vec<u8>, end: &[u8]) {
+        use crate::shell::{parse, Osc133};
+        let Some(body) = buf.strip_prefix(b"133;") else {
+            self.out.extend([0x1b, b']']);
+            self.out.extend(buf);
+            self.out.extend(end);
+            return;
+        };
+        let mut marks = self.marks.lock().unwrap();
+        match parse(body) {
+            Osc133::Prompt => {
+                marks.push(None);
+                self.mark_due = Some((marks.len() - 1, 0));
+            }
+            Osc133::Done(code) => {
+                if let Some(last) = marks.last_mut() {
+                    *last = code.or(*last);
+                }
+            }
+            Osc133::Other => {}
         }
     }
 
@@ -526,10 +640,10 @@ pub struct GfxPty {
 }
 
 impl GfxPty {
-    pub fn new(mut inner: Pty, cols: Arc<AtomicUsize>) -> io::Result<Self> {
+    pub fn new(mut inner: Pty, cols: Arc<AtomicUsize>, marks: crate::shell::Marks) -> io::Result<Self> {
         let file = inner.reader().try_clone()?;
         let replies = inner.writer().try_clone()?;
-        Ok(GfxPty { inner, filter: Filter { file, replies, cols, state: State::Text, out: VecDeque::new(), kitty: Kitty::default() } })
+        Ok(GfxPty { inner, filter: Filter { file, replies, cols, state: State::Text, out: VecDeque::new(), kitty: Kitty::default(), marks, mark_due: None } })
     }
 }
 
@@ -620,17 +734,40 @@ mod tests {
         assert!(kitty(&mut k, b"a=T,t=f,i=3;eA==", 80).1.unwrap().contains("EINVAL"));
     }
 
-    #[test]
-    fn filter_passes_text_and_swaps_pictures() {
-        set_cell(8, 16);
-        let mut f = Filter {
+    fn filter() -> Filter {
+        Filter {
             file: File::open("/dev/null").unwrap(),
             replies: File::options().write(true).open("/dev/null").unwrap(),
             cols: Arc::new(AtomicUsize::new(80)),
             state: State::Text,
             out: VecDeque::new(),
             kitty: Kitty::default(),
-        };
+            marks: Default::default(),
+            mark_due: None,
+        }
+    }
+
+    #[test]
+    fn filter_marks_prompts_and_passes_other_oscs() {
+        let mut f = filter();
+        // OSC 133 goes; a color before the prompt is not its first character
+        f.feed(b"\x1b]133;D;0\x07\x1b]133;A\x07\x1b[1;32m\xe2\x9d\xaf ls\x1b]133;B\x1b\\");
+        let s = String::from_utf8(f.out.drain(..).collect()).unwrap();
+        assert_eq!(s, format!("\x1b[1;32m\u{276f}{} ls", crate::shell::encode(0)));
+        f.feed(b"\x1b]133;C\x07out\r\n\x1b]133;D;2\x07\x1b]133;A\x07$ ");
+        let s = String::from_utf8(f.out.drain(..).collect()).unwrap();
+        assert_eq!(s, format!("out\r\n${} ", crate::shell::encode(1)));
+        assert_eq!(*f.marks.lock().unwrap(), vec![Some(2), None]);
+        // titles, links and long OSC 52 pass through whole
+        let other = b"\x1b]0;title\x07\x1b]8;;http://x\x1b\\a\x1b]52;c;aGVsbG8gaGVsbG8gaGVsbG8gaGVsbG8gaGVsbG8gaGVsbG8gaGVsbG8gaGVsbG8gaGVsbG8=\x07";
+        f.feed(other);
+        assert_eq!(f.out.drain(..).collect::<Vec<u8>>(), other.to_vec());
+    }
+
+    #[test]
+    fn filter_passes_text_and_swaps_pictures() {
+        set_cell(8, 16);
+        let mut f = filter();
         f.feed(b"ab\x1b[1mc\x1bPq#0;2;100;0;0~\x1b\\d\x1bP1$r\x1b\\");
         let out: Vec<u8> = f.out.drain(..).collect();
         let s = String::from_utf8_lossy(&out);

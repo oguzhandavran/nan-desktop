@@ -555,7 +555,7 @@ impl Nan {
             return;
         }
         // drawing marks on a picture: presses and releases both count
-        if self.image_view.as_ref().is_some_and(|v| v.mark.is_some()) {
+        if self.image_view.as_ref().is_some_and(|v| v.mark.is_some() || v.edit.is_some()) {
             self.image_mark_button(pressed, button);
             return;
         }

@@ -396,13 +396,81 @@ fn image_caption(g: &mut Grid, state: &Nan, v: &crate::imageview::ImageView) {
     if v.slideshow.is_some() {
         info.push_str(crate::i18n::t("  slide show"));
     }
+    if v.show_info {
+        image_info(g, v);
+    }
     if let Some(m) = &v.mark {
         mark_bar(g, state, m, x);
         return;
     }
-    let keys = crate::i18n::t("←/→ next  +/- zoom  0 fit  r turn  f mirror  a mark  S save  w background  s slides  d trash  esc close ");
+    if let Some(e) = &v.edit {
+        edit_bar(g, state, v, e, x);
+        return;
+    }
+    let keys = crate::i18n::t("←/→ next  +/- zoom  0 fit  r turn  f mirror  i info  e edit  a mark  S save  w background  s slides  d trash  esc close ");
     let kx = (g.cols - keys.chars().count() as i32).max(x + 2);
     g.text(kx, y, keys, MID, Some(BG), g.cols);
+}
+
+/// The picture's details (i): file size, pixels and its EXIF fields, in a
+/// box at the top right.
+fn image_info(g: &mut Grid, v: &crate::imageview::ImageView) {
+    let mut rows: Vec<(String, String)> = Vec::new();
+    if let Ok(m) = std::fs::metadata(v.path()) {
+        rows.push((crate::i18n::t("file size").into(), crate::files::human(m.len())));
+    }
+    if let Some(l) = &v.loaded {
+        rows.push((crate::i18n::t("pixels").into(), format!("{}×{}", l.orig.0, l.orig.1)));
+    }
+    rows.extend(v.info.iter().map(|(k, val)| (crate::i18n::t(k).to_string(), val.clone())));
+    if v.info.is_empty() {
+        rows.push((String::new(), crate::i18n::t("no EXIF data").into()));
+    }
+    let kw = rows.iter().map(|(k, _)| k.chars().count()).max().unwrap_or(0) as i32;
+    let vw = rows.iter().map(|(_, v)| v.chars().count()).max().unwrap_or(0) as i32;
+    let w = (kw + vw + 5).min(g.cols - 2);
+    let r = CellRect::new(g.cols - w - 1, 1, w, rows.len() as i32 + 2);
+    g.fill(r, ' ', FG, BG);
+    g.frame(r, Line::Single, ACCENT);
+    let title = crate::i18n::t(" info ");
+    g.text(r.x + 2, r.y, title, ACCENT, Some(BG), r.x + r.w - 1);
+    for (i, (k, val)) in rows.iter().enumerate() {
+        let y = r.y + 1 + i as i32;
+        g.text(r.x + 2, y, k, MID, Some(BG), r.x + r.w - 1);
+        g.text(r.x + 3 + kw, y, val, FG, Some(BG), r.x + r.w - 1);
+    }
+}
+
+/// Editing (e): the settings on the caption line, the part kept as a frame
+/// on the picture, and the name field when saving.
+fn edit_bar(g: &mut Grid, state: &Nan, v: &crate::imageview::ImageView, e: &crate::imageview::Editing, x: i32) {
+    let y = g.rows - 1;
+    let (w, h) = e.out_size();
+    let line = crate::i18n::tf("  → {}×{}  size {}%  brightness {}  contrast {}", &[&w.to_string(), &h.to_string(), &e.scale.to_string(), &e.bright.to_string(), &e.contrast.to_string()]);
+    let x = g.text(x, y, &line, ACCENT, Some(BG), g.cols);
+    if let Some(name) = &e.naming {
+        let label = crate::i18n::t(" save as: ");
+        let x = g.text(x + 2, y, label, FG, Some(BG), g.cols);
+        let x = g.text(x, y, &format!("{name}█"), BG, Some(ACCENT), g.cols);
+        let keys = crate::i18n::t("enter save  esc back ");
+        let kx = (g.cols - keys.chars().count() as i32).max(x + 2);
+        g.text(kx, y, keys, MID, Some(BG), g.cols);
+    } else {
+        let keys = crate::i18n::t("drag crop  x whole  [/] size  b/B bright  c/C contrast  0 reset  enter save as  esc stop ");
+        let kx = (g.cols - keys.chars().count() as i32).max(x + 2);
+        g.text(kx, y, keys, MID, Some(BG), g.cols);
+    }
+    let Some(s) = state.screens.get(state.active) else { return };
+    let (cw, ch) = (state.cell_w as f64, state.cell_h as f64);
+    // the corners on the screen: a drag under way, else the crop
+    let corners = match e.drag {
+        Some((_, start)) => Some((start, (state.pointer_loc.x - s.origin.x as f64, state.pointer_loc.y - s.origin.y as f64))),
+        None => e.crop.and_then(|(a, b)| Some((v.to_screen(s.size, a)?, v.to_screen(s.size, b)?))),
+    };
+    let Some((a, b)) = corners else { return };
+    let (x0, y0) = ((a.0.min(b.0) / cw) as i32, (a.1.min(b.1) / ch) as i32);
+    let (x1, y1) = ((a.0.max(b.0) / cw).ceil() as i32, (a.1.max(b.1) / ch).ceil() as i32);
+    g.frame(CellRect::new(x0, y0, (x1 - x0).max(1), (y1 - y0).max(1)), Line::Double, ACCENT);
 }
 
 /// Drawing marks: the tools and colors on the caption line, and the drag
@@ -485,7 +553,10 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
             tx += w + 1;
         }
     }
-    let pos = crate::i18n::tf("ln {}, col {}  {} lines", &[&(e.cur.0 + 1).to_string(), &(disp(&e.lines[e.cur.0], e.cur.1) + 1).to_string(), &e.lines.len().to_string()]);
+    let mut pos = crate::i18n::tf("ln {}, col {}  {} lines", &[&(e.cur.0 + 1).to_string(), &(disp(&e.lines[e.cur.0], e.cur.1) + 1).to_string(), &e.lines.len().to_string()]);
+    if !e.extra.is_empty() {
+        pos = format!("{}  {pos}", crate::i18n::tf("{} cursors", &[&(e.extra.len() + 1).to_string()]));
+    }
     g.text(right - pos.chars().count() as i32, r.y + 1, &pos, MID, None, right);
     crate::ui::rule(g, r, r.y + 2);
 
@@ -502,7 +573,10 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
     // the editor keeps its own scroll (keys follow the cursor, the wheel does not)
     let (view_top, left) = (e.top, e.left);
     let cx = disp(&e.lines[e.cur.0], e.cur.1);
-    let sel = e.selection();
+    // every cursor's selection; the other cursors' places
+    let sels: Vec<_> = e.carets().iter().filter_map(|c| c.selection()).collect();
+    let in_sel = |p: (usize, usize)| sels.iter().any(|&(a, b)| p >= a && p < b);
+    let past_end = |ln: usize| sels.iter().any(|&((r0, _), (r1, _))| ln >= r0 && ln < r1);
     let find = (!e.find.is_empty()).then(|| e.find.to_lowercase());
     let lang = crate::syntax::detect(&e.path, e.lines.first().map(String::as_str).unwrap_or(""));
     let mut carry = lang.map(|l| crate::syntax::carry_at(l, &e.lines, view_top)).unwrap_or_default();
@@ -517,6 +591,7 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
     let mut y = top;
     let bottom = top + rows as i32;
     let mut cursor_at: Option<(i32, i32)> = None;
+    let mut others: Vec<(i32, i32)> = Vec::new();
     let mut ln = view_top;
     while y < bottom {
         let Some(line) = e.lines.get(ln) else { break };
@@ -566,7 +641,7 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
                 Some(crate::syntax::Kind::Type) => crate::desktop::PURPLE,
                 _ => FG,
             };
-            let selected = sel.is_some_and(|((r0, c0), (r1, c1))| (ln, ci) >= (r0, c0) && (ln, ci) < (r1, c1));
+            let selected = in_sel((ln, ci));
             let marked = marks.iter().any(|(a, b)| ci >= *a && ci < *b);
             for k in 0..w {
                 let ws = e.show_ws && (ch == ' ' || ch == '\t');
@@ -590,8 +665,16 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
             d += w;
         }
         // a selection over the line's end shows as one cell
-        if sel.is_some_and(|((r0, _), (r1, _))| ln >= r0 && ln < r1) {
+        if past_end(ln) {
             put(g, d, ' ', FG, Some(LINE_C));
+        }
+        // a folded block: its size after the line, a mark in the gutter
+        if let Some(n) = e.folded_at(ln) {
+            let tag = crate::i18n::tf(" ⋯ {} lines ", &[&n.to_string()]);
+            for (k, c) in tag.chars().enumerate() {
+                put(g, d + 1 + k, c, BG, Some(DIM));
+            }
+            g.put(tx + gutter - 1, y, '▸', ACCENT);
         }
         if e.show_ws && ln + 1 < e.lines.len() {
             put(g, d, '¶', DIM, None);
@@ -609,10 +692,30 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
         if ln == e.cur.0 {
             cursor_at = place(cx).map(|(ro, x)| (y + ro as i32, tx + gutter + x as i32));
         }
+        for c in e.extra.iter().filter(|c| c.cur.0 == ln) {
+            if let Some((ro, x)) = place(disp(line, c.cur.1)) {
+                others.push((y + ro as i32, tx + gutter + x as i32));
+            }
+        }
         y += h as i32;
-        ln += 1;
+        // hidden lines of a fold are skipped (still read for open comments and strings)
+        ln = match e.folds.iter().find(|f| f.0 == ln) {
+            Some(f) => {
+                if let Some(l) = lang {
+                    for hidden in e.lines.get(ln + 1..=f.1).unwrap_or_default() {
+                        carry = crate::syntax::line(l, hidden, carry).1;
+                    }
+                }
+                f.1 + 1
+            }
+            None => ln + 1,
+        };
     }
-    // the cursor
+    // the cursors: the main one solid, the others in the selection color
+    for (cy, x) in others.into_iter().filter(|(cy, _)| *cy < bottom) {
+        let under = g.at(x, cy);
+        g.put_bg(x, cy, if under == '\0' { ' ' } else { under }, BG, MID);
+    }
     if let Some((cy, x)) = cursor_at.filter(|(cy, _)| *cy < bottom) {
         let under = g.at(x, cy);
         g.put_bg(x, cy, if under == '\0' { ' ' } else { under }, BG, ACCENT);
@@ -663,9 +766,74 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
                 g.text(r.x + 3, by, crate::i18n::t(m), if *bad { RED } else { ACCENT }, None, right);
             }
             None => {
-                g.text(r.x + 3, by, crate::i18n::t("ctrl+s save  ctrl+z/y undo/redo  ctrl+f find  ctrl+h replace  ctrl+g line  ctrl+o open  ctrl+r recent  ctrl+tab files  esc close"), MID, None, right);
+                g.text(r.x + 3, by, crate::i18n::t("ctrl+s save  ctrl+z/y undo/redo  ctrl+f find  ctrl+h replace  ctrl+d next match  F9 fold  ctrl+g line  ctrl+o open  ctrl+r recent  esc close"), MID, None, right);
             }
         },
+    }
+}
+
+/// The thumbnail grid (z): a tile per entry, the picture in half blocks
+/// and the name below; folders and files without a picture get a glyph.
+fn thumb_grid(g: &mut Grid, f: &crate::files::Files, area: CellRect, hits: &mut Vec<(CellRect, crate::files::Hit)>) {
+    const TW: i32 = 16;
+    const TH: i32 = 9;
+    let cols = (area.w / TW).max(1);
+    let rows = (area.h / TH).max(1);
+    f.grid_cols.set(cols as usize);
+    // whole rows scroll so the selection shows
+    let sel_row = f.sel as i32 / cols;
+    let first_row = (sel_row - rows + 1).max(0);
+    let focus = f.pane == crate::files::Pane::List;
+    for (i, &ei) in f.shown.iter().enumerate().skip((first_row * cols) as usize).take((rows * cols) as usize) {
+        let e = &f.entries[ei];
+        let k = i as i32 - first_row * cols;
+        let (x, y) = (area.x + (k % cols) * TW, area.y + (k / cols) * TH);
+        let tile = CellRect::new(x, y, TW - 1, TH - 1);
+        hits.push((tile, crate::files::Hit::Row(i)));
+        let sel = i == f.sel;
+        let marked = f.marked.iter().any(|m| *m == f.dir.join(&e.name));
+        if sel {
+            g.frame(tile, Line::Single, if focus { ACCENT } else { MID });
+        }
+        let inner = CellRect::new(x + 1, y + 1, TW - 3, TH - 4);
+        match f.thumb(e) {
+            Some(pic) => half_blocks(g, inner, &pic),
+            None => {
+                let ext = std::path::Path::new(&e.name).extension().map(|x| x.to_string_lossy().to_uppercase()).unwrap_or_default();
+                let (glyph, color) = if e.dir { ("▄▄▄▄▄▄▄\n███████\n███████".to_string(), ACCENT) } else { (format!("┌────┐\n│{:^4.4}│\n└────┘", ext), MID) };
+                for (dy, line) in glyph.lines().enumerate() {
+                    let w = line.chars().count() as i32;
+                    g.text(inner.x + (inner.w - w) / 2, inner.y + 1 + dy as i32, line, color, None, inner.x + inner.w);
+                }
+            }
+        }
+        let mut name: String = e.name.chars().take((TW - 3) as usize).collect();
+        if e.name.chars().count() > (TW - 3) as usize {
+            name.pop();
+            name.push('…');
+        }
+        let fg = if sel && focus { ACCENT } else if marked { ORANGE_C } else if e.dir { ACCENT } else { FG };
+        let w = name.chars().count() as i32;
+        g.text(x + 1 + (TW - 3 - w) / 2, y + TH - 3, &name, fg, None, x + TW - 2);
+    }
+}
+
+/// The other pane in two-pane mode: its folder's name and entries, dimmed.
+fn other_pane(g: &mut Grid, f: &crate::files::Files, area: CellRect) {
+    let Some((dir, list)) = f.other_listing() else { return };
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into());
+    g.text(area.x, area.y, &format!(" {name}/ "), MID, None, area.x + area.w);
+    let picked = f.other_tab().and_then(|o| f.tabs.get(o)).map(|t| t.1.clone()).unwrap_or_default();
+    for (row, e) in list.iter().take((area.h - 1).max(0) as usize).enumerate() {
+        let y = area.y + 1 + row as i32;
+        let label = if e.dir { format!(" {}/", e.name) } else { format!(" {}", e.name) };
+        if e.name == picked {
+            g.fill(CellRect::new(area.x, y, area.w, 1), ' ', FG, DIM);
+        }
+        g.text(area.x, y, &label, if e.dir { ACCENT } else { MID }, None, area.x + area.w);
+    }
+    if list.is_empty() {
+        g.text(area.x + 1, area.y + 1, crate::i18n::t("empty folder"), DIM, None, area.x + area.w);
     }
 }
 
@@ -728,15 +896,30 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     let bottom = r.y + r.h - 3;
     let rows = (bottom - top).max(1) as usize;
     let pw = 16;
-    let show_preview = r.w >= 90;
+    // two panes take the preview's room
+    let show_preview = r.w >= 90 && !f.dual;
     let prev_w = if show_preview { (r.w / 3).min(48) } else { 0 };
-    let lx = r.x + 2 + pw + 1;
-    let lw = r.w - pw - prev_w - 5;
+    let mut lx = r.x + 2 + pw + 1;
+    let mut lw = r.w - pw - prev_w - 5;
     for y in top..bottom {
         g.put(lx - 1, y, '│', DIM);
         if show_preview {
             g.put(lx + lw, y, '│', DIM);
         }
+    }
+    // two panes: the shown tab on its side, the other tab's folder beside it
+    if f.other_tab().is_some() {
+        let half = (lw - 1) / 2;
+        let (mine, theirs) = if f.tab == 0 { (lx, lx + half + 1) } else { (lx + half + 1, lx) };
+        for y in top..bottom {
+            g.put(lx + half, y, '│', DIM);
+        }
+        other_pane(g, f, CellRect::new(theirs, top - 1, half, rows as i32 + 1));
+        lx = mine;
+        lw = half;
+        // the shown pane's folder over its column
+        let name = f.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into());
+        g.text(lx, top - 1, &format!(" {name}/ "), BG, Some(ACCENT), lx + lw);
     }
 
     // places (read once: each read looks at the disk)
@@ -764,7 +947,10 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         let total: u64 = f.shown.iter().filter_map(|i| u.sizes.get(&f.entries[*i].name)).sum();
         (u.sizes.clone(), total)
     });
-    let first = f.sel.saturating_sub(rows.saturating_sub(1));
+    let first = if f.grid { usize::MAX } else { f.sel.saturating_sub(rows.saturating_sub(1)) };
+    if f.grid {
+        thumb_grid(g, f, CellRect::new(lx, top, lw, rows as i32), &mut hits);
+    }
     let name_w = (lw - 22).max(8);
     for (row, &ei) in f.shown.iter().skip(first).take(rows).enumerate() {
         let e = &f.entries[ei];
@@ -867,6 +1053,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
             Input::Find => crate::i18n::t("find below this folder: ").to_string(),
             Input::Purge => crate::i18n::tf("delete {} for good? y/n ", &[&(if f.marked.is_empty() { 1 } else { f.marked.len() }).to_string()]),
             Input::Rename => crate::i18n::t("rename to: ").to_string(),
+            Input::BatchRename => crate::i18n::tf("rename {} as ({name} {ext} ## number): ", &[&f.marked.len().to_string()]),
             Input::NewFolder => crate::i18n::t("new folder: ").to_string(),
             Input::Confirm => crate::i18n::tf("move {} to the trash? y/n ", &[&(if f.marked.is_empty() { 1 } else { f.marked.len() }).to_string()]),
             Input::Connect => crate::i18n::t("server (sftp://, smb://, ftp://, user@host): ").to_string(),
@@ -946,8 +1133,10 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         crate::ui::hint(g, r, "← up  n folder  / filter  f find  . hidden  tab places");
     } else if f.pane == Pane::Places {
         crate::ui::hint(g, r, "enter open  c connect to server  u eject / disconnect  tab back to the folder  esc close");
+    } else if f.dual {
+        crate::ui::hint(g, r, "tab other pane  F5 copy across  F6 move across  space mark  enter open  ← up  z thumbnails  ctrl+d one pane  esc close");
     } else {
-        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  s sizes  . hidden  t terminal  ctrl+t/w tabs  tab places");
+        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename (marked: all)  = compare two  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  s sizes  . hidden  z thumbnails  ctrl+d two panes  t terminal  ctrl+t/w tabs  tab places");
     }
 }
 

@@ -30,6 +30,8 @@ pub enum Pane {
 pub enum Input {
     Filter,
     Rename,
+    /// several marked files: a name pattern for all of them
+    BatchRename,
     NewFolder,
     /// "delete N items? y/n"
     Confirm,
@@ -331,6 +333,13 @@ pub struct Files {
     /// whose entry is only brought up to date when leaving it.
     pub tabs: Vec<(PathBuf, String)>,
     pub tab: usize,
+    /// thumbnails in a grid instead of the list (z); tiles per row, from the last frame
+    pub grid: bool,
+    pub grid_cols: std::cell::Cell<usize>,
+    /// two panes side by side (ctrl+d): the first two tabs
+    pub dual: bool,
+    /// the other pane's folder as last read
+    other: std::cell::RefCell<Option<(PathBuf, bool, Vec<Entry>)>>,
     /// An app's open / save dialog (the FileChooser portal): what it asks
     /// for, and where the answer goes. Closing the panel cancels it.
     pub pick: Option<(crate::xdg::PickRequest, crate::xdg::Reply)>,
@@ -571,6 +580,10 @@ impl Files {
             tabs: Vec::new(),
             tab: 0,
             pick: None,
+            grid: false,
+            grid_cols: std::cell::Cell::new(1),
+            dual: false,
+            other: Default::default(),
         };
         f.tabs.push((f.dir.clone(), String::new()));
         f.reload();
@@ -596,6 +609,8 @@ impl Files {
     }
 
     pub fn reload(&mut self) {
+        // the other pane may have changed too (a copy into it)
+        self.other.get_mut().take();
         let keep = self.selected().map(|e| e.name.clone());
         if self.find.is_some() {
             self.entries = self.found.lock().unwrap().clone();
@@ -690,6 +705,28 @@ impl Files {
         *status.lock().unwrap() = Some((crate::i18n::tf("finding '{}'..", &[&text]), false));
         std::thread::spawn(move || {
             let needle = text.to_lowercase();
+            let entry = |rel: String, path: &Path| {
+                let meta = std::fs::symlink_metadata(path).ok();
+                let link = meta.as_ref().is_some_and(|m| m.file_type().is_symlink());
+                let meta = std::fs::metadata(path).ok();
+                Entry { name: rel, dir: meta.as_ref().is_some_and(|m| m.is_dir()), link, size: meta.as_ref().map(|m| m.len()).unwrap_or(0), modified: meta.and_then(|m| m.modified().ok()) }
+            };
+            // the name index answers at once; the walk below then confirms
+            let mut listed: std::collections::HashSet<String> = std::collections::HashSet::new();
+            if let Some(quick) = crate::nameindex::query(&root, &needle, hidden, 2000) {
+                let mut f = found.lock().unwrap();
+                for rel in quick {
+                    let rel = rel.trim_end_matches('/').to_string();
+                    let path = root.join(&rel);
+                    if path.symlink_metadata().is_ok() {
+                        f.push(entry(rel.clone(), &path));
+                        listed.insert(rel);
+                    }
+                }
+                drop(f);
+                *stale.lock().unwrap() = true;
+            }
+            let mut walked: std::collections::HashSet<String> = std::collections::HashSet::new();
             let mut stack = vec![root.clone()];
             let (mut seen, mut hits) = (0usize, 0usize);
             let mut last_push = std::time::Instant::now();
@@ -710,15 +747,11 @@ impl Files {
                         stack.push(path.clone());
                     }
                     if name.to_lowercase().contains(&needle) {
-                        let meta = std::fs::metadata(&path).ok();
                         let rel = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().into_owned();
-                        found.lock().unwrap().push(Entry {
-                            name: rel,
-                            dir: ft.is_dir(),
-                            link: ft.is_symlink(),
-                            size: meta.as_ref().map(|m| m.len()).unwrap_or(0),
-                            modified: meta.and_then(|m| m.modified().ok()),
-                        });
+                        if !listed.contains(&rel) {
+                            found.lock().unwrap().push(entry(rel.clone(), &path));
+                        }
+                        walked.insert(rel);
                         hits += 1;
                     }
                     if hits >= 2000 || seen >= 500_000 {
@@ -733,7 +766,12 @@ impl Files {
                 }
             }
             if gens.load(Ordering::SeqCst) == gen {
-                let more = if hits >= 2000 || seen >= 500_000 { crate::i18n::t(" (stopped early)") } else { "" };
+                let early = hits >= 2000 || seen >= 500_000;
+                // a whole walk knows best: names the index had but the folder lost go
+                if !early {
+                    found.lock().unwrap().retain(|e| walked.contains(&e.name));
+                }
+                let more = if early { crate::i18n::t(" (stopped early)") } else { "" };
                 *status.lock().unwrap() = Some((crate::i18n::tf("{} found for '{}'{}   esc back to the folder", &[&hits.to_string(), &text, more]), false));
                 *stale.lock().unwrap() = true;
             }
@@ -949,6 +987,53 @@ impl Files {
         }
         *self.preview.borrow_mut() = Some((path, lines.clone()));
         lines
+    }
+
+    /// Two panes side by side, or one. The panes are the first two tabs;
+    /// a second tab is opened on the same folder when there is none.
+    pub fn toggle_dual(&mut self) {
+        self.dual = !self.dual;
+        if self.dual {
+            if self.tabs.len() < 2 {
+                self.new_tab();
+            } else if self.tab > 1 {
+                self.switch_tab(0);
+            }
+        }
+        self.other.borrow_mut().take();
+    }
+
+    /// The tab shown in the other pane, in two-pane mode.
+    pub fn other_tab(&self) -> Option<usize> {
+        (self.dual && self.tabs.len() >= 2).then_some(if self.tab == 0 { 1 } else { 0 })
+    }
+
+    /// The other pane's folder and what it holds (read again when it changed).
+    pub fn other_listing(&self) -> Option<(PathBuf, Vec<Entry>)> {
+        let dir = self.tabs[self.other_tab()?].0.clone();
+        let mut cache = self.other.borrow_mut();
+        if cache.as_ref().is_none_or(|(d, h, _)| *d != dir || *h != self.hidden) {
+            let list = read_dir(&dir).unwrap_or_default().into_iter().filter(|e| self.hidden || !e.name.starts_with('.')).collect();
+            *cache = Some((dir.clone(), self.hidden, list));
+        }
+        cache.as_ref().map(|(d, _, l)| (d.clone(), l.clone()))
+    }
+
+    /// Switch panes in two-pane mode.
+    pub fn switch_pane(&mut self) {
+        if let Some(o) = self.other_tab() {
+            self.switch_tab(o);
+        }
+    }
+
+    /// The thumbnail of a shown entry, when it can have one (asked for if not ready).
+    pub fn thumb(&self, e: &Entry) -> Option<crate::thumbs::Pixels> {
+        let path = self.dir.join(&e.name);
+        if e.dir || !crate::thumbs::can_thumb(&path) {
+            return None;
+        }
+        let mtime = e.modified.and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
+        crate::thumbs::get(&path, mtime)
     }
 
     fn move_sel(&mut self, d: isize) {
@@ -1175,6 +1260,86 @@ pub fn paste(paths: &[PathBuf], dir: &Path, cut: bool, prog: &Shared) -> Result<
 }
 
 /// "name", "name (2)", "name (3)" ... the first that does not exist yet.
+/// A new name from a pattern: `{name}` is the old name without its
+/// extension, `{ext}` its extension, a run of `#` the file's number
+/// (1, 2, ... padded to as many digits as there are #).
+pub fn pattern_name(pattern: &str, old: &str, n: usize) -> String {
+    let (stem, ext) = match old.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s, e),
+        _ => (old, ""),
+    };
+    let mut out = pattern.replace("{name}", stem).replace("{ext}", ext);
+    // the longest run of # first, so "##" inside "###" is not split
+    if let Some(run) = (1..=out.chars().filter(|c| *c == '#').count()).rev().map(|k| "#".repeat(k)).find(|r| out.contains(r.as_str())) {
+        out = out.replacen(&run, &format!("{n:0w$}", w = run.len()), 1);
+    }
+    // no extension: no dangling dot
+    out.trim_end_matches('.').to_string()
+}
+
+/// Rename `paths` (in their order) by a pattern. Nothing moves if any new
+/// name is empty, repeats or would replace a file outside the set. Names
+/// go through temporary ones, so a.txt → b.txt, b.txt → a.txt works.
+fn batch_rename(paths: &[PathBuf], pattern: &str) -> Result<usize, String> {
+    if pattern.contains('/') {
+        return Err(crate::i18n::t("a name cannot hold '/'").into());
+    }
+    let mut plan: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for (i, p) in paths.iter().enumerate() {
+        let old = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let new = pattern_name(pattern, &old, i + 1);
+        if new.is_empty() {
+            return Err(crate::i18n::t("the pattern gives an empty name").into());
+        }
+        let to = p.parent().unwrap_or(Path::new("/")).join(&new);
+        if plan.iter().any(|(_, t)| *t == to) {
+            return Err(crate::i18n::tf("two files would be named {}", &[&new]));
+        }
+        if to.symlink_metadata().is_ok() && !paths.contains(&to) {
+            return Err(crate::i18n::tf("{} already exists", &[&new]));
+        }
+        plan.push((p.clone(), to));
+    }
+    let plan: Vec<_> = plan.into_iter().filter(|(a, b)| a != b).collect();
+    let mut moved = Vec::new();
+    for (i, (from, _)) in plan.iter().enumerate() {
+        let tmp = from.with_file_name(format!(".nande-rename-{}-{i}", std::process::id()));
+        if let Err(e) = std::fs::rename(from, &tmp) {
+            // put back what already moved
+            for (from, tmp) in moved.iter().rev() {
+                let _ = std::fs::rename(tmp, from);
+            }
+            return Err(e.to_string());
+        }
+        moved.push((from.clone(), tmp));
+    }
+    for ((_, tmp), (_, to)) in moved.iter().zip(plan.iter()) {
+        std::fs::rename(tmp, to).map_err(|e| e.to_string())?;
+    }
+    Ok(plan.len())
+}
+
+/// Two files side by side as a unified diff, in the text viewer.
+fn compare(a: &Path, b: &Path) -> Result<Viewer, String> {
+    let out = std::process::Command::new("diff")
+        .args(["-u", "--label"])
+        .arg(a.file_name().unwrap_or_default())
+        .arg("--label")
+        .arg(b.file_name().unwrap_or_default())
+        .arg(a)
+        .arg(b)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| crate::i18n::tf("cannot run diff: {}", &[&e.to_string()]))?;
+    // diff says 0 same, 1 different, 2 trouble
+    let lines: Vec<String> = match out.status.code() {
+        Some(0) => vec![crate::i18n::t("the two files are the same").to_string()],
+        Some(1) => String::from_utf8_lossy(&out.stdout).lines().map(|l| l.replace('\t', "    ")).collect(),
+        _ => return Err(String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or("diff failed").to_string()),
+    };
+    Ok(Viewer { path: a.to_path_buf(), lines, top: 0, search: None, typing: false, hits: Vec::new() })
+}
+
 fn free_name(dir: &Path, name: &str) -> PathBuf {
     let first = dir.join(name);
     if !first.exists() {
@@ -1613,6 +1778,17 @@ impl Nan {
                                 }
                             }
                         }
+                        Input::BatchRename => {
+                            let paths = f.marked.clone();
+                            match batch_rename(&paths, &text) {
+                                Ok(n) => {
+                                    f.marked.clear();
+                                    f.reload();
+                                    f.say(crate::i18n::tf("{} renamed", &[&n.to_string()]), false);
+                                }
+                                Err(e) => f.say(crate::i18n::tf("rename: {}", &[&e]), true),
+                            }
+                        }
                         Input::NewFolder => {
                             if !text.is_empty() && !text.contains('/') {
                                 match std::fs::create_dir(f.dir.join(&text)) {
@@ -1827,13 +2003,38 @@ impl Nan {
             Keysym::Escape if !f.marked.is_empty() => f.marked.clear(),
             Keysym::Escape if f.find.is_some() => f.end_find(),
             Keysym::Escape | Keysym::q => self.files = None,
+            // the grid: up and down by a row of tiles, left and right by one
+            Keysym::Up | Keysym::k if f.grid => f.move_sel(-(f.grid_cols.get().max(1) as isize)),
+            Keysym::Down | Keysym::j if f.grid => f.move_sel(f.grid_cols.get().max(1) as isize),
+            Keysym::Left | Keysym::h if f.grid => f.move_sel(-1),
+            Keysym::Right | Keysym::l if f.grid => f.move_sel(1),
             Keysym::Up | Keysym::k => f.move_sel(-1),
             Keysym::Down | Keysym::j => f.move_sel(1),
             Keysym::Page_Up => f.move_sel(-page),
             Keysym::Page_Down => f.move_sel(page),
             Keysym::Home | Keysym::g => f.sel = 0,
             Keysym::End | Keysym::G => f.sel = f.shown.len().saturating_sub(1),
+            Keysym::Tab if f.dual => f.switch_pane(),
             Keysym::Tab => f.pane = Pane::Places,
+            // two panes: F5 copies, F6 moves the marked files (or this one) across
+            Keysym::F5 | Keysym::F6 if f.dual => {
+                let cut = sym == Keysym::F6;
+                let paths = f.targets();
+                let Some(dir) = f.other_tab().map(|o| f.tabs[o].0.clone()) else { return };
+                if paths.is_empty() || dir == f.dir {
+                    return;
+                }
+                if f.progress.lock().unwrap().is_some() {
+                    f.say(crate::i18n::t("a copy is already running"), true);
+                    return;
+                }
+                f.marked.clear();
+                let prog = f.progress.clone();
+                self.files_worker(if cut { "moving" } else { "copying" }, move || {
+                    let n = paste(&paths, &dir, cut, &prog)?;
+                    Ok(crate::i18n::tf(if cut { "{} moved" } else { "{} copied" }, &[&n.to_string()]))
+                });
+            }
             Keysym::BackSpace | Keysym::Left | Keysym::h => f.up(),
             Keysym::Return | Keysym::KP_Enter | Keysym::Right | Keysym::l => {
                 let Some(e) = f.selected().cloned() else { return };
@@ -1863,12 +2064,14 @@ impl Nan {
                 f.hidden = !f.hidden;
                 f.refilter();
             }
+            _ if ctrl && matches!(sym, Keysym::d | Keysym::D) => f.toggle_dual(),
             _ => match ch {
                 Some('.') => {
                     f.hidden = !f.hidden;
                     f.refilter();
                 }
                 Some('/') => f.input = Some((Input::Filter, f.filter.clone())),
+                Some('z') | Some('Z') => f.grid = !f.grid,
                 Some('s') | Some('S') => f.toggle_usage(),
                 Some('f') | Some('F') => f.input = Some((Input::Find, f.find.clone().unwrap_or_default())),
                 Some('~') => f.go(home()),
@@ -1925,6 +2128,16 @@ impl Nan {
                         });
                     }
                 }
+                // several marked: one pattern renames them all
+                Some('r') | Some('R') if f.marked.len() > 1 => f.input = Some((Input::BatchRename, "{name}-##.{ext}".into())),
+                // two marked: what differs between them
+                Some('=') => match f.marked.as_slice() {
+                    [a, b] => match compare(a, b) {
+                        Ok(v) => f.viewer = Some(v),
+                        Err(e) => f.say(e, true),
+                    },
+                    _ => f.say(crate::i18n::t("mark two files to compare them"), true),
+                },
                 Some('r') | Some('R') => {
                     if let Some(e) = f.selected() {
                         let name = e.name.clone();
@@ -2071,6 +2284,34 @@ impl Nan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn name_patterns() {
+        assert_eq!(pattern_name("{name}-##.{ext}", "photo.jpg", 3), "photo-03.jpg");
+        assert_eq!(pattern_name("trip ###", "x.png", 12), "trip 012");
+        assert_eq!(pattern_name("{name}.{ext}", "README", 1), "README");
+        assert_eq!(pattern_name("{name}.bak", ".bashrc", 1), ".bashrc.bak");
+    }
+
+    #[test]
+    fn batch_rename_swaps_and_refuses_clashes() {
+        let d = std::env::temp_dir().join(format!("nande-batch-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (a, b, c) = (d.join("a.txt"), d.join("b.txt"), d.join("c.txt"));
+        std::fs::write(&a, "A").unwrap();
+        std::fs::write(&b, "B").unwrap();
+        std::fs::write(&c, "C").unwrap();
+        // b then a, numbered: b → f-1, a → f-2
+        assert_eq!(batch_rename(&[b.clone(), a.clone()], "f-#.{ext}").unwrap(), 2);
+        assert_eq!(std::fs::read_to_string(d.join("f-1.txt")).unwrap(), "B");
+        // a name of a file outside the set is never replaced
+        assert!(batch_rename(&[d.join("f-1.txt")], "c.txt").is_err());
+        assert!(batch_rename(&[d.join("f-1.txt"), d.join("f-2.txt")], "same").is_err());
+        assert!(d.join("f-2.txt").exists(), "nothing moved after a refusal");
+        let v = compare(&d.join("f-1.txt"), &c).unwrap();
+        assert!(v.lines.iter().any(|l| l == "-B") && v.lines.iter().any(|l| l == "+C"), "{:?}", v.lines);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn trash_and_restore() {

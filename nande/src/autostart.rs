@@ -29,7 +29,7 @@ pub(crate) fn keys_text(text: &str) -> HashMap<String, String> {
     f
 }
 
-fn on_path(bin: &str) -> bool {
+pub fn on_path(bin: &str) -> bool {
     if bin.contains('/') {
         return Path::new(bin).is_file();
     }

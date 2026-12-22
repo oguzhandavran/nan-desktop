@@ -120,7 +120,8 @@ impl Nan {
                 use smithay::input::keyboard::xkb;
                 let mut it = line.split_whitespace().skip(1);
                 let name = it.next().unwrap_or_default();
-                let ctrl = it.next() == Some("ctrl");
+                let mods: Vec<&str> = it.collect();
+                let (ctrl, shift) = (mods.contains(&"ctrl"), mods.contains(&"shift"));
                 let sym = xkb::keysym_from_name(name, xkb::KEYSYM_NO_FLAGS);
                 if sym.raw() == 0 {
                     return format!("error: unknown key '{name}'");
@@ -129,6 +130,10 @@ impl Nan {
                     self.reply_key(sym, sym.key_char());
                 } else if self.center.is_some() {
                     self.center_key(sym);
+                } else if self.image_view.is_some() {
+                    self.image_key(sym, sym.key_char());
+                } else if self.editor.is_some() {
+                    self.editor_key(sym, sym.key_char(), ctrl, shift);
                 } else if self.files.is_some() {
                     self.files_key(sym, sym.key_char(), ctrl);
                 } else if self.clock_panel.is_some() {
@@ -140,7 +145,7 @@ impl Nan {
                 } else if self.settings.is_some() {
                     self.settings_key(sym, sym.key_char(), None);
                 } else {
-                    return "error: no panel takes keys (files, clocks, kanban, reminders, settings)".into();
+                    return "error: no panel takes keys (picture, editor, files, clocks, kanban, reminders, settings, notifications)".into();
                 }
                 "ok".into()
             }
@@ -255,9 +260,7 @@ actions:         any [[bind]] action from the config, for example
                  workspace 3 | move_to 2 | cycle_layout | terminal | launcher
                  lock | scratchpad | caffeine | focus_left | close | fullscreen
                  files [path] | view <picture> | edit [file]
-keys:            press <keysym> [ctrl]   (a reply being written, the notification center, or the open files,
-                                   clocks, kanban, reminders or settings panel)
-                  reply                   (write a reply to the newest notification offering one)
+keys:            press <keysym> [ctrl] [shift]   (the open picture, editor, files, clocks, kanban or reminders panel)
 ";
 
 #[cfg(test)]
