@@ -3,7 +3,7 @@
 //! Turkish. Missing lines stay English. Templates use `{}` in order:
 //! `tf("{} crashed and was closed", &[name])`.
 //!
-//! Built-in: `data/i18n/tr.toml`. A user file `~/.config/nande/lang/<code>.toml`
+//! Built-in: `data/i18n/{tr,de,es,fr}.toml` (see docs/TRANSLATING.md). A user file `~/.config/nande/lang/<code>.toml`
 //! adds or overrides lines (a new language needs only that file).
 
 use std::collections::HashMap;
@@ -12,7 +12,12 @@ use std::sync::RwLock;
 static TABLE: RwLock<Option<HashMap<String, &'static str>>> = RwLock::new(None);
 static CODE: RwLock<String> = RwLock::new(String::new());
 
-const BUILTIN: &[(&str, &str)] = &[("tr", include_str!("../data/i18n/tr.toml"))];
+const BUILTIN: &[(&str, &str)] = &[
+    ("tr", include_str!("../data/i18n/tr.toml")),
+    ("de", include_str!("../data/i18n/de.toml")),
+    ("es", include_str!("../data/i18n/es.toml")),
+    ("fr", include_str!("../data/i18n/fr.toml")),
+];
 
 /// "tr" from tr_TR.UTF-8, from the configured language or the locale.
 pub fn detect(configured: Option<&str>) -> String {
@@ -130,6 +135,39 @@ mod tests {
         assert!(m.len() > 50, "tr.toml has {} lines", m.len());
         for (en, tr) in &m {
             assert_eq!(en.matches("{}").count(), tr.matches("{}").count(), "slots differ: {en:?} -> {tr:?}");
+        }
+    }
+
+    #[test]
+    fn builtin_files_parse_without_duplicate_keys() {
+        // the toml crate refuses a table with a key twice, so parsing is the check
+        assert!("\"a\" = \"1\"\n\"a\" = \"2\"\n".parse::<toml::Table>().is_err());
+        for (code, text) in BUILTIN {
+            let table = text.parse::<toml::Table>().unwrap_or_else(|e| panic!("{code}.toml: {e}"));
+            assert!(table.len() > 50, "{code}.toml has {} lines", table.len());
+            for (k, v) in &table {
+                assert!(v.is_str(), "{code}.toml: {k:?} is not a string");
+            }
+        }
+    }
+
+    #[test]
+    fn builtin_values_keep_every_slot() {
+        for (code, _) in BUILTIN {
+            for (en, line) in &builtin(code) {
+                assert_eq!(en.matches("{}").count(), line.matches("{}").count(), "{code}.toml slots differ: {en:?} -> {line:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn builtin_files_have_the_same_keys_as_turkish() {
+        let tr = builtin("tr");
+        for (code, _) in BUILTIN.iter().filter(|(c, _)| *c != "tr") {
+            let other = builtin(code);
+            let missing: Vec<_> = tr.keys().filter(|k| !other.contains_key(*k)).collect();
+            let extra: Vec<_> = other.keys().filter(|k| !tr.contains_key(*k)).collect();
+            assert!(missing.is_empty() && extra.is_empty(), "{code}.toml: missing {missing:?}, extra {extra:?} (tools/i18n-check.py lists them)");
         }
     }
 

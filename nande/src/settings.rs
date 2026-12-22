@@ -88,7 +88,7 @@ const fn it(section: &'static str, label: &'static str, key: &'static str, kind:
 }
 
 pub const ITEMS: &[Item] = &[
-    it("look", "language", "general.language", Kind::Choice(&["auto", "tr", "en"], 0), ""),
+    it("look", "language", "general.language", Kind::Choice(&["auto", "tr", "en", "de", "es", "fr"], 0), ""),
     it("look", "theme", "general.theme", Kind::Choice(crate::theme::BUILT_IN, 0), ""),
     it("look", "frame lines", "general.border", Kind::Choice(&["single", "double"], 0), ""),
     it("look", "default layout", "general.layout", Kind::Choice(&["tile", "bstack", "grid", "columns", "scroll"], 0), ""),
