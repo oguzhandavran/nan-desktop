@@ -1,5 +1,6 @@
 //! Reading the screen back: wlr-screencopy for clients (grim, OBS, screen
-//! sharing through xdg-desktop-portal-wlr) and NaNDE's own screenshots.
+//! sharing through xdg-desktop-portal-wlr), ext-image-copy-capture frames
+//! (see imagecopy.rs) and NaNDE's own screenshots.
 //!
 //! Requests are queued; the backend calls `process` while it draws an output,
 //! with the same render elements, and we render them once more into an
@@ -12,13 +13,18 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
+            element::{surface::WaylandSurfaceRenderElement, AsRenderElements, RenderElement},
             gles::{GlesRenderer, GlesTexture},
             utils::draw_render_elements,
-            Bind, ExportMem, Frame, Offscreen, Renderer,
+            Bind, Color32F, ExportMem, Frame, Offscreen, Renderer,
         },
     },
+    desktop::Window,
     output::Output,
     reexports::{
+        wayland_protocols::ext::image_copy_capture::v1::server::ext_image_copy_capture_frame_v1::{
+            ExtImageCopyCaptureFrameV1, FailureReason,
+        },
         wayland_protocols_wlr::screencopy::v1::server::{
             zwlr_screencopy_frame_v1::{self, ZwlrScreencopyFrameV1},
             zwlr_screencopy_manager_v1::{self, ZwlrScreencopyManagerV1},
@@ -28,7 +34,7 @@ use smithay::{
             Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
         },
     },
-    utils::{Physical, Rectangle, Size, Transform},
+    utils::{Physical, Point, Rectangle, Scale, Size, Transform},
     wayland::shm::with_buffer_contents_mut,
 };
 
@@ -38,6 +44,8 @@ use crate::state::Nan;
 pub enum Target {
     /// A screencopy client's shm buffer.
     Client { frame: ZwlrScreencopyFrameV1, buffer: WlBuffer, damage: bool },
+    /// An ext-image-copy-capture client's shm buffer, the whole output.
+    Ext { frame: ExtImageCopyCaptureFrameV1, buffer: WlBuffer },
     /// NaNDE's own screenshot, saved as PNG.
     Save,
     /// One pixel for the color picker.
@@ -51,9 +59,19 @@ pub struct Capture {
     pub target: Target,
 }
 
+/// One window alone, for ext-image-copy-capture.
+pub struct WindowCapture {
+    pub window: Window,
+    pub scale: f64,
+    pub size: Size<i32, Physical>,
+    pub frame: ExtImageCopyCaptureFrameV1,
+    pub buffer: WlBuffer,
+}
+
 #[derive(Default)]
 pub struct Captures {
     pub queue: Vec<Capture>,
+    pub windows: Vec<WindowCapture>,
     /// Throttle for copy_with_damage (screen sharing streams).
     last_stream: Option<Instant>,
 }
@@ -180,21 +198,31 @@ pub fn picking(state: &Nan, output: &Output) -> bool {
     state.captures.queue.iter().any(|c| matches!(c.target, Target::Pick) && c.output == *output)
 }
 
+/// Frames of a stream: sent at most about 30 times a second.
+fn streams(t: &Target) -> bool {
+    matches!(t, Target::Client { damage: true, .. } | Target::Ext { .. })
+}
+
 pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements: &[NanElement]) {
-    if state.captures.queue.is_empty() {
+    if state.captures.queue.is_empty() && state.captures.windows.is_empty() {
         return;
     }
     let output = state.screens[si].output.clone();
     let now = Instant::now();
     let stream_due = state.captures.last_stream.is_none_or(|t| now - t >= Duration::from_millis(33));
+    // single windows need no screen: whichever screen draws first serves them
+    if stream_due && !state.captures.windows.is_empty() {
+        state.captures.last_stream = Some(now);
+        capture_windows(renderer, std::mem::take(&mut state.captures.windows));
+    }
     let (mine, rest): (Vec<Capture>, Vec<Capture>) = std::mem::take(&mut state.captures.queue)
         .into_iter()
-        .partition(|c| c.output == output && (stream_due || !matches!(c.target, Target::Client { damage: true, .. })));
+        .partition(|c| c.output == output && (stream_due || !streams(&c.target)));
     state.captures.queue = rest;
     if mine.is_empty() {
         return;
     }
-    if mine.iter().any(|c| matches!(c.target, Target::Client { damage: true, .. })) {
+    if mine.iter().any(|c| streams(&c.target)) {
         state.captures.last_stream = Some(now);
     }
     let (w, h) = state.screens[si].physical();
@@ -204,11 +232,12 @@ pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements
     let mut upright: Option<Vec<u8>> = None;
     let mut buffer_space: Option<Vec<u8>> = None;
     let mut failed = false;
+    let clear: Color32F = crate::theme::clear_color().into();
     for c in &mine {
         let tf = if matches!(c.target, Target::Save | Target::Pick) { Transform::Normal } else { out_tf };
         let slot = if tf == Transform::Normal { &mut upright } else { &mut buffer_space };
         if slot.is_none() {
-            match read_screen(renderer, elements, (w, h).into(), tf, state.screens[si].scale) {
+            match read_elements(renderer, elements, (w, h).into(), tf, state.screens[si].scale, clear, true) {
                 Ok(p) => *slot = Some(p),
                 Err(e) => {
                     tracing::warn!("capture failed: {e}");
@@ -219,8 +248,10 @@ pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements
     }
     if failed {
         for c in mine {
-            if let Target::Client { frame, .. } = c.target {
-                frame.failed();
+            match c.target {
+                Target::Client { frame, .. } => frame.failed(),
+                Target::Ext { frame, .. } => frame.failed(FailureReason::Unknown),
+                Target::Save | Target::Pick => {}
             }
         }
         return;
@@ -230,39 +261,88 @@ pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements
         let pixels = if tf == Transform::Normal { upright.as_ref() } else { buffer_space.as_ref() };
         let Some(pixels) = pixels else { continue };
         let crop = crop(pixels, w, c.region);
+        let (cw, ch) = (c.region.size.w, c.region.size.h);
         match c.target {
             Target::Client { frame, buffer, damage } => {
-                let written = with_buffer_contents_mut(&buffer, |ptr, len, d| {
-                    let n = crop.len().min(len.saturating_sub(d.offset as usize));
-                    // SAFETY: smithay hands us the mapped pool; we stay inside its length
-                    unsafe { std::ptr::copy_nonoverlapping(crop.as_ptr(), ptr.add(d.offset as usize), n) };
-                })
-                .is_ok();
-                if !written {
+                if !write_shm(&buffer, &crop) {
                     frame.failed();
                     continue;
                 }
                 frame.flags(zwlr_screencopy_frame_v1::Flags::empty());
                 if damage {
-                    frame.damage(0, 0, c.region.size.w as u32, c.region.size.h as u32);
+                    frame.damage(0, 0, cw as u32, ch as u32);
                 }
-                // the protocol wants CLOCK_MONOTONIC; recorders line audio up against it
-                let t: std::time::Duration = smithay::utils::Clock::<smithay::utils::Monotonic>::new().now().into();
-                frame.ready((t.as_secs() >> 32) as u32, t.as_secs() as u32, t.subsec_nanos());
+                let (hi, lo, ns) = monotonic();
+                frame.ready(hi, lo, ns);
             }
-            Target::Save => crate::shot::save(state, crop, c.region.size.w, c.region.size.h),
+            Target::Ext { frame, buffer } => ext_ready(&frame, &buffer, &crop, out_tf, cw, ch),
+            Target::Save => crate::shot::save(state, crop, cw, ch),
             Target::Pick => crate::shot::picked(state, &crop),
         }
     }
 }
 
+/// Draw each window alone into its client's buffer.
+fn capture_windows(renderer: &mut GlesRenderer, list: Vec<WindowCapture>) {
+    use smithay::utils::IsAlive;
+    for c in list {
+        if !c.window.alive() {
+            c.frame.failed(FailureReason::Stopped);
+            continue;
+        }
+        // the window's own (0,0) is the buffer's corner, its shadow left out
+        let geo = c.window.geometry();
+        let loc: Point<i32, Physical> = Point::from((-geo.loc.x, -geo.loc.y)).to_f64().to_physical(c.scale).to_i32_round();
+        let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+            c.window.render_elements(renderer, loc, Scale::from(c.scale), 1.0);
+        match read_elements(renderer, &elements, c.size, Transform::Normal, c.scale, Color32F::TRANSPARENT, false) {
+            Ok(px) => ext_ready(&c.frame, &c.buffer, &px, Transform::Normal, c.size.w, c.size.h),
+            Err(e) => {
+                tracing::warn!("window capture failed: {e}");
+                c.frame.failed(FailureReason::Unknown);
+            }
+        }
+    }
+}
+
+/// Copy `pixels` into a client's shm buffer.
+fn write_shm(buffer: &WlBuffer, pixels: &[u8]) -> bool {
+    with_buffer_contents_mut(buffer, |ptr, len, d| {
+        let n = pixels.len().min(len.saturating_sub(d.offset as usize));
+        // SAFETY: smithay hands us the mapped pool; we stay inside its length
+        unsafe { std::ptr::copy_nonoverlapping(pixels.as_ptr(), ptr.add(d.offset as usize), n) };
+    })
+    .is_ok()
+}
+
+/// Now on CLOCK_MONOTONIC as (sec_hi, sec_lo, nsec); recorders line audio up against it.
+fn monotonic() -> (u32, u32, u32) {
+    let t: Duration = smithay::utils::Clock::<smithay::utils::Monotonic>::new().now().into();
+    ((t.as_secs() >> 32) as u32, t.as_secs() as u32, t.subsec_nanos())
+}
+
+/// Fill an ext-image-copy-capture frame and tell its client.
+fn ext_ready(frame: &ExtImageCopyCaptureFrameV1, buffer: &WlBuffer, pixels: &[u8], tf: Transform, w: i32, h: i32) {
+    if !write_shm(buffer, pixels) {
+        frame.failed(FailureReason::Unknown);
+        return;
+    }
+    frame.transform(tf.into());
+    frame.damage(0, 0, w, h);
+    let (hi, lo, ns) = monotonic();
+    frame.presentation_time(hi, lo, ns);
+    frame.ready();
+}
+
 /// Top-down rows of B,G,R,A bytes (Argb8888 little endian).
-fn read_screen(
+fn read_elements<E: RenderElement<GlesRenderer>>(
     renderer: &mut GlesRenderer,
-    elements: &[NanElement],
+    elements: &[E],
     size: Size<i32, Physical>,
     transform: Transform,
     scale: f64,
+    clear: Color32F,
+    opaque: bool,
 ) -> Result<Vec<u8>, String> {
     let buf_size = size.to_logical(1).to_buffer(1, Transform::Normal);
     let mut tex: GlesTexture = renderer.create_buffer(Fourcc::Argb8888, buf_size).map_err(|e| format!("{e:?}"))?;
@@ -270,7 +350,7 @@ fn read_screen(
     {
         let damage = [Rectangle::from_size(size)];
         let mut frame = renderer.render(&mut fb, size, transform).map_err(|e| format!("{e:?}"))?;
-        frame.clear(crate::theme::clear_color().into(), &damage).map_err(|e| format!("{e:?}"))?;
+        frame.clear(clear, &damage).map_err(|e| format!("{e:?}"))?;
         draw_render_elements::<GlesRenderer, _, _>(&mut frame, scale, elements, &damage).map_err(|e| format!("{e:?}"))?;
         let _ = frame.finish().map_err(|e| format!("{e:?}"))?;
     }
@@ -279,9 +359,11 @@ fn read_screen(
         .map_err(|e| format!("{e:?}"))?;
     let data = renderer.map_texture(&mapping).map_err(|e| format!("{e:?}"))?;
     let mut out = data.to_vec();
-    // opaque: windows may leave alpha < 255
-    for px in out.chunks_exact_mut(4) {
-        px[3] = 255;
+    // a whole screen is opaque: windows may leave alpha < 255
+    if opaque {
+        for px in out.chunks_exact_mut(4) {
+            px[3] = 255;
+        }
     }
     Ok(out)
 }

@@ -73,6 +73,9 @@ pub struct Protocols {
     pub timing: crate::timing::Timing,
     #[allow(dead_code)]
     pub gestures: smithay::wayland::pointer_gestures::PointerGesturesState,
+    pub wlr_toplevels: crate::toplevels::Toplevels,
+    pub ext_workspaces: crate::extworkspace::Workspaces,
+    pub image_copy: crate::imagecopy::ImageCopy,
 }
 
 impl Protocols {
@@ -112,6 +115,9 @@ impl Protocols {
             security_context: crate::security::global(dh),
             timing: crate::timing::Timing::new(dh),
             gestures: smithay::wayland::pointer_gestures::PointerGesturesState::new::<Nan>(dh),
+            wlr_toplevels: crate::toplevels::Toplevels::new(dh),
+            ext_workspaces: crate::extworkspace::Workspaces::new(dh),
+            image_copy: crate::imagecopy::ImageCopy::new(dh),
         }
     }
 }
@@ -243,7 +249,7 @@ impl KeyboardShortcutsInhibitHandler for Nan {
 smithay::delegate_keyboard_shortcuts_inhibit!(Nan);
 
 impl Nan {
-    fn keyboard_focus_surface(&self) -> Option<WlSurface> {
+    pub fn keyboard_focus_surface(&self) -> Option<WlSurface> {
         self.seat.get_keyboard()?.current_focus().and_then(|f| {
             use smithay::wayland::seat::WaylandFocus;
             f.wl_surface().map(|s| s.into_owned())
@@ -266,9 +272,7 @@ impl Nan {
 
     /// Keep ext-foreign-toplevel-list in step with the windows.
     pub fn sync_toplevel_list(&mut self) {
-        let mut all: Vec<smithay::desktop::Window> = self.workspaces.iter().flat_map(|w| w.windows.iter().cloned()).collect();
-        all.extend(self.minimized.iter().cloned());
-        all.extend(self.scratch.iter().cloned());
+        let all = self.all_windows();
         let mut handles = std::mem::take(&mut self.protocols.toplevel_handles);
         handles.retain(|(w, h)| {
             let keep = all.contains(w);
