@@ -1053,6 +1053,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
             Input::Find => crate::i18n::t("find below this folder: ").to_string(),
             Input::Purge => crate::i18n::tf("delete {} for good? y/n ", &[&(if f.marked.is_empty() { 1 } else { f.marked.len() }).to_string()]),
             Input::Rename => crate::i18n::t("rename to: ").to_string(),
+            Input::BatchRename => crate::i18n::tf("rename {} as ({name} {ext} ## number): ", &[&f.marked.len().to_string()]),
             Input::NewFolder => crate::i18n::t("new folder: ").to_string(),
             Input::Confirm => crate::i18n::tf("move {} to the trash? y/n ", &[&(if f.marked.is_empty() { 1 } else { f.marked.len() }).to_string()]),
             Input::Connect => crate::i18n::t("server (sftp://, smb://, ftp://, user@host): ").to_string(),
@@ -1135,7 +1136,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     } else if f.dual {
         crate::ui::hint(g, r, "tab other pane  F5 copy across  F6 move across  space mark  enter open  ← up  z thumbnails  ctrl+d one pane  esc close");
     } else {
-        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  s sizes  . hidden  z thumbnails  ctrl+d two panes  t terminal  ctrl+t/w tabs  tab places");
+        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename (marked: all)  = compare two  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  s sizes  . hidden  z thumbnails  ctrl+d two panes  t terminal  ctrl+t/w tabs  tab places");
     }
 }
 

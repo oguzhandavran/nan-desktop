@@ -30,6 +30,8 @@ pub enum Pane {
 pub enum Input {
     Filter,
     Rename,
+    /// several marked files: a name pattern for all of them
+    BatchRename,
     NewFolder,
     /// "delete N items? y/n"
     Confirm,
@@ -1258,6 +1260,86 @@ pub fn paste(paths: &[PathBuf], dir: &Path, cut: bool, prog: &Shared) -> Result<
 }
 
 /// "name", "name (2)", "name (3)" ... the first that does not exist yet.
+/// A new name from a pattern: `{name}` is the old name without its
+/// extension, `{ext}` its extension, a run of `#` the file's number
+/// (1, 2, ... padded to as many digits as there are #).
+pub fn pattern_name(pattern: &str, old: &str, n: usize) -> String {
+    let (stem, ext) = match old.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s, e),
+        _ => (old, ""),
+    };
+    let mut out = pattern.replace("{name}", stem).replace("{ext}", ext);
+    // the longest run of # first, so "##" inside "###" is not split
+    if let Some(run) = (1..=out.chars().filter(|c| *c == '#').count()).rev().map(|k| "#".repeat(k)).find(|r| out.contains(r.as_str())) {
+        out = out.replacen(&run, &format!("{n:0w$}", w = run.len()), 1);
+    }
+    // no extension: no dangling dot
+    out.trim_end_matches('.').to_string()
+}
+
+/// Rename `paths` (in their order) by a pattern. Nothing moves if any new
+/// name is empty, repeats or would replace a file outside the set. Names
+/// go through temporary ones, so a.txt → b.txt, b.txt → a.txt works.
+fn batch_rename(paths: &[PathBuf], pattern: &str) -> Result<usize, String> {
+    if pattern.contains('/') {
+        return Err(crate::i18n::t("a name cannot hold '/'").into());
+    }
+    let mut plan: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for (i, p) in paths.iter().enumerate() {
+        let old = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let new = pattern_name(pattern, &old, i + 1);
+        if new.is_empty() {
+            return Err(crate::i18n::t("the pattern gives an empty name").into());
+        }
+        let to = p.parent().unwrap_or(Path::new("/")).join(&new);
+        if plan.iter().any(|(_, t)| *t == to) {
+            return Err(crate::i18n::tf("two files would be named {}", &[&new]));
+        }
+        if to.symlink_metadata().is_ok() && !paths.contains(&to) {
+            return Err(crate::i18n::tf("{} already exists", &[&new]));
+        }
+        plan.push((p.clone(), to));
+    }
+    let plan: Vec<_> = plan.into_iter().filter(|(a, b)| a != b).collect();
+    let mut moved = Vec::new();
+    for (i, (from, _)) in plan.iter().enumerate() {
+        let tmp = from.with_file_name(format!(".nande-rename-{}-{i}", std::process::id()));
+        if let Err(e) = std::fs::rename(from, &tmp) {
+            // put back what already moved
+            for (from, tmp) in moved.iter().rev() {
+                let _ = std::fs::rename(tmp, from);
+            }
+            return Err(e.to_string());
+        }
+        moved.push((from.clone(), tmp));
+    }
+    for ((_, tmp), (_, to)) in moved.iter().zip(plan.iter()) {
+        std::fs::rename(tmp, to).map_err(|e| e.to_string())?;
+    }
+    Ok(plan.len())
+}
+
+/// Two files side by side as a unified diff, in the text viewer.
+fn compare(a: &Path, b: &Path) -> Result<Viewer, String> {
+    let out = std::process::Command::new("diff")
+        .args(["-u", "--label"])
+        .arg(a.file_name().unwrap_or_default())
+        .arg("--label")
+        .arg(b.file_name().unwrap_or_default())
+        .arg(a)
+        .arg(b)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| crate::i18n::tf("cannot run diff: {}", &[&e.to_string()]))?;
+    // diff says 0 same, 1 different, 2 trouble
+    let lines: Vec<String> = match out.status.code() {
+        Some(0) => vec![crate::i18n::t("the two files are the same").to_string()],
+        Some(1) => String::from_utf8_lossy(&out.stdout).lines().map(|l| l.replace('\t', "    ")).collect(),
+        _ => return Err(String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or("diff failed").to_string()),
+    };
+    Ok(Viewer { path: a.to_path_buf(), lines, top: 0, search: None, typing: false, hits: Vec::new() })
+}
+
 fn free_name(dir: &Path, name: &str) -> PathBuf {
     let first = dir.join(name);
     if !first.exists() {
@@ -1694,6 +1776,17 @@ impl Nan {
                                 }
                             }
                         }
+                        Input::BatchRename => {
+                            let paths = f.marked.clone();
+                            match batch_rename(&paths, &text) {
+                                Ok(n) => {
+                                    f.marked.clear();
+                                    f.reload();
+                                    f.say(crate::i18n::tf("{} renamed", &[&n.to_string()]), false);
+                                }
+                                Err(e) => f.say(crate::i18n::tf("rename: {}", &[&e]), true),
+                            }
+                        }
                         Input::NewFolder => {
                             if !text.is_empty() && !text.contains('/') {
                                 match std::fs::create_dir(f.dir.join(&text)) {
@@ -2033,6 +2126,16 @@ impl Nan {
                         });
                     }
                 }
+                // several marked: one pattern renames them all
+                Some('r') | Some('R') if f.marked.len() > 1 => f.input = Some((Input::BatchRename, "{name}-##.{ext}".into())),
+                // two marked: what differs between them
+                Some('=') => match f.marked.as_slice() {
+                    [a, b] => match compare(a, b) {
+                        Ok(v) => f.viewer = Some(v),
+                        Err(e) => f.say(e, true),
+                    },
+                    _ => f.say(crate::i18n::t("mark two files to compare them"), true),
+                },
                 Some('r') | Some('R') => {
                     if let Some(e) = f.selected() {
                         let name = e.name.clone();
@@ -2179,6 +2282,34 @@ impl Nan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn name_patterns() {
+        assert_eq!(pattern_name("{name}-##.{ext}", "photo.jpg", 3), "photo-03.jpg");
+        assert_eq!(pattern_name("trip ###", "x.png", 12), "trip 012");
+        assert_eq!(pattern_name("{name}.{ext}", "README", 1), "README");
+        assert_eq!(pattern_name("{name}.bak", ".bashrc", 1), ".bashrc.bak");
+    }
+
+    #[test]
+    fn batch_rename_swaps_and_refuses_clashes() {
+        let d = std::env::temp_dir().join(format!("nande-batch-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (a, b, c) = (d.join("a.txt"), d.join("b.txt"), d.join("c.txt"));
+        std::fs::write(&a, "A").unwrap();
+        std::fs::write(&b, "B").unwrap();
+        std::fs::write(&c, "C").unwrap();
+        // b then a, numbered: b → f-1, a → f-2
+        assert_eq!(batch_rename(&[b.clone(), a.clone()], "f-#.{ext}").unwrap(), 2);
+        assert_eq!(std::fs::read_to_string(d.join("f-1.txt")).unwrap(), "B");
+        // a name of a file outside the set is never replaced
+        assert!(batch_rename(&[d.join("f-1.txt")], "c.txt").is_err());
+        assert!(batch_rename(&[d.join("f-1.txt"), d.join("f-2.txt")], "same").is_err());
+        assert!(d.join("f-2.txt").exists(), "nothing moved after a refusal");
+        let v = compare(&d.join("f-1.txt"), &c).unwrap();
+        assert!(v.lines.iter().any(|l| l == "-B") && v.lines.iter().any(|l| l == "+C"), "{:?}", v.lines);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn trash_and_restore() {
