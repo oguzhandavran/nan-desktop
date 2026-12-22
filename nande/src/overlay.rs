@@ -396,13 +396,81 @@ fn image_caption(g: &mut Grid, state: &Nan, v: &crate::imageview::ImageView) {
     if v.slideshow.is_some() {
         info.push_str(crate::i18n::t("  slide show"));
     }
+    if v.show_info {
+        image_info(g, v);
+    }
     if let Some(m) = &v.mark {
         mark_bar(g, state, m, x);
         return;
     }
-    let keys = crate::i18n::t("←/→ next  +/- zoom  0 fit  r turn  f mirror  a mark  S save  w background  s slides  d trash  esc close ");
+    if let Some(e) = &v.edit {
+        edit_bar(g, state, v, e, x);
+        return;
+    }
+    let keys = crate::i18n::t("←/→ next  +/- zoom  0 fit  r turn  f mirror  i info  e edit  a mark  S save  w background  s slides  d trash  esc close ");
     let kx = (g.cols - keys.chars().count() as i32).max(x + 2);
     g.text(kx, y, keys, MID, Some(BG), g.cols);
+}
+
+/// The picture's details (i): file size, pixels and its EXIF fields, in a
+/// box at the top right.
+fn image_info(g: &mut Grid, v: &crate::imageview::ImageView) {
+    let mut rows: Vec<(String, String)> = Vec::new();
+    if let Ok(m) = std::fs::metadata(v.path()) {
+        rows.push((crate::i18n::t("file size").into(), crate::files::human(m.len())));
+    }
+    if let Some(l) = &v.loaded {
+        rows.push((crate::i18n::t("pixels").into(), format!("{}×{}", l.orig.0, l.orig.1)));
+    }
+    rows.extend(v.info.iter().map(|(k, val)| (crate::i18n::t(k).to_string(), val.clone())));
+    if v.info.is_empty() {
+        rows.push((String::new(), crate::i18n::t("no EXIF data").into()));
+    }
+    let kw = rows.iter().map(|(k, _)| k.chars().count()).max().unwrap_or(0) as i32;
+    let vw = rows.iter().map(|(_, v)| v.chars().count()).max().unwrap_or(0) as i32;
+    let w = (kw + vw + 5).min(g.cols - 2);
+    let r = CellRect::new(g.cols - w - 1, 1, w, rows.len() as i32 + 2);
+    g.fill(r, ' ', FG, BG);
+    g.frame(r, Line::Single, ACCENT);
+    let title = crate::i18n::t(" info ");
+    g.text(r.x + 2, r.y, title, ACCENT, Some(BG), r.x + r.w - 1);
+    for (i, (k, val)) in rows.iter().enumerate() {
+        let y = r.y + 1 + i as i32;
+        g.text(r.x + 2, y, k, MID, Some(BG), r.x + r.w - 1);
+        g.text(r.x + 3 + kw, y, val, FG, Some(BG), r.x + r.w - 1);
+    }
+}
+
+/// Editing (e): the settings on the caption line, the part kept as a frame
+/// on the picture, and the name field when saving.
+fn edit_bar(g: &mut Grid, state: &Nan, v: &crate::imageview::ImageView, e: &crate::imageview::Editing, x: i32) {
+    let y = g.rows - 1;
+    let (w, h) = e.out_size();
+    let line = crate::i18n::tf("  → {}×{}  size {}%  brightness {}  contrast {}", &[&w.to_string(), &h.to_string(), &e.scale.to_string(), &e.bright.to_string(), &e.contrast.to_string()]);
+    let x = g.text(x, y, &line, ACCENT, Some(BG), g.cols);
+    if let Some(name) = &e.naming {
+        let label = crate::i18n::t(" save as: ");
+        let x = g.text(x + 2, y, label, FG, Some(BG), g.cols);
+        let x = g.text(x, y, &format!("{name}█"), BG, Some(ACCENT), g.cols);
+        let keys = crate::i18n::t("enter save  esc back ");
+        let kx = (g.cols - keys.chars().count() as i32).max(x + 2);
+        g.text(kx, y, keys, MID, Some(BG), g.cols);
+    } else {
+        let keys = crate::i18n::t("drag crop  x whole  [/] size  b/B bright  c/C contrast  0 reset  enter save as  esc stop ");
+        let kx = (g.cols - keys.chars().count() as i32).max(x + 2);
+        g.text(kx, y, keys, MID, Some(BG), g.cols);
+    }
+    let Some(s) = state.screens.get(state.active) else { return };
+    let (cw, ch) = (state.cell_w as f64, state.cell_h as f64);
+    // the corners on the screen: a drag under way, else the crop
+    let corners = match e.drag {
+        Some((_, start)) => Some((start, (state.pointer_loc.x - s.origin.x as f64, state.pointer_loc.y - s.origin.y as f64))),
+        None => e.crop.and_then(|(a, b)| Some((v.to_screen(s.size, a)?, v.to_screen(s.size, b)?))),
+    };
+    let Some((a, b)) = corners else { return };
+    let (x0, y0) = ((a.0.min(b.0) / cw) as i32, (a.1.min(b.1) / ch) as i32);
+    let (x1, y1) = ((a.0.max(b.0) / cw).ceil() as i32, (a.1.max(b.1) / ch).ceil() as i32);
+    g.frame(CellRect::new(x0, y0, (x1 - x0).max(1), (y1 - y0).max(1)), Line::Double, ACCENT);
 }
 
 /// Drawing marks: the tools and colors on the caption line, and the drag

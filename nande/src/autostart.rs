@@ -25,7 +25,7 @@ fn keys(path: &Path) -> Option<HashMap<String, String>> {
     Some(f)
 }
 
-fn on_path(bin: &str) -> bool {
+pub fn on_path(bin: &str) -> bool {
     if bin.contains('/') {
         return Path::new(bin).is_file();
     }

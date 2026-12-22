@@ -76,7 +76,9 @@ impl Nan {
                 if sym.raw() == 0 {
                     return format!("error: unknown key '{name}'");
                 }
-                if self.files.is_some() {
+                if self.image_view.is_some() {
+                    self.image_key(sym, sym.key_char());
+                } else if self.files.is_some() {
                     self.files_key(sym, sym.key_char(), ctrl);
                 } else if self.clock_panel.is_some() {
                     self.clocks_key(sym, sym.key_char());
@@ -85,7 +87,7 @@ impl Nan {
                 } else if self.reminders.is_some() {
                     self.reminders_key(sym, sym.key_char());
                 } else {
-                    return "error: no panel takes keys (files, clocks, kanban, reminders)".into();
+                    return "error: no panel takes keys (picture, files, clocks, kanban, reminders)".into();
                 }
                 "ok".into()
             }

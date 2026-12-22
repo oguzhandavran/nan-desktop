@@ -12,6 +12,7 @@ mod config;
 mod dropdown;
 mod editor;
 mod imageview;
+mod picfmt;
 mod files;
 mod disks;
 mod displays;
