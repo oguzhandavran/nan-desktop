@@ -111,8 +111,11 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
     let gbm = GbmDevice::new(fd)?;
     let drm_dev = drm.device_id();
 
+    // SAFETY: the GBM device (and the DRM fd under it) is kept in the backend
+    // state for as long as the display and renderer live
     let display = unsafe { EGLDisplay::new(gbm.clone())? };
     let context = EGLContext::new(&display)?;
+    // SAFETY: the context is fresh and only made current on this (the main) thread
     let mut renderer = unsafe { GlesRenderer::new(context)? };
     if let Err(e) = renderer.bind_wl_display(&state.display_handle) {
         tracing::info!("EGL wl_display binding unavailable: {e}");

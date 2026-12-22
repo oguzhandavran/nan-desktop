@@ -36,6 +36,7 @@ extern "C" {
 
 const PAM_SUCCESS: c_int = 0;
 const PAM_BUF_ERR: c_int = 5;
+const PAM_CONV_ERR: c_int = 19;
 const PAM_PROMPT_ECHO_OFF: c_int = 1;
 const PAM_PROMPT_ECHO_ON: c_int = 2;
 const PAM_REFRESH_CRED: c_int = 0x0010;
@@ -47,14 +48,27 @@ extern "C" fn conversation(
     resp: *mut *mut PamResponse,
     appdata: *mut c_void,
 ) -> c_int {
+    // Linux-PAM caps n at PAM_MAX_NUM_MSG (32); anything else is a broken caller
+    if !(1..=32).contains(&n) || msgs.is_null() || resp.is_null() || appdata.is_null() {
+        return PAM_CONV_ERR;
+    }
+    // SAFETY: PAM passes `n` valid message pointers in `msgs` (Linux-PAM's
+    // array-of-pointers layout), a writable `resp`, and `appdata` is the
+    // NUL-terminated password buffer `authenticate` keeps alive for the
+    // whole pam_start..pam_end span. The replies come from calloc and every
+    // resp from strdup, both freed by PAM with free(3) as it requires.
     unsafe {
-        let replies = calloc(n.max(1) as usize, std::mem::size_of::<PamResponse>()) as *mut PamResponse;
+        let replies = calloc(n as usize, std::mem::size_of::<PamResponse>()) as *mut PamResponse;
         if replies.is_null() {
             return PAM_BUF_ERR;
         }
         let password = appdata as *const c_char;
         for i in 0..n as usize {
-            let m = &**msgs.add(i);
+            let m = *msgs.add(i);
+            if m.is_null() {
+                continue;
+            }
+            let m = &*m;
             if m.msg_style == PAM_PROMPT_ECHO_OFF || m.msg_style == PAM_PROMPT_ECHO_ON {
                 (*replies.add(i)).resp = strdup(password);
             }
@@ -74,6 +88,9 @@ pub fn authenticate(service: &str, user: &str, password: &str) -> Result<(), Str
     let mut secret = CString::new(password).map_err(|_| "invalid password".to_string())?.into_bytes_with_nul();
     let conv = PamConv { conv: conversation, appdata: secret.as_mut_ptr() as *mut c_void };
     let mut h: *mut c_void = std::ptr::null_mut();
+    // SAFETY: every pointer handed to PAM is a live CString / local owned by
+    // this frame; `h` is only used after pam_start set it and is ended once;
+    // pam_strerror returns a static string or NULL, checked before reading.
     let result = unsafe {
         let mut rc = pam_start(service.as_ptr(), user.as_ptr(), &conv, &mut h);
         if rc == PAM_SUCCESS {

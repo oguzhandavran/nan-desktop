@@ -1,0 +1,44 @@
+# nande's modules as a library for the fuzz targets (see src/lib.rs).
+# The dependencies below are nande/Cargo.toml's, copied: keep them in step
+# (CI's fuzz job fails to build when they drift).
+[package]
+name = "nande-harness"
+version = "0.2.0"
+edition = "2021"
+publish = false
+build = "build.rs"
+
+[lib]
+name = "nande_harness"
+path = "src/lib.rs"
+
+[dependencies]
+fontdue = "0.9"
+ttf-parser = "0.25"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+zbus = "5"
+enumflags2 = "0.7"
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+toml_edit = "0.22"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+
+[dependencies.smithay]
+version = "0.7"
+default-features = false
+features = [
+    "backend_winit",
+    "backend_drm",
+    "backend_gbm",
+    "backend_egl",
+    "backend_libinput",
+    "backend_udev",
+    "backend_session_libseat",
+    "use_system_lib",
+    "wayland_frontend",
+    "desktop",
+    "renderer_gl",
+]

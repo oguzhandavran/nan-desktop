@@ -35,6 +35,8 @@ pub struct Tasks {
     pub mine_only: bool,
     /// "end <name>? y/n": (pid, signal)
     pub confirm: Option<(i32, i32)>,
+    /// the confirmed process's start time: a pid reused meanwhile is left alone
+    confirm_start: Option<u64>,
     pub status: Option<String>,
     pub cpu_total: f32,
     pub mem_used: u64,
@@ -58,6 +60,14 @@ const SIGKILL: i32 = 9;
 extern "C" {
     #[link_name = "kill"]
     fn libc_kill(pid: i32, sig: i32) -> i32;
+}
+
+/// A process's start time in clock ticks since boot (field 22 of
+/// /proc/<pid>/stat): with the pid it names one process for good.
+fn start_time(pid: i32) -> Option<u64> {
+    let stat = read(&format!("/proc/{pid}/stat"))?;
+    let (_, after) = stat.rsplit_once(')')?;
+    after.split_whitespace().nth(19)?.parse().ok()
 }
 
 fn read(p: &str) -> Option<String> {
@@ -95,6 +105,7 @@ impl Tasks {
             typing: false,
             mine_only: false,
             confirm: None,
+            confirm_start: None,
             status: None,
             cpu_total: 0.0,
             mem_used: 0,
@@ -269,9 +280,14 @@ impl Nan {
         if let Some((pid, sig)) = t.confirm {
             t.confirm = None;
             if matches!(ch, Some('y') | Some('Y') | Some('e') | Some('E')) || sym == Keysym::Return {
-                // SAFETY: kill(2) with a pid read from /proc
-                let r = unsafe { libc_kill(pid, sig) };
-                t.status = Some(if r == 0 {
+                // the pid may have ended and been reused since the question:
+                // only signal the process that was on screen
+                let same = t.confirm_start.take().is_some_and(|s| start_time(pid) == Some(s));
+                // SAFETY: kill(2) takes plain integers and touches no memory of ours
+                let r = if same { unsafe { libc_kill(pid, sig) } } else { -1 };
+                t.status = Some(if !same {
+                    format!("{pid} has already ended")
+                } else if r == 0 {
                     format!("sent {} to {pid}", if sig == SIGKILL { "KILL" } else { "TERM" })
                 } else {
                     format!("could not end {pid}: {}", std::io::Error::last_os_error())
@@ -313,6 +329,7 @@ impl Nan {
             Keysym::Delete => {
                 if let Some(p) = t.selected() {
                     t.confirm = Some((p.pid, SIGTERM));
+                    t.confirm_start = t.confirm.and_then(|(pid, _)| start_time(pid));
                 }
             }
             _ => match ch {
@@ -328,11 +345,13 @@ impl Nan {
                 Some('x') => {
                     if let Some(p) = t.selected() {
                         t.confirm = Some((p.pid, SIGTERM));
+                        t.confirm_start = t.confirm.and_then(|(pid, _)| start_time(pid));
                     }
                 }
                 Some('X') => {
                     if let Some(p) = t.selected() {
                         t.confirm = Some((p.pid, SIGKILL));
+                        t.confirm_start = t.confirm.and_then(|(pid, _)| start_time(pid));
                     }
                 }
                 _ => {}

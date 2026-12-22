@@ -101,7 +101,7 @@ fn fmt_dur(d: Duration, tenths: bool) -> (String, String) {
 pub fn parse_duration(s: &str) -> Option<Duration> {
     let s = s.trim().to_lowercase().replace("dk", "m").replace("sa", "h").replace("sn", "s");
     if let Some((m, sec)) = s.split_once(':') {
-        return Some(Duration::from_secs(m.parse::<u64>().ok()? * 60 + sec.parse::<u64>().ok()?));
+        return Some(Duration::from_secs(m.parse::<u64>().ok()?.checked_mul(60)?.checked_add(sec.parse::<u64>().ok()?)?));
     }
     let mut total = 0u64;
     let mut num = String::new();
@@ -112,15 +112,16 @@ pub fn parse_duration(s: &str) -> Option<Duration> {
         }
         let n: u64 = num.parse().ok()?;
         num.clear();
-        total += n * match c {
+        let unit = match c {
             'h' | 'a' => 3600,
             'm' => 60,
             's' => 1,
             _ => return None,
         };
+        total = total.checked_add(n.checked_mul(unit)?)?;
     }
     if !num.is_empty() {
-        total += num.parse::<u64>().ok()? * 60;
+        total = total.checked_add(num.parse::<u64>().ok()?.checked_mul(60)?)?;
     }
     (total > 0).then(|| Duration::from_secs(total))
 }

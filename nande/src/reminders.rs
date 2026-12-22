@@ -60,6 +60,9 @@ fn time(s: &str) -> Option<NaiveTime> {
     NaiveTime::parse_from_str(s, "%H:%M").ok().or_else(|| s.parse::<u32>().ok().and_then(|h| NaiveTime::from_hms_opt(h, 0, 0)))
 }
 
+/// The longest duration accepted, in minutes (a hundred years).
+const MAX_MINUTES: i64 = 100 * 366 * 1440;
+
 /// "15m", "2h", "1h30m", "1d": minutes.
 fn duration(s: &str) -> Option<i64> {
     let s = s.replace("dk", "m");
@@ -74,20 +77,22 @@ fn duration(s: &str) -> Option<i64> {
         let n: i64 = num.parse().ok()?;
         num.clear();
         // m(inute)/dk, h(our)/s(aat), d(ay)/g(ün)
-        total += n * match c {
+        let unit = match c {
             'm' => 1,
             'h' | 's' => 60,
             'd' | 'g' => 1440,
             _ => return None,
         };
+        total = total.checked_add(n.checked_mul(unit)?)?;
         any = true;
     }
     if !num.is_empty() {
         // a bare number: minutes
-        total += num.parse::<i64>().ok()?;
+        total = total.checked_add(num.parse::<i64>().ok()?)?;
         any = true;
     }
-    any.then_some(total)
+    // a hundred years is plenty; more would overflow the date maths
+    any.then_some(total).filter(|t| *t <= MAX_MINUTES)
 }
 
 /// An event's reminder mark: "Dinner !30m" -> ("Dinner", Some(30)).
@@ -135,7 +140,7 @@ pub fn parse(line: &str, now: NaiveDateTime) -> Option<Reminder> {
                 return mk(When::Once(at), rest);
             }
             let mins = duration(first)?;
-            mk(When::Once(now + Duration::minutes(mins)), rest)
+            mk(When::Once(now.checked_add_signed(Duration::try_minutes(mins)?)?), rest)
         }
     }
 }
@@ -185,7 +190,8 @@ pub fn load(now: NaiveDateTime) -> Vec<Reminder> {
         let Some(t) = e.time.as_deref().and_then(time) else { continue };
         let at = e.date.and_time(t);
         let line = format!("{} {} {}", e.date, e.time.as_deref().unwrap_or(""), e.title);
-        out.push(Reminder { when: When::Once(at - Duration::minutes(lead)), title: format!("{title} ({})", at.format("%H:%M")), event: Some(line) });
+        let Some(when) = at.checked_sub_signed(Duration::minutes(lead)) else { continue };
+        out.push(Reminder { when: When::Once(when), title: format!("{title} ({})", at.format("%H:%M")), event: Some(line) });
     }
     out
 }

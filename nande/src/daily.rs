@@ -50,6 +50,10 @@ pub fn entry(month: u32, day: u32) -> Option<&'static Entry> {
 }
 
 fn unzip(path: &Path, member: &str) -> String {
+    // member names come from the book; unzip would read "-d dir" or "-x" as options
+    if member.starts_with('-') {
+        return String::new();
+    }
     std::process::Command::new("unzip")
         .arg("-p")
         .arg(path)
@@ -61,9 +65,15 @@ fn unzip(path: &Path, member: &str) -> String {
 
 /// The book's pages in reading order (the spine of content.opf).
 fn read_epub(path: &Path) -> String {
-    let container = unzip(path, "META-INF/container.xml");
+    read_epub_with(|member| unzip(path, member))
+}
+
+/// `read_epub` over any reader of archive members (tests and fuzzing use a
+/// map instead of unzip).
+pub(crate) fn read_epub_with(unzip: impl Fn(&str) -> String) -> String {
+    let container = unzip("META-INF/container.xml");
     let opf_path = attr_after(&container, "full-path=").unwrap_or_else(|| "content.opf".into());
-    let opf = unzip(path, &opf_path);
+    let opf = unzip(&opf_path);
     let dir = opf_path.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
     // id -> href, then the spine's order
     let mut items = HashMap::new();
@@ -75,7 +85,7 @@ fn read_epub(path: &Path) -> String {
     let mut out = String::new();
     for tag in opf.split('<').filter(|t| t.starts_with("itemref")) {
         if let Some(href) = attr_after(tag, "idref=").and_then(|id| items.get(&id)) {
-            out.push_str(&unzip(path, &format!("{dir}{href}")));
+            out.push_str(&unzip(&format!("{dir}{href}")));
         }
     }
     out

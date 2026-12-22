@@ -1,0 +1,132 @@
+# cargo-fuzz targets for NaN desktop's parsers (nightly):
+#   cargo +nightly fuzz list
+#   cargo +nightly fuzz run nande_config_toml
+# Each target calls a function in <crate>/src/fuzz.rs; the same functions
+# run as seeded loops in plain `cargo test`. The harness/ crates compile
+# each binary crate's module tree as a library (see harness/gen.rs).
+[package]
+name = "nan-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+nande-harness = { path = "harness/nande" }
+nanterm-harness = { path = "harness/nanterm" }
+nandm-harness = { path = "harness/nandm" }
+
+# its own workspace: the main one must not build this
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "nande_config_toml"
+path = "fuzz_targets/nande_config_toml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nande_ipc_action"
+path = "fuzz_targets/nande_ipc_action.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nande_desktop_entry"
+path = "fuzz_targets/nande_desktop_entry.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nande_uri_list"
+path = "fuzz_targets/nande_uri_list.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nande_daily_epub"
+path = "fuzz_targets/nande_daily_epub.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nande_kanban"
+path = "fuzz_targets/nande_kanban.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nande_notes"
+path = "fuzz_targets/nande_notes.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nande_reminders"
+path = "fuzz_targets/nande_reminders.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nanterm_graphics_stream"
+path = "fuzz_targets/nanterm_graphics_stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nanterm_sixel"
+path = "fuzz_targets/nanterm_sixel.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nanterm_kitty"
+path = "fuzz_targets/nanterm_kitty.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nanterm_config_toml"
+path = "fuzz_targets/nanterm_config_toml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nandm_config_toml"
+path = "fuzz_targets/nandm_config_toml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nandm_session_entry"
+path = "fuzz_targets/nandm_session_entry.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "nandm_greetd_reply"
+path = "fuzz_targets/nandm_greetd_reply.rs"
+test = false
+doc = false
+bench = false

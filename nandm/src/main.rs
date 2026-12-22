@@ -3,6 +3,8 @@
 mod app;
 mod art;
 mod config;
+#[cfg(any(test, fuzzing))]
+mod fuzz;
 mod guard;
 mod ipc;
 mod pattern;

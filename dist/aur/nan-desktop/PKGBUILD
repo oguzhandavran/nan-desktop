@@ -1,0 +1,60 @@
+# Maintainer: Oğuzhan Davran
+# The release package. AUR: copy this directory, run updpkgsums and
+# makepkg --printsrcinfo > .SRCINFO after each tag.
+pkgname=nan-desktop
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="NaN desktop: an ASCII Wayland desktop (NaNDE), its greetd login screen (NaNDM) and terminal (nanterm)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/oguzhandavran/nan-desktop"
+license=('MIT')
+depends=('gcc-libs' 'glibc' 'libinput' 'libxkbcommon' 'mesa' 'libglvnd' 'libdrm' 'seatd' 'systemd-libs' 'pam' 'wayland')
+optdepends=(
+  'greetd: to use NaNDM as the login screen'
+  'xwayland-satellite: X11 apps'
+  'xdg-desktop-portal-wlr: screen sharing and screenshots for apps'
+  'polkit: password prompts for admin actions (NaNDE is the agent)'
+  'udisks2: USB disk mounting'
+  'brightnessctl: brightness keys'
+  'networkmanager: wifi and VPN panel'
+  'bluez-utils: bluetooth panel'
+  'libpulse: sound panel and visualizer (pactl, parec)'
+  'wf-recorder: screen recording'
+  'wl-clipboard: clipboard history, copying results'
+  'power-profiles-daemon: power modes'
+  'gnome-keyring: saved passwords'
+  'unzip: the daily passage book (epub)'
+  'kitty: the default terminal (nanterm is the fallback)'
+)
+backup=('etc/nandm/config.toml' 'etc/pam.d/nande')
+makedepends=('cargo')
+provides=('nande' 'nandm' 'nanterm')
+conflicts=('nande' 'nandm' 'nanterm' 'nan-desktop-git')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+_src="$pkgname-$pkgver"
+
+prepare() {
+  cd "$_src"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$_src"
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
+  cargo build --frozen --release
+}
+
+check() {
+  cd "$_src"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo test --frozen --release
+}
+
+package() {
+  cd "$_src"
+  # install.sh is the one list of files; staged, it uses no sudo and writes nothing in $HOME
+  DESTDIR="$pkgdir" PREFIX=/usr NO_BUILD=1 BIN_DIR=target/release GREETER_USER=greeter ./install.sh
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

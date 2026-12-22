@@ -426,7 +426,11 @@ pub fn exec_with_file(exec: &str, path: &str) -> String {
 }
 
 fn parse(path: &PathBuf, id: String, lang: &str) -> Option<App> {
-    let text = fs::read_to_string(path).ok()?;
+    parse_entry(&fs::read_to_string(path).ok()?, id, lang)
+}
+
+/// A .desktop file's text to a launcher row (None: hidden or not an app).
+pub(crate) fn parse_entry(text: &str, id: String, lang: &str) -> Option<App> {
     let mut f: HashMap<String, String> = HashMap::new();
     let mut in_entry = false;
     for line in text.lines() {

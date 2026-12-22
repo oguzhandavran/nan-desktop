@@ -82,7 +82,11 @@ pub fn load() -> Vec<Session> {
 }
 
 fn parse(path: &Path, id: String) -> Option<Session> {
-    let text = fs::read_to_string(path).ok()?;
+    parse_text(&fs::read_to_string(path).ok()?, id)
+}
+
+/// A session .desktop file's text (None: hidden or missing Name/Exec).
+pub(crate) fn parse_text(text: &str, id: String) -> Option<Session> {
     let (mut name, mut exec, mut desktop_names) = (None, None, None);
     let mut in_entry = false;
     for line in text.lines() {

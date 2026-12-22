@@ -146,7 +146,8 @@ previous settings stay. Every option is optional; the shipped file
 (\fI/usr/share/nan\-desktop/config.toml\fR) documents them all: \fB[general]\fR
 (mod key, terminal, font, theme, layout, workspace names), \fB[keyboard]\fR,
 \fB[touchpad]\fR, \fB[idle]\fR, \fB[night_light]\fR, \fB[battery]\fR,
-\fB[[output]]\fR, \fB[[rule]]\fR, \fB[[bind]]\fR and \fBautostart\fR.
+\fB[[output]]\fR, \fB[[rule]]\fR, \fB[[bind]]\fR and \fBautostart\fR;
+see \fBnande.toml\fR(5).
 .PP
 \fBtheme\fR is \fBnan\fR, \fBlight\fR, \fBamber\fR, \fBice\fR, \fBmono\fR or a
 file of role colors (see \fI/usr/share/nan\-desktop/theme.example.toml\fR).
@@ -165,8 +166,19 @@ Log filter, e.g. \fBnande=debug\fR.
 .I ~/.local/state/nande/nande.log
 The log of the current session.
 .TP
+.I ~/.local/state/nande/crash.log
+One entry per crash or panel panic: the panic and a backtrace.
+.TP
+.I ~/.local/state/nande/crashes/
+A full report per panic (version, kernel, GPU, backtrace, the last 200 log
+lines), readable only by you; the newest 20 are kept. Nothing is sent
+anywhere: attach one to a bug report by hand if you want to.
+.TP
 .I $XDG_RUNTIME_DIR/nande\-$WAYLAND_DISPLAY.sock
-The socket \fBnande msg\fR talks to; children find it in \fBNANDE_SOCKET\fR.
+The socket \fBnande msg\fR talks to (mode 0600); children find it in
+\fBNANDE_SOCKET\fR. Without \fBXDG_RUNTIME_DIR\fR it is in
+\fI/tmp/nande\-UID/\fR.
 .SH SEE ALSO
+.BR nande.toml (5),
 .BR nanterm (1),
-.BR nandm (1)
+.BR nandm (8)

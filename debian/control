@@ -1,0 +1,36 @@
+Source: nan-desktop
+Section: x11
+Priority: optional
+Maintainer: Oğuzhan Davran <42986734+oguzhandavran@users.noreply.github.com>
+Rules-Requires-Root: no
+Build-Depends: debhelper-compat (= 13),
+               cargo (>= 1.89),
+               rustc (>= 1.89),
+               pkgconf,
+               libudev-dev,
+               libinput-dev,
+               libgbm-dev,
+               libxkbcommon-dev,
+               libseat-dev,
+               libpam0g-dev,
+               libdrm-dev,
+               libwayland-dev
+Standards-Version: 4.7.0
+Homepage: https://github.com/oguzhandavran/nan-desktop
+Vcs-Git: https://github.com/oguzhandavran/nan-desktop.git
+Vcs-Browser: https://github.com/oguzhandavran/nan-desktop
+
+Package: nan-desktop
+Architecture: linux-any
+Depends: ${shlibs:Depends}, ${misc:Depends}, libegl1, libgl1-mesa-dri
+Recommends: greetd, xwayland, xdg-desktop-portal-wlr, polkitd, udisks2, unzip
+Suggests: brightnessctl, network-manager, bluez, pulseaudio-utils, wf-recorder,
+          wl-clipboard, power-profiles-daemon, gnome-keyring, kitty
+Description: ASCII Wayland desktop, greetd login screen and terminal
+ NaN desktop draws its whole interface as a grid of characters in one
+ monospace font.
+ .
+  * nande: a tiling Wayland compositor (Smithay) with its own bar,
+    launcher, panels, file manager, editor, lock screen and polkit agent;
+  * nandm: a greeter for greetd that runs on the text console;
+  * nanterm: a terminal in the desktop's font and palette.

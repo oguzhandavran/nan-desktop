@@ -10,7 +10,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 use serde_json::{json, Value};
@@ -24,14 +24,55 @@ pub struct Request {
 }
 
 pub fn socket_path(display: &str) -> PathBuf {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    dir.join(format!("nande-{display}.sock"))
+    runtime_dir().join(format!("nande-{display}.sock"))
 }
+
+/// `$XDG_RUNTIME_DIR` (per-user, 0700, made by logind). Without it, a
+/// private `/tmp/nande-<uid>` (0700, ours) instead of the shared temp dir,
+/// where another user could pre-create or watch the socket.
+fn runtime_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty()) {
+        return PathBuf::from(d);
+    }
+    let uid = std::fs::metadata("/proc/self").map(|m| std::os::unix::fs::MetadataExt::uid(&m)).unwrap_or(0);
+    std::env::temp_dir().join(format!("nande-{uid}"))
+}
+
+/// Make sure the socket's directory is ours: create it 0700 when missing,
+/// refuse a symlink or one someone else owns (they could swap the socket).
+/// A directory others can enter only warns: the socket itself is 0600.
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    if !dir.exists() {
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    }
+    let meta = std::fs::symlink_metadata(dir)?;
+    let me = std::fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(u32::MAX);
+    if !meta.is_dir() || meta.uid() != me {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!("{} is not a directory owned by uid {me}", dir.display()),
+        ));
+    }
+    if meta.permissions().mode() & 0o077 != 0 {
+        tracing::warn!("{} is open to other users (want 0700); the ipc socket stays 0600", dir.display());
+    }
+    Ok(())
+}
+
+/// The longest request line read; anything longer is cut off.
+const MAX_LINE: u64 = 64 * 1024;
 
 /// Listen on the socket; every request goes through `tx` to the event loop.
 pub fn serve(path: PathBuf, tx: Sender<Request>) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    if let Some(dir) = path.parent() {
+        private_dir(dir)?;
+    }
     let _ = std::fs::remove_file(&path);
     let listener = UnixListener::bind(&path)?;
+    // only our user may connect (connect(2) needs write permission)
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     std::thread::Builder::new().name("nande-ipc".into()).spawn(move || {
         for stream in listener.incoming().flatten() {
             let tx = tx.clone();
@@ -44,7 +85,7 @@ pub fn serve(path: PathBuf, tx: Sender<Request>) -> std::io::Result<()> {
 fn handle(stream: UnixStream, tx: Sender<Request>) {
     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
     let mut line = String::new();
-    if BufReader::new(&stream).read_line(&mut line).is_err() {
+    if BufReader::new(std::io::Read::take(&stream, MAX_LINE)).read_line(&mut line).is_err() {
         return;
     }
     let (reply, rx) = mpsc::channel();
@@ -218,3 +259,32 @@ keys:            press <keysym> [ctrl]   (a reply being written, the notificatio
                                    clocks, kanban, reminders or settings panel)
                   reply                   (write a reply to the newest notification offering one)
 ";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn socket_is_private() {
+        let dir = std::env::temp_dir().join(format!("nande-ipc-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("run/nande-test.sock");
+        let (tx, _rx) = smithay::reexports::calloop::channel::channel::<Request>();
+        serve(path.clone(), tx).expect("serve");
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o600, "socket mode");
+        assert_eq!(mode(&dir.join("run")), 0o700, "directory mode");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refuses_a_symlinked_dir() {
+        let dir = std::env::temp_dir().join(format!("nande-ipc-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("real")).unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+        assert!(private_dir(&dir.join("link")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

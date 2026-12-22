@@ -1,11 +1,17 @@
 [workspace]
 resolver = "2"
 members = ["nandm", "nande", "nanterm"]
+# cargo-fuzz targets: their own workspace (nightly), see fuzz/Cargo.toml
+exclude = ["fuzz"]
 
 [profile.release]
 lto = true
 strip = true
 opt-level = 3
+
+[workspace.lints.rust]
+# cargo-fuzz builds with --cfg fuzzing (see fuzz/)
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [workspace.lints.clippy]
 # drawing code passes many coordinates and keeps small tuple types inline

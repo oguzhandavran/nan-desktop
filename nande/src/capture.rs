@@ -308,11 +308,20 @@ fn capture_windows(renderer: &mut GlesRenderer, list: Vec<WindowCapture>) {
 /// Copy `pixels` into a client's shm buffer.
 fn write_shm(buffer: &WlBuffer, pixels: &[u8]) -> bool {
     with_buffer_contents_mut(buffer, |ptr, len, d| {
-        let n = pixels.len().min(len.saturating_sub(d.offset as usize));
-        // SAFETY: smithay hands us the mapped pool; we stay inside its length
-        unsafe { std::ptr::copy_nonoverlapping(pixels.as_ptr(), ptr.add(d.offset as usize), n) };
+        // a client picks the offset; one past the pool would make even
+        // `ptr.add` undefined, so check before pointing there
+        let Ok(offset) = usize::try_from(d.offset) else { return false };
+        if offset > len {
+            return false;
+        }
+        let n = pixels.len().min(len - offset);
+        // SAFETY: smithay hands us the mapped pool of `len` bytes; offset <= len
+        // and offset + n <= len, and `pixels` is our own buffer, so the ranges
+        // are valid and cannot overlap
+        unsafe { std::ptr::copy_nonoverlapping(pixels.as_ptr(), ptr.add(offset), n) };
+        true
     })
-    .is_ok()
+    .unwrap_or(false)
 }
 
 /// Now on CLOCK_MONOTONIC as (sec_hi, sec_lo, nsec); recorders line audio up against it.
