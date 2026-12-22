@@ -1627,7 +1627,9 @@ fn toasts(g: &mut Grid, state: &Nan) {
         let body = wrap(&n.body, (w - 4) as usize, 4);
         // the actions besides the click-anywhere default become buttons
         let extra: Vec<&(String, String)> = n.actions.iter().filter(|a| a.0 != "default" && !a.1.is_empty()).take(3).collect();
-        let h = 3 + body.len() as i32 + n.value.is_some() as i32 + !extra.is_empty() as i32;
+        // the reply being written to this one gets a line of its own
+        let replying = state.reply.as_ref().filter(|r| r.0 == n.id).map(|r| r.1.as_str());
+        let h = 3 + body.len() as i32 + n.value.is_some() as i32 + !extra.is_empty() as i32 + replying.is_some() as i32;
         if y + h > g.rows - 1 {
             break;
         }
@@ -1668,6 +1670,15 @@ fn toasts(g: &mut Grid, state: &Nan) {
                 buttons.push((state.active, CellRect::new(bx, ly, bw, 1), n.id, key.clone()));
                 bx += bw + 1;
             }
+            ly += 1;
+        }
+        // "› the reply so far▏"; enter sends, esc gives up
+        if let Some(text) = replying {
+            let room = (w - 6).max(1) as usize;
+            let shown: String = text.chars().rev().take(room).collect::<Vec<_>>().into_iter().rev().collect();
+            let ex = g.text(x + 2, ly, "› ", ACCENT, None, x + w - 2);
+            let ex = g.text(ex, ly, &shown, FG, None, x + w - 2);
+            g.put_bg(ex.min(x + w - 3), ly, ' ', BG, ACCENT);
         }
         y += h;
     }
@@ -2753,36 +2764,61 @@ fn net_panel(g: &mut Grid, state: &Nan, p: &crate::net::Panel) {
 // ── notification center (mod+shift+n) and clipboard history (mod+shift+v) ──
 
 fn notification_center(g: &mut Grid, state: &Nan, sel: usize) {
-    let rows = state.history.len().clamp(3, 14) as i32;
-    let title = if state.dnd { "notifications · do not disturb" } else { "notifications" };
+    let list = state.center_rows();
+    let rows = list.len().clamp(3, 14) as i32;
+    let title = if state.quiet() { "notifications · do not disturb" } else { "notifications" };
     let Some(r) = crate::ui::open(g, 76, rows + 6, 40, 9, title, LINE_C) else {
         return;
     };
     let (left, right) = (r.x + 3, r.x + r.w - 3);
     let visible = (r.h - 5).max(1) as usize;
-    let first = crate::ui::scroll(state.history.len(), visible, sel);
-    if state.history.is_empty() {
+    let sel = sel.min(list.len().saturating_sub(1));
+    let first = crate::ui::scroll(list.len(), visible, sel);
+    if list.is_empty() {
         g.text(left, r.y + 2, crate::i18n::t("nothing yet"), MID, None, right);
     }
-    for (row, n) in state.history.iter().rev().enumerate().skip(first).take(visible) {
+    let age_of = |n: &crate::notify::Notification| {
+        let age = n.created.elapsed().as_secs();
+        match age {
+            0..=59 => crate::i18n::t("now").to_string(),
+            60..=3599 => format!("{}m", age / 60),
+            _ => format!("{}h", age / 3600),
+        }
+    };
+    for (row, item) in list.iter().enumerate().skip(first).take(visible) {
         let y = r.y + 2 + (row - first) as i32;
         let selected = row == sel;
         let (fg, bg) = crate::ui::row(g, r, y, selected);
         let on = |c: Rgb| if selected { BG } else { c };
-        let age = n.created.elapsed().as_secs();
-        let age = match age {
-            0..=59 => crate::i18n::t("now").to_string(),
-            60..=3599 => format!("{}m", age / 60),
-            _ => format!("{}h", age / 3600),
-        };
-        let app = if n.app.is_empty() { "?" } else { &n.app };
-        let x = g.text(left, y, &format!("{:<12}", app.chars().take(12).collect::<String>()), on(if n.critical { RED } else { MID }), bg, right);
-        let x = g.text(x + 1, y, &n.summary, fg, bg, right - 6);
-        if !n.body.is_empty() {
-            let body = n.body.replace('\n', " ");
-            g.text(x + 2, y, &body, on(MID), bg, right - 6);
+        match item {
+            // an app with several: "▸ firefox · 4", its newest summary beside it
+            crate::center::CenterRow::Group(app, count, open) => {
+                let newest = state.history.iter().rev().find(|n| n.app.to_lowercase() == *app);
+                let mark = if *open { "▾ " } else { "▸ " };
+                let x = g.text(left, y, mark, on(ACCENT), bg, right);
+                let name = if app.is_empty() { "?" } else { app.as_str() };
+                let x = g.text(x, y, &format!("{name} · {count}"), on(MID), bg, right);
+                if let (Some(n), false) = (newest, *open) {
+                    g.text(x + 2, y, &n.summary, fg, bg, right - 6);
+                    g.text(right - 4, y, &format!("{:>4}", age_of(n)), on(DIM), bg, right + 1);
+                }
+            }
+            crate::center::CenterRow::Item(id, inside) => {
+                let Some(n) = state.history.iter().find(|n| n.id == *id) else { continue };
+                let app = if n.app.is_empty() { "?" } else { &n.app };
+                let x = if *inside {
+                    g.text(left + 2, y, "· ", on(DIM), bg, right)
+                } else {
+                    g.text(left, y, &format!("{:<12}", app.chars().take(12).collect::<String>()), on(if n.critical { RED } else { MID }), bg, right) + 1
+                };
+                let x = g.text(x, y, &n.summary, fg, bg, right - 6);
+                if !n.body.is_empty() {
+                    let body = n.body.replace('\n', " ");
+                    g.text(x + 2, y, &body, on(MID), bg, right - 6);
+                }
+                g.text(right - 4, y, &format!("{:>4}", age_of(n)), on(DIM), bg, right + 1);
+            }
         }
-        g.text(right - 4, y, &format!("{age:>4}"), on(DIM), bg, right + 1);
     }
     let dnd = crate::i18n::t(if state.dnd { "d dnd off" } else { "d dnd on" });
     crate::ui::hint(g, r, &format!(" {}  {dnd}  esc ", crate::i18n::t("enter open  x delete  c clear")));

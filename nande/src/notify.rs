@@ -56,7 +56,7 @@ struct Server {
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Server {
     fn get_capabilities(&self) -> Vec<String> {
-        vec!["body".into(), "persistence".into(), "actions".into()]
+        vec!["body".into(), "persistence".into(), "actions".into(), "inline-reply".into()]
         // "value" (progress) is a hint, not a capability: drawn when sent
     }
 
@@ -159,6 +159,13 @@ pub fn emit_closed(conn: &zbus::blocking::Connection, id: u32, reason: Reason) {
 pub fn emit_action(conn: &zbus::blocking::Connection, id: u32, key: &str) {
     if let Err(e) = conn.emit_signal(None::<()>, PATH, IFACE, "ActionInvoked", &(id, key)) {
         tracing::debug!("ActionInvoked signal: {e}");
+    }
+}
+
+/// The answer typed into a notification's reply field (inline-reply).
+pub fn emit_replied(conn: &zbus::blocking::Connection, id: u32, text: &str) {
+    if let Err(e) = conn.emit_signal(None::<()>, PATH, IFACE, "NotificationReplied", &(id, text)) {
+        tracing::debug!("NotificationReplied signal: {e}");
     }
 }
 

@@ -306,7 +306,7 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
     if state.gamma.night {
         parts.push(("night".into(), ORANGE, 5, Some(BarHit::NightLight)));
     }
-    if state.dnd {
+    if state.quiet() {
         parts.push(("dnd".into(), ORANGE, 5, None));
     }
     if !state.notifications.is_empty() {

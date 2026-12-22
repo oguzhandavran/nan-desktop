@@ -10,6 +10,7 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- Bildirimler: satır içi yanıt (`inline-reply`: toast'taki yanıtla düğmesi bir yazı alanı açar, enter gönderir); bildirim merkezinde aynı uygulamanın bildirimleri tek grupta (enter açar, x hepsini siler); saate bağlı rahatsız etme (`dnd_from`/`dnd_to`); uygulama başına izin (`notify_block`: hiç gösterilmez, `notify_quiet`: yalnız geçmişe düşer).
 - Ayarlar › ağ: VPN listesi, bağlan/kes, WireGuard .conf ve OpenVPN .ovpn içe aktarma; hotspot (ad + parola); proxy (yok/elle/otomatik PAC; environment.d, NaNDE ortamı ve gsettings).
 - Wi-Fi panelinde kurumsal ağlar (802.1X): kullanıcı adı + parola, PEAP/TTLS (tab).
 - Ayarlar › güç › pil ve kapak: güç profili (artık D-Bus ile), pil sağlığı ve döngü sayısı, şarj sınırı (pkexec, yeniden başlatmaya kadar), kapak/güç düğmesi davranışı (logind drop-in, pkexec).

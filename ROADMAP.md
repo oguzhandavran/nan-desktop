@@ -97,7 +97,7 @@ istenen (EN 301 549, Section 508) kısmı:
 
 - [x] **P1** systemd kullanıcı oturumu entegrasyonu: `graphical-session.target`, `nande.service`,
   ortam değişkenlerinin `dbus-update-activation-environment` ile aktarılması, temiz kapanış
-- [ ] **P1** Bildirimler: eylemli ve satır içi yanıtlı bildirimler (`inline-reply`), bildirim gruplama,
+- [x] **P1** Bildirimler: eylemli ve satır içi yanıtlı bildirimler (`inline-reply`), bildirim gruplama,
   rahatsız etme modu zamanlaması, uygulama başına izin
 - [ ] **P2** Ayarlar ile GTK 4/libadwaita ve Qt 6 temalarının tam eşlenmesi (vurgu rengi, yazı tipi,
   imleç teması ve boyutu, `gsettings` + `kdeglobals`)

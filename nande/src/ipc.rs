@@ -66,6 +66,14 @@ impl Nan {
             "windows" => pretty(self.ipc_windows()),
             "outputs" => pretty(self.ipc_outputs()),
             "focused" => pretty(self.ipc_windows().as_array().and_then(|a| a.iter().find(|w| w["focused"] == true).cloned()).unwrap_or(Value::Null)),
+            // start a reply to the newest notification that offers one (tests)
+            "reply" => match self.notifications.iter().rev().find(|n| n.actions.iter().any(|a| a.0 == "inline-reply")).map(|n| n.id) {
+                Some(id) => {
+                    self.begin_reply(id);
+                    "ok".into()
+                }
+                None => "error: no notification takes a reply".into(),
+            },
             // a key for the open panel (scripts, tests): "press Return ctrl"
             _ if line.starts_with("press ") => {
                 use smithay::input::keyboard::xkb;
@@ -76,7 +84,11 @@ impl Nan {
                 if sym.raw() == 0 {
                     return format!("error: unknown key '{name}'");
                 }
-                if self.files.is_some() {
+                if self.reply.is_some() {
+                    self.reply_key(sym, sym.key_char());
+                } else if self.center.is_some() {
+                    self.center_key(sym);
+                } else if self.files.is_some() {
                     self.files_key(sym, sym.key_char(), ctrl);
                 } else if self.clock_panel.is_some() {
                     self.clocks_key(sym, sym.key_char());
@@ -202,5 +214,7 @@ actions:         any [[bind]] action from the config, for example
                  workspace 3 | move_to 2 | cycle_layout | terminal | launcher
                  lock | scratchpad | caffeine | focus_left | close | fullscreen
                  files [path] | view <picture> | edit [file]
-keys:            press <keysym> [ctrl]   (the open files, clocks, kanban, reminders or settings panel)
+keys:            press <keysym> [ctrl]   (a reply being written, the notification center, or the open files,
+                                   clocks, kanban, reminders or settings panel)
+                  reply                   (write a reply to the newest notification offering one)
 ";

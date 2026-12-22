@@ -150,6 +150,14 @@ pub struct General {
     pub ratio: Option<f32>,
     /// Names shown next to workspace numbers in the bar, in order.
     pub workspace_names: Vec<String>,
+    /// Do not disturb by the clock: from "22:00" to "07:00" (both needed).
+    pub dnd_from: Option<String>,
+    pub dnd_to: Option<String>,
+    /// Apps whose notifications are dropped (not even kept in the history),
+    /// and apps whose notifications only go to the history (no toast).
+    /// Matched against the app name, case ignored.
+    pub notify_block: Vec<String>,
+    pub notify_quiet: Vec<String>,
     /// GTK and Qt apps in NaNDE's colours (adds an import to gtk.css).
     pub theme_apps: bool,
     /// Short character wipes on workspace switches (default on).

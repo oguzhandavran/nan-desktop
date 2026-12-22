@@ -13,6 +13,26 @@ use crate::notify::{self, Reason};
 use crate::state::Nan;
 
 pub const HISTORY: usize = 50;
+
+/// A row of the notification center.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CenterRow {
+    /// app, how many, opened up
+    Group(String, usize, bool),
+    /// a notification; true when it sits inside an opened group
+    Item(u32, bool),
+}
+
+/// Is `now` within the quiet hours from..to ("22:00".."07:00" wraps midnight)?
+pub fn in_quiet_hours(from: Option<&str>, to: Option<&str>, now: chrono::NaiveTime) -> bool {
+    let parse = |s: Option<&str>| s.and_then(|s| chrono::NaiveTime::parse_from_str(s.trim(), "%H:%M").ok());
+    let (Some(a), Some(b)) = (parse(from), parse(to)) else { return false };
+    if a <= b {
+        now >= a && now < b
+    } else {
+        now >= a || now < b
+    }
+}
 const CLIPS: usize = 30;
 /// Bigger copies are not kept in the history.
 const CLIP_MAX: usize = 64 * 1024;
@@ -29,31 +49,73 @@ impl Nan {
         };
     }
 
-    /// Newest first, as the panel shows them.
-    fn history_newest(&self, i: usize) -> Option<&crate::notify::Notification> {
-        self.history.iter().rev().nth(i)
+    /// Do not disturb: switched on, or the clock is in the quiet hours.
+    pub fn quiet(&self) -> bool {
+        self.dnd || in_quiet_hours(self.config.general.dnd_from.as_deref(), self.config.general.dnd_to.as_deref(), crate::clock::now().time())
+    }
+
+    /// The center's rows, newest first: an app with several notifications
+    /// is one group row, opened up to its notifications when chosen.
+    pub fn center_rows(&self) -> Vec<CenterRow> {
+        let mut rows = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        for n in self.history.iter().rev() {
+            let app = n.app.to_lowercase();
+            if seen.contains(&app) {
+                continue;
+            }
+            seen.push(app.clone());
+            let ids: Vec<u32> = self.history.iter().rev().filter(|x| x.app.to_lowercase() == app).map(|x| x.id).collect();
+            if ids.len() == 1 {
+                rows.push(CenterRow::Item(ids[0], false));
+                continue;
+            }
+            let open = self.center_open.contains(&app);
+            rows.push(CenterRow::Group(app, ids.len(), open));
+            if open {
+                rows.extend(ids.into_iter().map(|id| CenterRow::Item(id, true)));
+            }
+        }
+        rows
     }
 
     pub fn center_key(&mut self, sym: Keysym) {
         let Some(sel) = self.center else { return };
-        let n = self.history.len();
+        let rows = self.center_rows();
+        let n = rows.len();
+        let sel = sel.min(n.saturating_sub(1));
         match sym {
             Keysym::Escape | Keysym::q => self.center = None,
             Keysym::Up | Keysym::k => self.center = Some(sel.saturating_sub(1)),
             Keysym::Down | Keysym::j => self.center = Some((sel + 1).min(n.saturating_sub(1))),
-            Keysym::Return | Keysym::KP_Enter => {
-                if let Some(id) = self.history_newest(sel).map(|x| x.id) {
+            Keysym::Return | Keysym::KP_Enter => match rows.get(sel) {
+                Some(CenterRow::Group(app, _, open)) => {
+                    if *open {
+                        self.center_open.retain(|a| a != app);
+                    } else {
+                        self.center_open.push(app.clone());
+                    }
+                }
+                Some(CenterRow::Item(id, _)) => {
+                    let id = *id;
                     self.center = None;
                     self.invoke_notification(id);
                 }
-            }
+                None => {}
+            },
             Keysym::x | Keysym::Delete => {
-                if n > 0 {
-                    let idx = n - 1 - sel.min(n - 1);
-                    let id = self.history.remove(idx).id;
+                // a group row deletes all of that app's
+                let ids: Vec<u32> = match rows.get(sel) {
+                    Some(CenterRow::Group(app, ..)) => self.history.iter().filter(|x| x.app.to_lowercase() == *app).map(|x| x.id).collect(),
+                    Some(CenterRow::Item(id, _)) => vec![*id],
+                    None => Vec::new(),
+                };
+                self.history.retain(|x| !ids.contains(&x.id));
+                for id in ids {
                     self.drop_notification(id, Reason::Dismissed);
-                    self.center = Some(sel.min(self.history.len().saturating_sub(1)));
                 }
+                let left = self.center_rows().len();
+                self.center = Some(sel.min(left.saturating_sub(1)));
             }
             Keysym::c => {
                 let ids: Vec<u32> = self.notifications.iter().map(|x| x.id).collect();
@@ -68,7 +130,39 @@ impl Nan {
         }
     }
 
-    /// Click / enter on a notification: its default action, then the app comes forward.
+    // ── replies (inline-reply) ──
+
+    /// Start writing a reply to notification `id`.
+    pub fn begin_reply(&mut self, id: u32) {
+        self.reply = Some((id, String::new()));
+    }
+
+    /// A key while writing a reply: enter sends it, esc gives up.
+    pub fn reply_key(&mut self, sym: Keysym, ch: Option<char>) {
+        let Some((id, text)) = self.reply.as_mut() else { return };
+        match sym {
+            Keysym::Escape => self.reply = None,
+            Keysym::Return | Keysym::KP_Enter => {
+                let (id, text) = (*id, std::mem::take(text));
+                self.reply = None;
+                if !text.trim().is_empty() {
+                    if let Some(conn) = &self.notify_conn {
+                        notify::emit_replied(conn, id, &text);
+                    }
+                }
+                self.drop_notification(id, Reason::Dismissed);
+            }
+            Keysym::BackSpace => {
+                text.pop();
+            }
+            _ => {
+                if let Some(c) = ch.filter(|c| !c.is_control()) {
+                    text.push(c);
+                }
+            }
+        }
+    }
+
     pub fn invoke_notification(&mut self, id: u32) {
         let n = self.history.iter().chain(self.notifications.iter()).find(|x| x.id == id).cloned();
         let Some(n) = n else { return };
@@ -125,6 +219,11 @@ impl Nan {
             .map(|b| (b.2, b.3.clone()));
         if let Some((id, key)) = button {
             let ours = self.notifications.iter().any(|n| n.id == id && n.app == "nande");
+            // a reply button opens the reply field instead
+            if key == "inline-reply" {
+                self.begin_reply(id);
+                return true;
+            }
             if ours {
                 self.own_toast_action(&key);
             } else if let Some(conn) = &self.notify_conn {
@@ -260,4 +359,21 @@ pub fn serve(text: Arc<String>, fd: OwnedFd) {
         let mut f = std::fs::File::from(fd);
         let _ = f.write_all(text.as_bytes());
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quiet_hours_wrap_midnight() {
+        let t = |s: &str| chrono::NaiveTime::parse_from_str(s, "%H:%M").unwrap();
+        assert!(in_quiet_hours(Some("22:00"), Some("07:00"), t("23:30")));
+        assert!(in_quiet_hours(Some("22:00"), Some("07:00"), t("06:59")));
+        assert!(!in_quiet_hours(Some("22:00"), Some("07:00"), t("07:00")));
+        assert!(!in_quiet_hours(Some("22:00"), Some("07:00"), t("12:00")));
+        assert!(in_quiet_hours(Some("13:00"), Some("14:00"), t("13:30")));
+        assert!(!in_quiet_hours(Some("13:00"), None, t("13:30")));
+        assert!(!in_quiet_hours(Some("bad"), Some("14:00"), t("13:30")));
+    }
 }

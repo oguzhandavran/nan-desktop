@@ -127,6 +127,8 @@ pub enum Action {
     Calendar,
     /// A key typed while the calendar is open.
     CalendarKey(Keysym, Option<char>),
+    /// A key while writing a reply to a notification.
+    ReplyKey(Keysym, Option<char>),
     Reminders,
     RemindersKey(Keysym, Option<char>),
     Kanban,
@@ -919,6 +921,15 @@ impl Nan {
                         FilterResult::Intercept(Action::Focus(0))
                     };
                 }
+                // writing a reply to a notification: every key goes there
+                if state.reply.is_some() && !state.locked() {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::ReplyKey(typed, typed.key_char()))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
                 if state.calendar.is_some() && !matches!(bound, Some(Action::Calendar)) {
                     let typed = handle.modified_sym();
                     return if pressed {
@@ -1504,6 +1515,10 @@ impl Nan {
                     Some(_) => None,
                     None => Some(crate::calendar::Calendar::open()),
                 };
+                return;
+            }
+            Action::ReplyKey(sym, ch) => {
+                self.reply_key(sym, ch);
                 return;
             }
             Action::CalendarKey(sym, ch) => {

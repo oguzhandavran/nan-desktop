@@ -217,6 +217,10 @@ pub struct Nan {
     pub net: crate::net::Slot,
     /// Do not disturb: notifications go to the history without a toast.
     pub dnd: bool,
+    /// Writing a reply to a notification: its id and the text so far.
+    pub reply: Option<(u32, String)>,
+    /// Apps opened up in the notification center's groups.
+    pub center_open: Vec<String>,
     pub loop_handle: smithay::reexports::calloop::LoopHandle<'static, Nan>,
     /// the fast timer for an animated picture is running
     pub gif_timer: bool,
@@ -486,6 +490,8 @@ impl Nan {
             loop_handle: event_loop.handle(),
             gif_timer: false,
             history: Vec::new(),
+            reply: None,
+            center_open: Vec::new(),
             center: None,
             clips: Vec::new(),
             clip_panel: None,
@@ -1070,6 +1076,13 @@ impl Nan {
     pub fn notification(&mut self, msg: notify::Msg) {
         match msg {
             notify::Msg::Show(n) => {
+                // the user's per-app choice: dropped, or history only
+                let app = n.app.to_lowercase();
+                let listed = |l: &[String]| l.iter().any(|a| !a.is_empty() && a.to_lowercase() == app);
+                if listed(&self.config.general.notify_block) {
+                    return;
+                }
+                let quiet_app = listed(&self.config.general.notify_quiet);
                 // everything goes to the history; do-not-disturb keeps non-critical ones off screen
                 match self.history.iter_mut().find(|x| x.id == n.id) {
                     Some(old) => *old = n.clone(),
@@ -1080,7 +1093,7 @@ impl Nan {
                         }
                     }
                 }
-                if self.dnd && !n.critical {
+                if quiet_app || (self.quiet() && !n.critical) {
                     return;
                 }
                 match self.notifications.iter_mut().find(|x| x.id == n.id) {
@@ -1432,7 +1445,8 @@ impl Nan {
         let expired: Vec<u32> = self
             .notifications
             .iter()
-            .filter(|n| n.expires.is_some_and(|t| t <= now))
+            // not while a reply to it is being written
+            .filter(|n| n.expires.is_some_and(|t| t <= now) && self.reply.as_ref().is_none_or(|r| r.0 != n.id))
             .map(|n| n.id)
             .collect();
         for id in expired {
