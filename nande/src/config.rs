@@ -41,6 +41,21 @@ pub struct File {
     pub rule: Vec<Rule>,
     pub output: Vec<OutputConf>,
     pub night_light: NightLight,
+    pub accessibility: Accessibility,
+}
+
+/// `[accessibility]`: help for hands that find some keys hard.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Accessibility {
+    /// A modifier pressed and let go alone holds for the next key.
+    pub sticky_keys: bool,
+    /// Milliseconds a key must be held before it counts; 0 is off.
+    pub slow_keys: u32,
+    /// Milliseconds after a key is let go in which pressing it again is ignored; 0 is off.
+    pub bounce_keys: u32,
+    /// The keypad moves the pointer and clicks.
+    pub mouse_keys: bool,
 }
 
 /// `[night_light]`: warmer colours in the evening.
@@ -335,6 +350,7 @@ pub struct Config {
     pub rules: Vec<Rule>,
     pub outputs: Vec<OutputConf>,
     pub general: General,
+    pub accessibility: Accessibility,
 }
 
 impl Config {
@@ -482,6 +498,12 @@ impl Config {
                 return Err(format!("general.border: '{b}' (use single or double)"));
             }
         }
+        let a = &file.accessibility;
+        for (name, ms) in [("slow_keys", a.slow_keys), ("bounce_keys", a.bounce_keys)] {
+            if ms > 5000 {
+                return Err(format!("accessibility.{name}: {ms} (0..5000 milliseconds, 0 is off)"));
+            }
+        }
         let background = env("NANDE_BG").or(file.general.background.clone());
 
         let mut binds = Vec::new();
@@ -510,6 +532,7 @@ impl Config {
             rules: file.rule.clone(),
             outputs: file.output.clone(),
             general: General { background, ..file.general.clone() },
+            accessibility: file.accessibility.clone(),
         })
     }
 
@@ -826,6 +849,17 @@ mod tests {
                 panic!("example '{k} = {v}' in [{table}]: {e}");
             }
         }
+    }
+
+    #[test]
+    fn accessibility_table_and_its_limits() {
+        let file: File = toml::from_str("[accessibility]\nsticky_keys = true\nslow_keys = 300\nbounce_keys = 50\nmouse_keys = true\n").unwrap();
+        let c = Config::build(&file, false).unwrap();
+        assert!(c.accessibility.sticky_keys && c.accessibility.mouse_keys);
+        assert_eq!((c.accessibility.slow_keys, c.accessibility.bounce_keys), (300, 50));
+        let file: File = toml::from_str("[accessibility]\nbounce_keys = 9000\n").unwrap();
+        assert!(Config::build(&file, false).unwrap_err().contains("bounce_keys"));
+        assert!(toml::from_str::<File>("[accessibility]\nsticky = true\n").is_err());
     }
 
     #[test]

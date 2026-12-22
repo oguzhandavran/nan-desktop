@@ -111,6 +111,7 @@ impl Nan {
             self.configure_input_device(d);
         }
         self.input_devices = devices;
+        self.access_config_changed();
     }
 
     /// libinput settings for a touchpad or mouse, from [touchpad].

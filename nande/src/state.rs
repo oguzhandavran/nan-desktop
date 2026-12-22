@@ -317,6 +317,8 @@ pub struct Nan {
     pub protocols: crate::protocols::Protocols,
     /// Drawing tablets (zwp_tablet_v2).
     pub tablets: crate::tablet::Tablets,
+    /// Sticky, slow, bounce and mouse keys.
+    pub access: crate::access::Access,
     /// Surfaces holding idle off (idle-inhibit).
     pub inhibitors: Vec<WlSurface>,
     pub idle: crate::idle::Idle,
@@ -541,6 +543,7 @@ impl Nan {
             screencopy,
             protocols,
             tablets,
+            access: Default::default(),
             inhibitors: Vec::new(),
             idle: Default::default(),
             input_devices: Vec::new(),

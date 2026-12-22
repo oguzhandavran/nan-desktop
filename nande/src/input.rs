@@ -344,7 +344,7 @@ impl Nan {
         match event {
             InputEvent::Keyboard { event, .. } => {
                 let time = Event::time_msec(&event);
-                self.key(event.key_code(), event.state(), time);
+                self.physical_key(event.key_code(), event.state(), time);
             }
             InputEvent::TouchDown { event, .. } => {
                 let pos = self.touch_pos(&event);
@@ -653,6 +653,9 @@ impl Nan {
         }
         pointer.button(self, &ButtonEvent { button, state, serial, time });
         pointer.frame(self);
+        if !pressed {
+            self.sticky_after_click(time);
+        }
     }
 
     /// Scrolling, from a wheel, a touchpad or a virtual pointer. Over the
