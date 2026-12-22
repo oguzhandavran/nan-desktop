@@ -1,0 +1,49 @@
+name: fuzz
+
+# cargo-fuzz targets (fuzz/): build all of them on nightly and give each
+# a short run. The same entry points run as seeded loops in `cargo test`
+# (ci.yml); this adds coverage-guided fuzzing.
+on:
+  push:
+    branches: [master]
+    paths: ["nande/src/**", "nandm/src/**", "nanterm/src/**", "fuzz/**", "Cargo.lock"]
+  schedule:
+    - cron: "41 3 * * 6"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "seconds per target"
+        default: "60"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libudev-dev libinput-dev \
+            libgbm-dev libxkbcommon-dev libseat-dev libpam0g-dev libdrm-dev libwayland-dev
+      - uses: dtolnay/rust-toolchain@nightly
+      - name: cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: build every target
+        run: cargo fuzz build
+      - name: run each target
+        run: |
+          for t in $(cargo fuzz list); do
+            echo "::group::$t"
+            cargo fuzz run "$t" -- -max_total_time="${{ github.event.inputs.seconds || '30' }}" -rss_limit_mb=4096
+            echo "::endgroup::"
+          done
+      - name: crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts/

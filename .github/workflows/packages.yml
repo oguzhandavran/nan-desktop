@@ -1,0 +1,131 @@
+name: packages
+
+# Build every package from this checkout: Arch (PKGBUILD), Debian/Ubuntu
+# (debian/), Fedora (RPM spec) and Nix (flake). CI only: the results are
+# kept as workflow artifacts for a week and published nowhere.
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["**.md", "tests/screens/**"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  files:
+    # what every package installs: install.sh staged, man pages current
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: nande.toml(5) matches config.toml
+        run: python3 tools/man-config.py --check
+      - name: man pages render
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends groff-base
+          for f in docs/man/*; do LC_ALL=C.UTF-8 groff -man -Tutf8 -ww -z "$f"; done
+      - name: staged install
+        run: |
+          mkdir -p fake && for b in nande nandm nanterm; do printf '#!/bin/sh\n' >fake/$b; chmod +x fake/$b; done
+          DESTDIR=$PWD/stage PREFIX=/usr NO_BUILD=1 BIN_DIR=fake ./install.sh
+          test -x stage/usr/bin/nande-session && grep -q /usr/bin/nande stage/usr/bin/nande-session
+          test -f stage/usr/share/man/man5/nande.toml.5 && test -f stage/usr/share/man/man8/nandm.8
+          ! grep -rq /usr/local stage/usr/share/wayland-sessions stage/usr/bin/nande-session
+
+  arch:
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - name: tools
+        run: pacman -Syu --noconfirm --needed git cargo
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: makepkg (release PKGBUILD on this checkout)
+        run: |
+          git config --global --add safe.directory "$PWD"
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' nande/Cargo.toml | head -n1)
+          useradd -m builder
+          mkdir /build && chown builder /build
+          git archive --prefix="nan-desktop-$v/" -o "/build/nan-desktop-$v.tar.gz" HEAD
+          sed "s|^source=.*|source=(\"nan-desktop-$v.tar.gz\")|" dist/aur/nan-desktop/PKGBUILD >/build/PKGBUILD
+          chown -R builder /build
+          # dependencies first (makepkg -s needs sudo for the builder)
+          source /build/PKGBUILD && pacman -S --noconfirm --needed "${depends[@]}" "${makedepends[@]}"
+          cd /build && su builder -c "makepkg --nocheck --noconfirm"
+          pacman -Qip /build/nan-desktop-$v-*.pkg.tar.zst
+          pacman -Qlp /build/nan-desktop-$v-1-*.pkg.tar.zst | grep -E 'man8/nandm.8|wayland-sessions/nande.desktop'
+      - name: the -git PKGBUILD parses
+        run: |
+          cp -r dist/aur/nan-desktop-git /tmp/g && chown -R builder /tmp/g
+          cd /tmp/g && su builder -c "makepkg --printsrcinfo" | diff - .SRCINFO
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: /build/*.pkg.tar.zst
+          retention-days: 7
+
+  debian:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential debhelper devscripts fakeroot \
+            pkgconf libudev-dev libinput-dev libgbm-dev libxkbcommon-dev libseat-dev libpam0g-dev libdrm-dev libwayland-dev
+      # Ubuntu 24.04's rustc is too old for the locked crates: a pinned
+      # toolchain, and -d to skip the cargo/rustc version in Build-Depends
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - name: dpkg-buildpackage
+        env:
+          DEB_BUILD_OPTIONS: nocheck
+        run: |
+          dpkg-buildpackage -us -uc -b -d
+          mkdir out && mv ../nan-desktop_*.deb out/
+          dpkg-deb -I out/nan-desktop_*_amd64.deb
+          dpkg-deb -c out/nan-desktop_*_amd64.deb | grep -E 'man8/nandm.8|wayland-sessions/nande.desktop|tmpfiles.d/nandm.conf'
+      - name: installs
+        run: sudo apt-get install -y ./out/nan-desktop_*_amd64.deb && nande --help >/dev/null && nandm --help >/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian
+          path: out/*.deb
+          retention-days: 7
+
+  fedora:
+    runs-on: ubuntu-24.04
+    container: fedora:latest
+    steps:
+      - name: tools
+        run: dnf install -y git rpm-build rpmdevtools dnf-plugins-core
+      - uses: actions/checkout@v4
+      - name: rpmbuild
+        run: |
+          git config --global --add safe.directory "$PWD"
+          v=$(sed -n 's/^Version: *//p' dist/rpm/nan-desktop.spec)
+          rpmdev-setuptree
+          git archive --prefix="nan-desktop-$v/" -o ~/rpmbuild/SOURCES/nan-desktop-$v.tar.gz HEAD
+          dnf builddep -y dist/rpm/nan-desktop.spec
+          rpmbuild -ba --nocheck dist/rpm/nan-desktop.spec
+          rpm -qlp ~/rpmbuild/RPMS/*/nan-desktop-$v-*.rpm | grep -E 'man8/nandm.8|wayland-sessions/nande.desktop'
+          mkdir out && cp ~/rpmbuild/RPMS/*/*.rpm ~/rpmbuild/SRPMS/*.rpm out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fedora
+          path: out/*.rpm
+          retention-days: 7
+
+  nix:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: nix build
+        run: |
+          nix build -L .#default
+          ls result/bin result/share/wayland-sessions result/share/man/man8
+          grep -q "$(readlink -f result)/bin/nande-session" result/share/wayland-sessions/nande.desktop
+      - name: flake check (package and NixOS module evaluate)
+        run: nix flake check -L --no-build

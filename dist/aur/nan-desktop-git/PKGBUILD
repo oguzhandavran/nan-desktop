@@ -1,0 +1,68 @@
+# Maintainer: Oğuzhan Davran
+# The development package: builds master. AUR: copy this directory and
+# run makepkg --printsrcinfo > .SRCINFO when the PKGBUILD changes.
+pkgname=nan-desktop-git
+pkgver=0.2.0.r0.g0000000
+pkgrel=1
+pkgdesc="NaN desktop: an ASCII Wayland desktop (NaNDE), its greetd login screen (NaNDM) and terminal (nanterm)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/oguzhandavran/nan-desktop"
+license=('MIT')
+depends=('gcc-libs' 'glibc' 'libinput' 'libxkbcommon' 'mesa' 'libglvnd' 'libdrm' 'seatd' 'systemd-libs' 'pam' 'wayland')
+optdepends=(
+  'greetd: to use NaNDM as the login screen'
+  'xwayland-satellite: X11 apps'
+  'xdg-desktop-portal-wlr: screen sharing and screenshots for apps'
+  'polkit: password prompts for admin actions (NaNDE is the agent)'
+  'udisks2: USB disk mounting'
+  'brightnessctl: brightness keys'
+  'networkmanager: wifi and VPN panel'
+  'bluez-utils: bluetooth panel'
+  'libpulse: sound panel and visualizer (pactl, parec)'
+  'wf-recorder: screen recording'
+  'wl-clipboard: clipboard history, copying results'
+  'power-profiles-daemon: power modes'
+  'gnome-keyring: saved passwords'
+  'unzip: the daily passage book (epub)'
+  'kitty: the default terminal (nanterm is the fallback)'
+)
+backup=('etc/nandm/config.toml' 'etc/pam.d/nande')
+makedepends=('git' 'cargo')
+provides=('nan-desktop' 'nande' 'nandm' 'nanterm')
+conflicts=('nan-desktop' 'nande' 'nandm' 'nanterm')
+source=("$pkgname::git+$url.git")
+sha256sums=('SKIP')
+_src="$pkgname"
+
+pkgver() {
+  cd "$_src"
+  # from the last vX.Y.Z tag when there is one, else the crate version
+  git describe --long --tags --match 'v*' 2>/dev/null | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g' ||
+    printf "%s.r%s.g%s" "$(sed -n 's/^version = "\(.*\)"/\1/p' nande/Cargo.toml | head -n1)" \
+      "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+  cd "$_src"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$_src"
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
+  cargo build --frozen --release
+}
+
+check() {
+  cd "$_src"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo test --frozen --release
+}
+
+package() {
+  cd "$_src"
+  # install.sh is the one list of files; staged, it uses no sudo and writes nothing in $HOME
+  DESTDIR="$pkgdir" PREFIX=/usr NO_BUILD=1 BIN_DIR=target/release GREETER_USER=greeter ./install.sh
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

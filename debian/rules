@@ -1,0 +1,32 @@
+#!/usr/bin/make -f
+# Cargo fetches the crates in Cargo.lock (network needed; vendor them with
+# `cargo vendor` for an offline/official build).
+export DH_VERBOSE = 1
+export CARGO_HOME = $(CURDIR)/debian/cargo-home
+export CARGO_TARGET_DIR = $(CURDIR)/target
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+
+override_dh_auto_build:
+	cargo build --release --locked
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	cargo test --release --locked
+endif
+
+# install.sh is the one list of files; staged it uses no sudo and touches no $HOME.
+# Debian's greetd runs greeters as _greetd.
+override_dh_auto_install:
+	DESTDIR=$(CURDIR)/debian/nan-desktop PREFIX=/usr NO_BUILD=1 BIN_DIR=target/release \
+		GREETER_USER=_greetd ./install.sh
+	install -Dm644 LICENSE $(CURDIR)/debian/nan-desktop/usr/share/doc/nan-desktop/copyright.upstream
+
+override_dh_auto_clean:
+	rm -rf target debian/cargo-home
+
+# Rust binaries carry their own debug info; let dh_strip make the -dbgsym package
+override_dh_dwz:
