@@ -73,7 +73,7 @@
 # Give exec (a shell command) or action (a built-in, or "none" to free a default key).
 # Actions: terminal launcher close fullscreen monocle float minimize restore promote
 #   focus_next focus_prev swap_next swap_prev next_screen move_to_next_screen
-#   dashboard calendar weather wifi bluetooth sound help power lock restart quit
+#   dashboard calendar weather wifi bluetooth sound help tour power lock restart quit
 #   layout_next screenshot screenshot_region screenshot_window clipboard
 #   notifications do_not_disturb dismiss "workspace N" "move_to N"
 #   cycle_layout scratchpad caffeine focus_urgent master_more master_less grow shrink

@@ -126,7 +126,9 @@ impl Nan {
                 if sym.raw() == 0 {
                     return format!("error: unknown key '{name}'");
                 }
-                if self.reply.is_some() {
+                if self.tour.is_some() {
+                    self.run(crate::input::Action::TourKey(sym));
+                } else if self.reply.is_some() {
                     self.reply_key(sym, sym.key_char());
                 } else if self.center.is_some() {
                     self.center_key(sym);
@@ -259,8 +261,8 @@ queries (JSON):  workspaces  windows  outputs  focused  version
 actions:         any [[bind]] action from the config, for example
                  workspace 3 | move_to 2 | cycle_layout | terminal | launcher
                  lock | scratchpad | caffeine | focus_left | close | fullscreen
-                 files [path] | view <picture> | edit [file]
-keys:            press <keysym> [ctrl] [shift]   (the open picture, editor, files, clocks, kanban or reminders panel)
+                 files [path] | view <picture> | edit [file] | tour
+keys:            press <keysym> [ctrl] [shift]   (the open tour, picture, editor, files, clocks, kanban or reminders panel)
 ";
 
 #[cfg(test)]

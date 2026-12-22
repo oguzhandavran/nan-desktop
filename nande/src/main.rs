@@ -33,6 +33,7 @@ mod gamma;
 mod printers;
 mod theme;
 mod tasks;
+mod tour;
 mod ipc;
 mod polkit;
 mod profiles;
@@ -866,6 +867,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     state.apply_config(None);
+    if tour::at_start(nested) {
+        state.tour = Some(tour::Tour::default());
+    }
     if let Some(msg) = take_crash_marker() {
         state.toast("NaNDE crashed last time", &format!("{msg}\nlog: ~/.local/state/nande/crash.log"), true);
     }

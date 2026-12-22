@@ -44,6 +44,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if state.help {
             guard::draw(Panel::Help, || help(&mut g, state));
         }
+        if let Some(t) = &state.tour {
+            crate::tour::draw(&mut g, t, state.config.modkey.label());
+        }
         if let Some(p) = &state.net_panel {
             guard::draw(Panel::Net, || net_panel(&mut g, state, p));
         }
