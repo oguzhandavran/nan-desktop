@@ -9,6 +9,7 @@ use ratatui::{
 };
 
 use crate::app::{App, Focus, Mode, StatusKind, DEMO_PATTERN};
+use crate::pam::PromptKind;
 use crate::art::block_text;
 use crate::guard;
 use crate::ipc::DEMO_PASSWORD;
@@ -188,7 +189,7 @@ fn login(f: &mut Frame, app: &App, body: Rect, t: Theme) {
     let dx = shake(app);
     let mut art = app.art.lines();
     let greeting = expand(app, &app.config.greeting);
-    let box_h: u16 = if app.prompt.is_some() { 8 } else { 7 };
+    let box_h: u16 = if app.prompt.is_some() { 9 } else { 7 };
     let box_w: u16 = 48.min(body.width);
     let art_h = art.len() as u16 + if greeting.is_empty() { 0 } else { 2 } + 1;
     let show_art = !art.is_empty() && body.height >= art_h + box_h + 3;
@@ -254,16 +255,46 @@ fn login(f: &mut Frame, app: &App, body: Rect, t: Theme) {
         marker(f, t, row(3));
     }
     if let Some(p) = &app.prompt {
+        // PAM's own words on one row, the answer on the next
+        let text = format!("  {}", p.text);
+        f.render_widget(Paragraph::new(Span::styled(text, Style::new().fg(t.accent).bold())), row(5));
         let shown = if p.secret { "*".repeat(p.input.chars().count()) } else { p.input.clone() };
-        let label: String = p.text.trim_end_matches(':').chars().take(LABEL_W - 1).collect();
-        let c = field(f, t, row(4), &label.to_lowercase(), &shown, true);
+        let c = field(f, t, row(6), prompt_label(p.kind), &shown, true);
         cursor = cursor.or(c);
     }
     if let Some(pos) = cursor {
         f.set_cursor_position(pos);
     }
 
-    status(f, app, body, r.bottom() + 1, t, dx);
+    let sy = r.bottom() + 1;
+    status(f, app, body, sy, t, dx);
+    pam_messages(f, app, body, sy + 1, t, dx);
+}
+
+fn prompt_label(kind: PromptKind) -> &'static str {
+    match kind {
+        PromptKind::Current => "current",
+        PromptKind::New => "new",
+        PromptKind::Confirm => "again",
+        PromptKind::Pin => "pin",
+        PromptKind::Code => "code",
+        PromptKind::Password => "password",
+        PromptKind::Other => "answer",
+    }
+}
+
+/// PAM's info and error lines, under the status line.
+fn pam_messages(f: &mut Frame, app: &App, body: Rect, mut y: u16, t: Theme, dx: i32) {
+    for (msg, kind) in &app.pam_log {
+        if y >= body.bottom() {
+            return;
+        }
+        let color = if *kind == StatusKind::Error { t.error } else { t.fg };
+        let max = body.width.saturating_sub(4) as usize;
+        let line: String = msg.chars().take(max).collect();
+        art_block(f, &[line], y, body, dx, Style::new().fg(color));
+        y += 1;
+    }
 }
 
 fn status(f: &mut Frame, app: &App, body: Rect, sy: u16, t: Theme, dx: i32) {
@@ -276,8 +307,11 @@ fn status(f: &mut Frame, app: &App, body: Rect, sy: u16, t: Theme, dx: i32) {
         StatusKind::Error => t.error,
         StatusKind::Ok => t.ok,
     };
-    // the alarm message blinks
+    // the alarm message blinks; waiting on a security key stands out
     let mut style = Style::new().fg(color).bold();
+    if app.device_wait {
+        style = Style::new().fg(Color::Black).bg(t.accent).bold();
+    }
     if matches!(app.alarm, Some((2.., _))) && (app.frame / 5).is_multiple_of(2) {
         style = Style::new().fg(Color::Black).bg(Color::Red).bold();
     }

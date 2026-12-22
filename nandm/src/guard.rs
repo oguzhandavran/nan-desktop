@@ -21,6 +21,8 @@ pub struct Guard {
     pub pattern_failures: u32,
     /// unix seconds
     pub locked_until: u64,
+    /// --demo (and tests): keep it in memory only
+    pub memory_only: bool,
 }
 
 pub fn now() -> u64 {
@@ -44,6 +46,9 @@ impl Guard {
     }
 
     pub fn save(&self) {
+        if self.memory_only {
+            return;
+        }
         let _ = fs::write(
             STATE,
             format!(
@@ -54,7 +59,7 @@ impl Guard {
     }
 
     pub fn reset(&mut self) {
-        *self = Guard::default();
+        *self = Guard { memory_only: self.memory_only, ..Guard::default() };
         self.save();
     }
 

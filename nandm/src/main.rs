@@ -5,6 +5,7 @@ mod art;
 mod config;
 mod guard;
 mod ipc;
+mod pam;
 mod pattern;
 mod sessions;
 mod setpattern;
@@ -79,7 +80,7 @@ fn main() -> io::Result<()> {
     }
 
     let backend: Box<dyn ipc::Backend> = if demo {
-        Box::new(ipc::Demo)
+        Box::new(ipc::Demo::default())
     } else {
         Box::new(ipc::Greetd::connect()?)
     };
@@ -105,6 +106,12 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut app::App) -> io::Resul
     let mut last = Instant::now();
     while !app.should_quit() {
         terminal.draw(|f| ui::draw(f, app))?;
+        // a PAM message is on screen now: acknowledge it (this may block
+        // while PAM waits, e.g. for a security key touch)
+        app.pump();
+        if app.should_quit() {
+            break;
+        }
         if event::poll(tick.saturating_sub(last.elapsed()))? {
             if let Event::Key(k) = event::read()? {
                 if k.kind == KeyEventKind::Press {
