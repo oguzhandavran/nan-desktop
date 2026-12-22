@@ -119,3 +119,11 @@
 # temperature = 4000            # kelvin, 6500 neutral, lower is warmer
 # from = "20:00"                # with "to": turns on and off by itself
 # to = "07:00"
+
+# Keyboard help (also in settings → accessibility).
+# [accessibility]
+# sticky_keys = false           # ctrl, alt, shift, super tapped alone hold for the next key
+# slow_keys = 0                 # ms a key must be held before it counts; 0 off
+# bounce_keys = 0               # ms after letting a key go in which it is not taken again; 0 off
+# mouse_keys = false            # keypad moves the pointer: 1-9 move, 5 click, + double click,
+#                               # 0 hold, . let go, / * - pick left, middle, right button

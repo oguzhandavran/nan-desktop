@@ -94,6 +94,9 @@ mod toplevels;
 mod extworkspace;
 mod imagecopy;
 mod graph;
+mod tablet;
+mod vpointer;
+mod access;
 
 use std::time::Duration;
 
