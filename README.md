@@ -68,8 +68,8 @@ what is next is in [ROADMAP.md](ROADMAP.md); the finished first and second phase
 | `ctrl+shift+esc` | tasks: running programs by cpu or memory, filter, end one |
 | `mod+shift+x` | color picker: click a pixel, its `#rrggbb` is copied |
 | `mod+p` | displays: resolution, rotation, placement, on/off (reverts in 15 s unless kept) |
-| picture viewer | `i` on a picture in files, or "open" on a screenshot toast: ←/→ (wheel, click) previous/next in the folder, +/- (ctrl+wheel) zoom, 0 fit, 1 actual size, arrows pan when zoomed, d trash, esc / right click close; png, jpeg, webp, gif, bmp |
-| `edit [PATH]` action | built-in text editor (no path: notes file): shift+arrows select, ctrl+s save, ctrl+shift+s save as, ctrl+z/y undo/redo, ctrl+c/x/v, ctrl+f find, ctrl+g go to line, ctrl+k cut line, ctrl+d duplicate, esc close |
+| picture viewer | `i` on a picture in files, or "open" on a screenshot toast: ←/→ (wheel, click) previous/next in the folder, +/- (ctrl+wheel) zoom, 0 fit, 1 actual size, arrows pan when zoomed, d trash, esc / right click close; png, jpeg, webp, gif, bmp natively, AVIF/HEIC (heif-convert), SVG (rsvg-convert), RAW (dcraw_emu), TIFF and others (magick) when installed; i EXIF info, e crop / resize / brightness / contrast, saved as a new file |
+| `edit [PATH]` action | built-in text editor (no path: notes file): shift+arrows select, ctrl+s save, ctrl+shift+s save as, ctrl+z/y undo/redo, ctrl+c/x/v, ctrl+f find, ctrl+g go to line, ctrl+k cut line, ctrl+shift+d duplicate, ctrl+d select word / add next match, alt+click add cursor, alt+shift+↑/↓ column cursors, F9 fold (ctrl+shift+[ / ], shift+F9 unfold all), esc close |
 | `mod+shift+s` | pin the focused window (it floats) to every workspace, or unpin it |
 | `mod+g` | workspace overview: all nine at once; enter or a click goes, shift+arrows carry a window |
 | `mod+shift+Escape` | take shortcuts back from a VM / remote desktop that grabbed them |
@@ -107,6 +107,17 @@ Arch Linux packages: `rust greetd xwayland-satellite` (plus `wpctl`, `brightness
 ```sh
 ./install.sh
 ```
+
+Packages: Arch (`dist/aur/`), Debian/Ubuntu (`dpkg-buildpackage -us -uc -b`), Fedora
+(`dist/rpm/nan-desktop.spec`), Nix (`nix build github:oguzhandavran/nan-desktop`; NixOS:
+`programs.nande.enable = true` from `nixosModules.default`). All install the same files as
+`install.sh`; a staged install is `DESTDIR=/tmp/stage PREFIX=/usr NO_BUILD=1 ./install.sh`.
+Details and the release process: [docs/PACKAGING.md](docs/PACKAGING.md). Manual pages:
+`man nande`, `man 5 nande.toml`, `man 8 nandm`, `man nanterm`.
+
+**Crash reports.** If NaNDE panics, a report (backtrace, version, kernel, GPU, last 200 log
+lines) is written to `~/.local/state/nande/crashes/`. Nothing is sent anywhere; attach one to
+an issue yourself if you want to help. Security notes: [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md).
 
 `nande check` reads config.toml the way the session does (and the theme it
 names) and says what is wrong, without starting anything.
@@ -149,6 +160,11 @@ NaNDE's own terminal, in the desktop's font and palette. Set `terminal = "nanter
 Selecting with the mouse copies to the primary selection; double click selects a word,
 triple click a line. `nanterm -d DIR -e COMMAND ARGS...` starts in a folder or runs a command.
 NANTERM_FONT and NANTERM_FONT_SIZE override the desktop's font.
+
+Shell integration: fish 4 works as is; for bash/zsh source
+`/usr/local/share/nanterm/shell-integration.sh`. Finished commands show ✓ / ✗ code;
+`ctrl+shift+z` / `ctrl+shift+x` jump between prompts. `clipboard_read = true` lets programs read
+the clipboard (OSC 52). Text stays sharp at fractional scales.
 
 ## Scripting
 

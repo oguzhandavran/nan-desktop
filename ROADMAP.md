@@ -124,25 +124,25 @@ GDM/SDDM ile karşılaştırınca eksikler:
 ## 5. Araçlar ve yerleşik uygulamalar
 
 ### Dosya yöneticisi
-- [ ] **P2** Küçük resimli ızgara görünümü ve çift bölme (sekmeler yapıldı); küçük resim önbelleği
+- [x] **P2** Küçük resimli ızgara görünümü ve çift bölme (sekmeler yapıldı); küçük resim önbelleği
   (`~/.cache/thumbnails`, freedesktop spec, video ve PDF için de)
-- [ ] **P2** Arama dizini (dosya adları anında, içerik isteğe bağlı), etiketler / yıldızlı dosyalar
-- [ ] **P3** Toplu yeniden adlandırma, dosya karşılaştırma
+- [ ] **P2** Arama dizini (dosya adları anında, içerik isteğe bağlı), etiketler / yıldızlı dosyalar — dosya adı dizini yapıldı (`~/.cache/nande/names`); içerik, etiketler ve yıldızlar kaldı
+- [x] **P3** Toplu yeniden adlandırma, dosya karşılaştırma
 
 ### Metin düzenleyici
 - [ ] **P2** LSP istemcisi (tanıma git, tamamlama, hata altı çizgileri; rust-analyzer, pyright)
-- [ ] **P2** Çoklu imleç ve sütun seçimi, kod katlama
+- [x] **P2** Çoklu imleç ve sütun seçimi, kod katlama
 - [ ] **P3** tree-sitter tabanlı sözdizimi renklendirme (bugün kendi basit ayrıştırıcımız)
 
 ### nanterm
-- [ ] **P1** Kesirli ölçekte keskin çizim (`wp_fractional_scale` + viewporter; bugün 1× çizip büyütülüyor)
-- [ ] **P2** Kabuk entegrasyonu (OSC 133: komut sınırları, çıkış kodu, komuttan komuta atlama), OSC 52 pano
+- [x] **P1** Kesirli ölçekte keskin çizim (`wp_fractional_scale` + viewporter; bugün 1× çizip büyütülüyor)
+- [x] **P2** Kabuk entegrasyonu (OSC 133: komut sınırları, çıkış kodu, komuttan komuta atlama), OSC 52 pano
 - [ ] **P2** Bağlı harfler (ligatures) ve yazı tipi geri düşüşü (emoji, CJK), GPU ile çizim
 - [ ] **P3** Kitty grafik protokolünde dosyadan/paylaşılan bellekten aktarım ve animasyon
 
 ### Resim görüntüleyici
-- [ ] **P2** WebP, AVIF, HEIC, SVG, RAW biçimleri; EXIF yönü ve bilgileri
-- [ ] **P3** Basit düzenleme: kırpma, boyutlandırma, parlaklık/karşıtlık
+- [x] **P2** WebP, AVIF, HEIC, SVG, RAW biçimleri; EXIF yönü ve bilgileri
+- [x] **P3** Basit düzenleme: kırpma, boyutlandırma, parlaklık/karşıtlık
 
 ### Ayarlar
 - [x] **P1** Ağ: VPN (WireGuard, OpenVPN, NetworkManager üzerinden), hotspot, proxy, 802.1X kurumsal wifi

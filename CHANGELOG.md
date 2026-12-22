@@ -10,6 +10,10 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- Resim görüntüleyici AVIF, HEIC, SVG, TIFF ve RAW açıyor (kurulu araçlarla: heif-convert, rsvg-convert, dcraw_emu, dwebp, magick); JPEG/PNG/WebP EXIF yönüne göre dönüyor; `i` EXIF bilgi kutusunu gösteriyor. `e` ile basit düzenleme: sürükleyerek kırpma, `[`/`]` boyut, `b`/`B` parlaklık, `c`/`C` karşıtlık, enter ile yeni adla kaydetme.
+- nanterm kabuk entegrasyonu (OSC 133): biten komutun yanında ✓ / ✗ kod, ctrl+shift+z / ctrl+shift+x ile komuttan komuta atlama; bash/zsh için `shell-integration.sh`. Programların panoyu okuması (OSC 52) `clipboard_read = true` ile açılıyor. Kesirli ölçekte (1.25, 1.5…) keskin çizim (wp_fractional_scale + viewporter).
+- Düzenleyicide çoklu imleç (ctrl+d sonraki eşleşme, alt+tık imleç ekle/kaldır, alt+shift+yukarı/aşağı sütun seçimi) ve girintiye göre kod katlama (F9, ctrl+shift+[ / ], shift+F9 hepsini aç). Satırı çoğaltma ctrl+shift+d'ye taşındı.
+- Dosya yöneticisinde küçük resim ızgarası (`z`, freedesktop önbelleği: resim, video, PDF), çift bölme (ctrl+d: tab bölme değiştirir, F5 kopyalar, F6 taşır), dosya adı dizininden anında bulma, toplu yeniden adlandırma (işaretliyken `r`: `{name}` `{ext}` `##`) ve iki dosyayı karşılaştırma (`=`, diff).
 - Paketler: Arch (`dist/aur/nan-desktop`, `nan-desktop-git`), Debian/Ubuntu (`debian/`), Fedora/COPR (`dist/rpm/nan-desktop.spec`) ve Nix flake'i (paket + NixOS modülü: `programs.nande.enable`). Hepsi `install.sh` üzerinden aynı dosyaları kurar; CI her birini derler, hiçbir yere yüklemez.
 - Sürüm betiği `tools/release.sh`: notlar CHANGELOG'dan, imzalı etiket (`git tag -s`; anahtar yoksa komutu yazar), sürüm ikilileri, kaynak arşivi ve `SHA256SUMS`; `v*` etiketi itilince `release.yml` dosyaları GitHub sürümüne ekler.
 - Man sayfaları: `nande.toml(5)` (config.toml'un yorumlarından üretilir) ve `nandm(8)`; sayfalar artık `docs/man/` içinde.
