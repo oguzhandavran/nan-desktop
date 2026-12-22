@@ -66,18 +66,21 @@ impl Nan {
             "windows" => pretty(self.ipc_windows()),
             "outputs" => pretty(self.ipc_outputs()),
             "focused" => pretty(self.ipc_windows().as_array().and_then(|a| a.iter().find(|w| w["focused"] == true).cloned()).unwrap_or(Value::Null)),
-            // a key for the open files panel (scripts, tests): "press Return ctrl"
+            // a key for the open panel (scripts, tests): "press Return ctrl"
             _ if line.starts_with("press ") => {
                 use smithay::input::keyboard::xkb;
                 let mut it = line.split_whitespace().skip(1);
                 let name = it.next().unwrap_or_default();
-                let ctrl = it.next() == Some("ctrl");
+                let mods: Vec<&str> = it.collect();
+                let (ctrl, shift) = (mods.contains(&"ctrl"), mods.contains(&"shift"));
                 let sym = xkb::keysym_from_name(name, xkb::KEYSYM_NO_FLAGS);
                 if sym.raw() == 0 {
                     return format!("error: unknown key '{name}'");
                 }
                 if self.image_view.is_some() {
                     self.image_key(sym, sym.key_char());
+                } else if self.editor.is_some() {
+                    self.editor_key(sym, sym.key_char(), ctrl, shift);
                 } else if self.files.is_some() {
                     self.files_key(sym, sym.key_char(), ctrl);
                 } else if self.clock_panel.is_some() {
@@ -87,7 +90,7 @@ impl Nan {
                 } else if self.reminders.is_some() {
                     self.reminders_key(sym, sym.key_char());
                 } else {
-                    return "error: no panel takes keys (picture, files, clocks, kanban, reminders)".into();
+                    return "error: no panel takes keys (picture, editor, files, clocks, kanban, reminders)".into();
                 }
                 "ok".into()
             }
@@ -202,5 +205,5 @@ actions:         any [[bind]] action from the config, for example
                  workspace 3 | move_to 2 | cycle_layout | terminal | launcher
                  lock | scratchpad | caffeine | focus_left | close | fullscreen
                  files [path] | view <picture> | edit [file]
-keys:            press <keysym> [ctrl]   (the open files, clocks, kanban or reminders panel)
+keys:            press <keysym> [ctrl] [shift]   (the open picture, editor, files, clocks, kanban or reminders panel)
 ";

@@ -553,7 +553,10 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
             tx += w + 1;
         }
     }
-    let pos = crate::i18n::tf("ln {}, col {}  {} lines", &[&(e.cur.0 + 1).to_string(), &(disp(&e.lines[e.cur.0], e.cur.1) + 1).to_string(), &e.lines.len().to_string()]);
+    let mut pos = crate::i18n::tf("ln {}, col {}  {} lines", &[&(e.cur.0 + 1).to_string(), &(disp(&e.lines[e.cur.0], e.cur.1) + 1).to_string(), &e.lines.len().to_string()]);
+    if !e.extra.is_empty() {
+        pos = format!("{}  {pos}", crate::i18n::tf("{} cursors", &[&(e.extra.len() + 1).to_string()]));
+    }
     g.text(right - pos.chars().count() as i32, r.y + 1, &pos, MID, None, right);
     crate::ui::rule(g, r, r.y + 2);
 
@@ -570,7 +573,10 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
     // the editor keeps its own scroll (keys follow the cursor, the wheel does not)
     let (view_top, left) = (e.top, e.left);
     let cx = disp(&e.lines[e.cur.0], e.cur.1);
-    let sel = e.selection();
+    // every cursor's selection; the other cursors' places
+    let sels: Vec<_> = e.carets().iter().filter_map(|c| c.selection()).collect();
+    let in_sel = |p: (usize, usize)| sels.iter().any(|&(a, b)| p >= a && p < b);
+    let past_end = |ln: usize| sels.iter().any(|&((r0, _), (r1, _))| ln >= r0 && ln < r1);
     let find = (!e.find.is_empty()).then(|| e.find.to_lowercase());
     let lang = crate::syntax::detect(&e.path, e.lines.first().map(String::as_str).unwrap_or(""));
     let mut carry = lang.map(|l| crate::syntax::carry_at(l, &e.lines, view_top)).unwrap_or_default();
@@ -585,6 +591,7 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
     let mut y = top;
     let bottom = top + rows as i32;
     let mut cursor_at: Option<(i32, i32)> = None;
+    let mut others: Vec<(i32, i32)> = Vec::new();
     let mut ln = view_top;
     while y < bottom {
         let Some(line) = e.lines.get(ln) else { break };
@@ -634,7 +641,7 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
                 Some(crate::syntax::Kind::Type) => crate::desktop::PURPLE,
                 _ => FG,
             };
-            let selected = sel.is_some_and(|((r0, c0), (r1, c1))| (ln, ci) >= (r0, c0) && (ln, ci) < (r1, c1));
+            let selected = in_sel((ln, ci));
             let marked = marks.iter().any(|(a, b)| ci >= *a && ci < *b);
             for k in 0..w {
                 let ws = e.show_ws && (ch == ' ' || ch == '\t');
@@ -658,8 +665,16 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
             d += w;
         }
         // a selection over the line's end shows as one cell
-        if sel.is_some_and(|((r0, _), (r1, _))| ln >= r0 && ln < r1) {
+        if past_end(ln) {
             put(g, d, ' ', FG, Some(LINE_C));
+        }
+        // a folded block: its size after the line, a mark in the gutter
+        if let Some(n) = e.folded_at(ln) {
+            let tag = crate::i18n::tf(" ⋯ {} lines ", &[&n.to_string()]);
+            for (k, c) in tag.chars().enumerate() {
+                put(g, d + 1 + k, c, BG, Some(DIM));
+            }
+            g.put(tx + gutter - 1, y, '▸', ACCENT);
         }
         if e.show_ws && ln + 1 < e.lines.len() {
             put(g, d, '¶', DIM, None);
@@ -677,10 +692,30 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
         if ln == e.cur.0 {
             cursor_at = place(cx).map(|(ro, x)| (y + ro as i32, tx + gutter + x as i32));
         }
+        for c in e.extra.iter().filter(|c| c.cur.0 == ln) {
+            if let Some((ro, x)) = place(disp(line, c.cur.1)) {
+                others.push((y + ro as i32, tx + gutter + x as i32));
+            }
+        }
         y += h as i32;
-        ln += 1;
+        // hidden lines of a fold are skipped (still read for open comments and strings)
+        ln = match e.folds.iter().find(|f| f.0 == ln) {
+            Some(f) => {
+                if let Some(l) = lang {
+                    for hidden in e.lines.get(ln + 1..=f.1).unwrap_or_default() {
+                        carry = crate::syntax::line(l, hidden, carry).1;
+                    }
+                }
+                f.1 + 1
+            }
+            None => ln + 1,
+        };
     }
-    // the cursor
+    // the cursors: the main one solid, the others in the selection color
+    for (cy, x) in others.into_iter().filter(|(cy, _)| *cy < bottom) {
+        let under = g.at(x, cy);
+        g.put_bg(x, cy, if under == '\0' { ' ' } else { under }, BG, MID);
+    }
     if let Some((cy, x)) = cursor_at.filter(|(cy, _)| *cy < bottom) {
         let under = g.at(x, cy);
         g.put_bg(x, cy, if under == '\0' { ' ' } else { under }, BG, ACCENT);
@@ -731,7 +766,7 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
                 g.text(r.x + 3, by, crate::i18n::t(m), if *bad { RED } else { ACCENT }, None, right);
             }
             None => {
-                g.text(r.x + 3, by, crate::i18n::t("ctrl+s save  ctrl+z/y undo/redo  ctrl+f find  ctrl+h replace  ctrl+g line  ctrl+o open  ctrl+r recent  ctrl+tab files  esc close"), MID, None, right);
+                g.text(r.x + 3, by, crate::i18n::t("ctrl+s save  ctrl+z/y undo/redo  ctrl+f find  ctrl+h replace  ctrl+d next match  F9 fold  ctrl+g line  ctrl+o open  ctrl+r recent  esc close"), MID, None, right);
             }
         },
     }
