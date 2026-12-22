@@ -228,11 +228,20 @@ pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements
         match c.target {
             Target::Client { frame, buffer, damage } => {
                 let written = with_buffer_contents_mut(&buffer, |ptr, len, d| {
-                    let n = crop.len().min(len.saturating_sub(d.offset as usize));
-                    // SAFETY: smithay hands us the mapped pool; we stay inside its length
-                    unsafe { std::ptr::copy_nonoverlapping(crop.as_ptr(), ptr.add(d.offset as usize), n) };
+                    // a client picks the offset; one past the pool would make
+                    // even `ptr.add` undefined, so check before pointing there
+                    let Ok(offset) = usize::try_from(d.offset) else { return false };
+                    if offset > len {
+                        return false;
+                    }
+                    let n = crop.len().min(len - offset);
+                    // SAFETY: smithay hands us the mapped pool of `len` bytes; offset <= len
+                    // and offset + n <= len, and `crop` is our own Vec, so the ranges are
+                    // valid and cannot overlap
+                    unsafe { std::ptr::copy_nonoverlapping(crop.as_ptr(), ptr.add(offset), n) };
+                    true
                 })
-                .is_ok();
+                .unwrap_or(false);
                 if !written {
                     frame.failed();
                     continue;

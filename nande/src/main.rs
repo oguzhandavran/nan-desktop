@@ -9,6 +9,8 @@ mod clock;
 mod calendar;
 mod claude;
 mod config;
+#[cfg(any(test, fuzzing))]
+mod fuzz;
 mod dropdown;
 mod editor;
 mod imageview;
@@ -214,6 +216,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     match cursors::write_theme() {
         Ok(dir) => {
             tracing::info!("cursor theme {}", dir.display());
+            // SAFETY: still single-threaded here: no other thread reads the environment yet
             unsafe {
                 std::env::set_var("XCURSOR_THEME", cursors::THEME);
                 std::env::set_var("XCURSOR_SIZE", cursors::NOMINAL.to_string());

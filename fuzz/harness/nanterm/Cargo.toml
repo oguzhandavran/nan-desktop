@@ -1,0 +1,22 @@
+# nanterm's modules as a library for the fuzz targets (see src/lib.rs).
+# The dependencies below are nanterm/Cargo.toml's, copied: keep them in step
+# (CI's fuzz job fails to build when they drift).
+[package]
+name = "nanterm-harness"
+version = "0.2.0"
+edition = "2021"
+publish = false
+build = "build.rs"
+
+[lib]
+name = "nanterm_harness"
+path = "src/lib.rs"
+
+[dependencies]
+alacritty_terminal = "0.26"
+smithay-client-toolkit = { version = "0.19", default-features = false, features = ["calloop", "xkbcommon"] }
+fontdue = "0.9"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+png = "0.17"
+polling = "3"

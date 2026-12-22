@@ -7,7 +7,11 @@ use std::path::{Path, PathBuf};
 
 /// One entry's [Desktop Entry] keys.
 fn keys(path: &Path) -> Option<HashMap<String, String>> {
-    let text = std::fs::read_to_string(path).ok()?;
+    Some(keys_text(&std::fs::read_to_string(path).ok()?))
+}
+
+/// The [Desktop Entry] keys of a .desktop file's text.
+pub(crate) fn keys_text(text: &str) -> HashMap<String, String> {
     let mut f = HashMap::new();
     let mut in_entry = false;
     for line in text.lines() {
@@ -22,7 +26,7 @@ fn keys(path: &Path) -> Option<HashMap<String, String>> {
             }
         }
     }
-    Some(f)
+    f
 }
 
 fn on_path(bin: &str) -> bool {

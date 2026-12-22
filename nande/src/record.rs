@@ -56,6 +56,7 @@ impl Nan {
 
     fn stop_recording(&mut self, mut r: Recording) {
         // SIGINT lets wf-recorder finish the file
+        // SAFETY: kill(2) on our own child, not yet waited on, so the pid cannot be reused
         unsafe {
             libc_kill(r.child.id() as i32, 2);
         }

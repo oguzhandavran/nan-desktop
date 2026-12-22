@@ -36,6 +36,14 @@ pub enum Response {
     },
 }
 
+/// The largest greetd reply accepted.
+const MAX_REPLY: usize = 1 << 20;
+
+/// One greetd reply body.
+pub fn decode(body: &[u8]) -> io::Result<Response> {
+    Ok(serde_json::from_slice(body)?)
+}
+
 pub trait Backend {
     fn send(&mut self, req: Request) -> io::Result<Response>;
     fn is_demo(&self) -> bool {
@@ -69,9 +77,14 @@ impl Backend for Greetd {
         self.stream.write_all(&body)?;
         let mut len = [0u8; 4];
         self.stream.read_exact(&mut len)?;
-        let mut buf = vec![0u8; u32::from_ne_bytes(len) as usize];
+        let len = u32::from_ne_bytes(len) as usize;
+        // greetd's replies are a few hundred bytes; a bogus length must not allocate gigabytes
+        if len > MAX_REPLY {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("greetd reply of {len} bytes")));
+        }
+        let mut buf = vec![0u8; len];
         self.stream.read_exact(&mut buf)?;
-        Ok(serde_json::from_slice(&buf)?)
+        decode(&buf)
     }
 }
 

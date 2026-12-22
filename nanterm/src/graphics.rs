@@ -275,7 +275,8 @@ fn png(data: &[u8]) -> Option<Image> {
 
 /// RGB, RGBA, grey or grey+alpha bytes to pixels.
 fn raw(b: &[u8], w: usize, h: usize, n: usize) -> Option<Image> {
-    if n == 0 || b.len() < w * h * n || w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
+    // sizes come from the app (s=, v=): bound them before multiplying
+    if n == 0 || w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE || b.len() < w * h * n {
         return None;
     }
     let px = b
@@ -383,6 +384,33 @@ fn kitty(k: &mut Kitty, body: &[u8], cols: usize) -> (Vec<u8>, Option<String>) {
         }
         _ => (Vec::new(), reply("EINVAL:unknown action")),
     }
+}
+
+/// Fuzzing: kitty commands (split at 0x1e, so chunked transfers happen)
+/// through one session's state.
+#[cfg(any(test, fuzzing))]
+pub(crate) fn fuzz_kitty(data: &[u8], cols: usize) {
+    let mut k = Kitty::default();
+    for body in data.split(|&b| b == 0x1e) {
+        let _ = kitty(&mut k, body, cols);
+    }
+}
+
+/// Fuzzing: bytes from the pty through the escape filter (sixel DCS,
+/// kitty APC, everything else passed on). Returns what reaches the terminal.
+#[cfg(any(test, fuzzing))]
+pub(crate) fn fuzz_stream(data: &[u8], cols: usize) -> Vec<u8> {
+    let null = || File::options().read(true).write(true).open("/dev/null").expect("/dev/null");
+    let mut f = Filter {
+        file: null(),
+        replies: null(),
+        cols: Arc::new(AtomicUsize::new(cols)),
+        state: State::Text,
+        out: VecDeque::new(),
+        kitty: Kitty::default(),
+    };
+    f.feed(data);
+    f.out.into_iter().collect()
 }
 
 // ── the filter ──

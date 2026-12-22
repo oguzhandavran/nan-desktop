@@ -44,6 +44,7 @@ impl Lock {
             let service = if std::path::Path::new("/etc/pam.d/nande").exists() { PAM_SERVICE } else { "login" };
             let r = crate::pam::authenticate(service, &user, &password);
             // best effort: scrub the copy we own
+            // SAFETY: zero bytes are valid UTF-8, so the String stays well-formed
             unsafe { password.as_bytes_mut().iter_mut().for_each(|b| *b = 0) };
             let _ = tx.send(r);
         });
@@ -52,6 +53,7 @@ impl Lock {
 
 impl Drop for Lock {
     fn drop(&mut self) {
+        // SAFETY: zero bytes are valid UTF-8, so the String stays well-formed
         unsafe { self.input.as_bytes_mut().iter_mut().for_each(|b| *b = 0) };
     }
 }

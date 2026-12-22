@@ -4,6 +4,8 @@
 mod boxes;
 mod config;
 mod font;
+#[cfg(any(test, fuzzing))]
+mod fuzz;
 mod graphics;
 mod keys;
 mod panes;
