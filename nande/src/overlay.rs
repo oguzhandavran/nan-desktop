@@ -2411,14 +2411,15 @@ fn power_menu(g: &mut Grid, sel: usize, state: &Nan) {
 fn help(g: &mut Grid, state: &Nan) {
     let m = state.config.modkey.label();
     // a key written "!ctrl+..." is pressed without the mod key
-    let groups: [(&str, &[(&str, &str)]); 5] = [
+    let groups: [(&str, &[(&str, &str)]); 6] = [
         ("windows", &[
             ("enter", "terminal"), ("d", "launcher"), ("q", "close"), ("j / k", "focus"),
             ("arrows", "focus that way"), ("shift+arrows", "swap that way"),
             ("shift+j / k", "swap"), ("h / l", "master size"), ("shift+h / l", "window size"),
             ("space", "promote"), ("f", "float"), ("shift+f", "fullscreen"), ("t", "tabbed"),
             ("tab", "next layout"), (", / .", "fewer, more masters"),
-            ("drag", "move / resize"), ("m / shift+m", "minimize, restore"),
+            ("drag", "move / resize"), ("drag › window", "swap places"), ("m / shift+m", "minimize, restore"),
+            ("u", "urgent window"),
         ]),
         ("workspaces", &[
             ("1..9", "view"), ("shift+1..9", "move window"), ("shift+s", "pin to all workspaces"), ("o", "next screen"), ("shift+o", "send to screen"),
@@ -2429,13 +2430,16 @@ fn help(g: &mut Grid, state: &Nan) {
             ("shift+x", "color picker"), ("d  :name", "emoji"), ("shift+b", "night light"),
             ("- / = / 0", "font size"), ("!ctrl+print", "record screen"),
         ]),
+        ("planner", &[
+            ("c", "calendar"), ("r", "reminders"), ("shift+t", "kanban"), ("y", "sticky note"), ("z", "clocks"),
+        ]),
         ("panels", &[
-            ("a", "dashboard"), ("c", "calendar"), ("w", "weather"), ("i / b / v", "wifi, bluetooth, sound"),
+            ("a", "dashboard"), ("w", "weather"), ("i / b / v", "wifi, bluetooth, sound"),
             ("n", "dismiss toast"), ("shift+n", "notifications"),
             ("shift+v", "clipboard"), ("F1", "this help"),
         ]),
         ("session", &[
-            ("esc", "lock"), ("shift+p", "power menu"), ("shift+c", "keep awake"), ("print", "screenshot"),
+            ("esc", "lock"), ("shift+p", "power menu"), ("shift+c", "keep awake"), ("print", "screenshot"), ("!print", "screenshot area"), ("!shift+print", "screenshot window"),
             ("shift+space", "keyboard layout"), ("ctrl+= / -", "zoom"), ("ctrl+k", "on-screen keyboard"), ("shift+r", "restart nande"), ("shift+e", "quit"),
         ]),
     ];
@@ -2443,32 +2447,46 @@ fn help(g: &mut Grid, state: &Nan) {
         Some(raw) => raw.to_string(),
         None => format!("{m}+{k}"),
     };
-    // the key column fits the longest key; groups go top to bottom, then the next column
+    // the key column fits the longest key; three columns on a wide screen,
+    // two otherwise, the groups shared out so the columns come out even
     let keyw = groups.iter().flat_map(|(_, ks)| ks.iter()).map(|(k, _)| label(k).chars().count() as i32).max().unwrap_or(10) + 2;
-    let rows: i32 = groups.iter().map(|(_, k)| k.len() as i32 + 2).sum();
-    let Some(r) = crate::ui::open(g, 112, (rows + 1) / 2 + 6, 50, 8, "keys", LINE_C) else {
+    let ncols: usize = if g.cols >= 170 { 3 } else { 2 };
+    let heights: Vec<i32> = groups.iter().map(|(_, k)| k.len() as i32 + 2).collect();
+    let total: i32 = heights.iter().sum();
+    let target = (total + ncols as i32 - 1) / ncols as i32;
+    let mut col_of = Vec::new();
+    let (mut col, mut used) = (0usize, 0);
+    for (i, h) in heights.iter().enumerate() {
+        // start the next column when this group would pass the even share
+        // (and there are columns left for the rest)
+        if used > 0 && used + h > target + 2 && col + 1 < ncols && heights.len() - i >= ncols - col - 1 {
+            col += 1;
+            used = 0;
+        }
+        col_of.push(col);
+        used += h;
+    }
+    let tallest = (0..ncols).map(|c| heights.iter().zip(&col_of).filter(|(_, k)| **k == c).map(|(h, _)| *h).sum::<i32>()).max().unwrap_or(0);
+    let Some(r) = crate::ui::open(g, ncols as i32 * 58 + 6, tallest + 4, 50, 8, "keys", LINE_C) else {
         return;
     };
-    let colw = (r.w - 6) / 2;
+    let colw = (r.w - 6) / ncols as i32;
     let bottom = r.y + r.h - 2;
-    let (mut cx, mut cy) = (r.x + 3, r.y + 2);
-    for (title, keys) in groups {
-        let need = keys.len() as i32 + 1;
-        if cy + need > bottom && cx == r.x + 3 {
-            cx += colw + 2;
-            cy = r.y + 2;
-        }
-        g.text(cx, cy, crate::i18n::t(title), ACCENT, None, cx + colw);
-        cy += 1;
-        for (k, what) in keys {
-            if cy >= bottom {
+    let mut ys = vec![r.y + 2; ncols];
+    for ((title, keys), c) in groups.iter().zip(&col_of) {
+        let cx = r.x + 3 + *c as i32 * (colw + 1);
+        let cy = &mut ys[*c];
+        g.text(cx, *cy, crate::i18n::t(title), ACCENT, None, cx + colw);
+        *cy += 1;
+        for (k, what) in keys.iter() {
+            if *cy >= bottom {
                 break;
             }
-            g.text(cx, cy, &label(k), FG, None, cx + colw);
-            g.text(cx + keyw, cy, crate::i18n::t(what), MID, None, cx + colw);
-            cy += 1;
+            g.text(cx, *cy, &label(k), FG, None, cx + colw);
+            g.text(cx + keyw, *cy, crate::i18n::t(what), MID, None, cx + colw);
+            *cy += 1;
         }
-        cy += 1;
+        *cy += 1;
     }
     crate::ui::hint(g, r, " esc close ");
 }
