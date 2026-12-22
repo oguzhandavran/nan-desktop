@@ -9,7 +9,17 @@ nanterm \- the NaN desktop's terminal
 is a Wayland terminal in the desktop's font and palette. It understands what
 xterm and alacritty do (256 and 24\-bit color, mouse reporting, bracketed paste,
 OSC 52 clipboard), draws box and block characters itself so they join, and
-finds fonts for characters the main font lacks through fontconfig.
+finds fonts for characters the main font lacks: the \fBfont_fallback\fR list,
+then fontconfig. Emoji are drawn in color from the emoji font's bitmaps, CJK
+characters across two cells. With a font that has them (JetBrains Mono, Fira
+Code, Cascadia Code) runs like \fB\->\fR, \fB!=\fR and \fB===\fR become ligatures.
+.PP
+Pictures: sixel and the kitty graphics protocol, sent inline, from a file
+(\fBt=f\fR), a temporary file (\fBt=t\fR, deleted after reading; its name must
+contain \fItty\-graphics\-protocol\fR) or POSIX shared memory (\fBt=s\fR, unlinked
+after reading), plain or zlib\-compressed (\fBo=z\fR). Files under \fI/proc\fR,
+\fI/sys\fR and \fI/dev\fR (other than \fI/dev/shm\fR) are refused. Kitty animations
+(\fBa=f\fR frames, \fBa=a\fR control) play; \fBkitten icat\fR shows GIFs.
 .SH OPTIONS
 .TP
 .BI \-d " DIR"
@@ -72,12 +82,16 @@ selects a word, a triple click a line.
 .BR NANTERM_FONT ", " NANTERM_FONT_SIZE
 Font and size; otherwise \fBNANDE_FONT\fR and \fBNANDE_FONT_SIZE\fR.
 .TP
+.B NANTERM_LIGATURES
+\fB0\fR turns ligatures off (over \fBligatures\fR in the file).
+.TP
 .B NANDE_PALETTE
 Set by \fBnande\fR to the current theme's colors.
 .SH FILES
 .TP
 .I $XDG_CONFIG_HOME/nanterm/config.toml
 Optional (usually \fI~/.config/nanterm/config.toml\fR): \fBfont\fR, \fBfont_size\fR,
+\fBfont_fallback\fR (font files tried before fontconfig), \fBligatures\fR (true),
 \fBhistory\fR (scrollback lines), \fBshell\fR, \fBrestore_tabs\fR, \fB[colors]\fR
 (\fBforeground\fR, \fBbackground\fR, \fBcursor\fR, \fBselection\fR as #rrggbb,
 \fBpalette\fR as sixteen of them) and \fB[keys]\fR (\fBtabs\fR, \fBpanes\fR,

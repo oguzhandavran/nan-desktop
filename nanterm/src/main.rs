@@ -226,10 +226,14 @@ struct Look {
     deco: u8,
     /// a picture's piece drawn over the cell: id << 32 | row << 16 | column, 0 for none
     img: u64,
+    /// ligature code from font::Font::shape (filled in by draw)
+    lig: u32,
+    /// the picture's animation frame up now
+    frame: u16,
 }
 
 fn blank() -> Look {
-    Look { c: ' ', fg: pal().fg, bg: pal().bg, deco: 0, img: 0 }
+    Look { c: ' ', fg: pal().fg, bg: pal().bg, deco: 0, img: 0, lig: 0, frame: 0 }
 }
 
 /// One shell: its terminal, its pty, and where it sits in the window.
@@ -341,6 +345,8 @@ struct App {
     confirm: Option<(Vec<usize>, String)>,
     /// restore_tabs is on and nothing else was asked for (-d, -e)
     restore: bool,
+    /// a moving kitty picture was on screen at the last draw
+    animating: std::cell::Cell<bool>,
 }
 
 struct Search {
@@ -691,7 +697,7 @@ impl App {
             for k in 0..d.len {
                 let (col, row) = if d.down { (d.col, d.row + k) } else { (d.col + k, d.row) };
                 if col < self.cols && row < self.lines {
-                    out[row * self.cols + col] = Look { c: if d.down { '│' } else { '─' }, fg: line_color, bg: pal().bg, deco: 0, img: 0 };
+                    out[row * self.cols + col] = Look { c: if d.down { '│' } else { '─' }, fg: line_color, bg: pal().bg, deco: 0, img: 0, lig: 0, frame: 0 };
                 }
             }
         }
@@ -711,7 +717,7 @@ impl App {
     fn tab_bar(&mut self, out: &mut [Look]) {
         self.tab_hits.clear();
         for c in out.iter_mut().take(self.cols) {
-            *c = Look { c: ' ', fg: pal().fg, bg: pal().selection, deco: 0, img: 0 };
+            *c = Look { c: ' ', fg: pal().fg, bg: pal().selection, deco: 0, img: 0, lig: 0, frame: 0 };
         }
         let mut x = 0;
         for (i, t) in self.tabs.iter().enumerate() {
@@ -725,7 +731,7 @@ impl App {
                 if x >= self.cols {
                     break;
                 }
-                out[x] = Look { c, fg, bg, deco: 0, img: 0 };
+                out[x] = Look { c, fg, bg, deco: 0, img: 0, lig: 0, frame: 0 };
                 x += 1;
             }
             self.tab_hits.push((start, x, i));
@@ -746,6 +752,9 @@ impl App {
         let at = |row: usize, col: usize| (r.row + row) * self.cols + r.col + col;
         let fits = |row: usize, col: usize| row < r.lines && col < r.cols && r.row + row < self.lines && r.col + col < self.cols;
         let mut runs: HashMap<(usize, u32, u16), usize> = HashMap::new();
+        let mut frames: HashMap<u32, (u16, bool)> = HashMap::new();
+        let now = graphics::now_ms();
+        let mut animating = false;
         // rows holding a prompt mark, and its command's number
         let mut prompts: Vec<(usize, usize)> = Vec::new();
         for ic in content.display_iter {
@@ -760,7 +769,7 @@ impl App {
                 prompts.push((row, n));
             }
             if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
-                out[at(row, col)] = Look { c: ' ', fg: pal().fg, bg: u32::MAX, deco: 0, img: 0 };
+                out[at(row, col)] = Look { c: ' ', fg: pal().fg, bg: u32::MAX, deco: 0, img: 0, lig: 0, frame: 0 };
                 continue;
             }
             // bold brightens the eight base colors, dim darkens
@@ -793,10 +802,16 @@ impl App {
             let link = cell.hyperlink();
             let picture = link.as_ref().and_then(|l| graphics::parse_link(l.uri()));
             let mut img = 0;
+            let mut frame = 0;
             if let Some((id, prow)) = picture {
                 // the column within the picture: from where its run starts on this row
                 let start = *runs.entry((row, id, prow)).or_insert(col);
                 img = (id as u64) << 32 | (prow as u64) << 16 | (col - start) as u64;
+                let (f, moving) = *frames.entry(id).or_insert_with(|| {
+                    graphics::get(id).map(|i| (i.frame(now).0 as u16, i.animated())).unwrap_or((0, false))
+                });
+                frame = f;
+                animating |= moving;
             }
             // OSC 8 links are underlined, as in other terminals
             if cell.flags.intersects(Flags::ALL_UNDERLINES) || (link.is_some() && picture.is_none()) {
@@ -809,7 +824,10 @@ impl App {
             if cell.flags.contains(Flags::WIDE_CHAR) && col + 1 < r.cols {
                 deco |= 4;
             }
-            out[at(row, col)] = Look { c: cell.c, fg, bg, deco, img };
+            out[at(row, col)] = Look { c: cell.c, fg, bg, deco, img, lig: 0, frame };
+        }
+        if animating {
+            self.animating.set(true);
         }
         // each finished command's exit code at the right end of its prompt row
         if !content.mode.contains(TermMode::ALT_SCREEN) && !prompts.is_empty() {
@@ -859,7 +877,7 @@ impl App {
                     break;
                 }
                 let c = line.get(col).copied().unwrap_or(' ');
-                out[at(row, col)] = Look { c, fg: pal().bg, bg: pal().ansi[3], deco: 0, img: 0 };
+                out[at(row, col)] = Look { c, fg: pal().bg, bg: pal().ansi[3], deco: 0, img: 0, lig: 0, frame: 0 };
             }
         }
         // the search line over the pane's last row
@@ -877,7 +895,7 @@ impl App {
                 }
                 let c = line.get(col).copied().unwrap_or(' ');
                 let accent = col >= 9 && col < 9 + s.text.chars().count() + 1;
-                out[at(row, col)] = Look { c, fg: if accent { pal().cursor } else { pal().fg }, bg: pal().selection, deco: 0, img: 0 };
+                out[at(row, col)] = Look { c, fg: if accent { pal().cursor } else { pal().fg }, bg: pal().selection, deco: 0, img: 0, lig: 0, frame: 0 };
             }
         }
     }
@@ -973,7 +991,7 @@ impl App {
                 put(&mut self.pixels, x, y, l.bg);
             }
         }
-        if l.c != ' ' && l.c != '\0' {
+        if l.c != ' ' && l.c != '\0' && l.lig == font::LIG_NONE {
             let (fg, bg) = (l.fg, l.bg);
             let width = self.width;
             let height = self.height;
@@ -986,13 +1004,16 @@ impl App {
                         continue;
                     }
                     for xx in 0..g.w {
-                        let a = g.cov[yy * g.w + xx];
                         let x = gx + xx as i32;
+                        let (a, color) = match &g.color {
+                            Some(px) => (((px[yy * g.w + xx]) >> 24) as u8, px[yy * g.w + xx] & 0xffffff),
+                            None => (g.cov[yy * g.w + xx], fg),
+                        };
                         if a == 0 || x < x0 || x >= x0 + w || x >= width {
                             continue;
                         }
                         let i = (y * width + x) as usize;
-                        self.pixels[i] = blend(bg, fg, a);
+                        self.pixels[i] = blend(bg, color, a);
                     }
                 }
             }
@@ -1012,7 +1033,7 @@ impl App {
                         if ix as usize >= img.w || x >= self.width {
                             break;
                         }
-                        let p = img.px[iy as usize * img.w + ix as usize];
+                        let p = img.frame_px(l.frame as usize)[iy as usize * img.w + ix as usize];
                         let a = (p >> 24) as u8;
                         if a != 0 {
                             let i = (y * self.width + x) as usize;
@@ -1057,33 +1078,103 @@ impl App {
         }
     }
 
+    /// Shape the row's runs of same-coloured text and mark the cells whose
+    /// glyph the font's ligatures replace.
+    fn ligatures(&mut self, row: &mut [Look]) {
+        let mut start = 0;
+        while start < row.len() {
+            let same = |a: &Look, b: &Look| a.fg == b.fg && a.bg == b.bg && a.deco == b.deco && b.img == 0 && b.c != ' ' && b.c.is_ascii_graphic();
+            if row[start].img != 0 || !row[start].c.is_ascii_graphic() {
+                start += 1;
+                continue;
+            }
+            let mut end = start + 1;
+            while end < row.len() && same(&row[start], &row[end]) {
+                end += 1;
+            }
+            if end - start >= 2 {
+                let chars: Vec<char> = row[start..end].iter().map(|l| l.c).collect();
+                if let Some(codes) = self.font.shape(&chars) {
+                    for (l, code) in row[start..end].iter_mut().zip(codes) {
+                        l.lig = code;
+                    }
+                }
+            }
+            start = end;
+        }
+    }
+
+    /// A ligature glyph, drawn over the row after its cells (it may reach
+    /// into the cells beside it).
+    fn paint_ligature(&mut self, col: usize, row: usize, l: Look) {
+        let (cw, ch) = (self.font.cell_w, self.font.cell_h);
+        let pad = self.pad();
+        let (x0, y0) = (pad + col as i32 * cw, pad + row as i32 * ch);
+        let (width, height) = (self.width, self.height);
+        let Some(g) = self.font.glyph_id((l.lig - 2) as u16) else { return };
+        for yy in 0..g.h {
+            let y = y0 + g.top + yy as i32;
+            if y < y0 || y >= y0 + ch || y >= height {
+                continue;
+            }
+            for xx in 0..g.w {
+                let x = x0 + g.left + xx as i32;
+                let a = g.cov[yy * g.w + xx];
+                if a == 0 || x < pad || x >= width - pad {
+                    continue;
+                }
+                let i = (y * width + x) as usize;
+                self.pixels[i] = blend(self.pixels[i], l.fg, a);
+            }
+        }
+    }
+
     fn draw(&mut self) {
         if !self.configured {
             return;
         }
         self.dirty = false;
         graphics::set_cell(self.font.cell_w, self.font.cell_h);
-        let looks = self.looks();
+        self.animating.set(false);
+        let mut looks = self.looks();
         let full = self.shown.len() != looks.len();
         let mut rows_changed: Vec<usize> = Vec::new();
+        let mut todo: Vec<usize> = Vec::new();
         for row in 0..self.lines {
-            let mut changed = false;
+            let cells = row * self.cols..(row + 1) * self.cols;
+            if self.font.ligatures() {
+                self.ligatures(&mut looks[cells.clone()]);
+            }
+            todo.clear();
             for col in 0..self.cols {
                 let i = row * self.cols + col;
-                let l = looks[i];
-                if !full && self.shown[i] == l {
+                if !full && self.shown[i] == looks[i] {
                     // a wide character's right half repaints with its left
                     let left_wide_changed = col > 0 && looks[i - 1].deco & 4 != 0 && self.shown[i - 1] != looks[i - 1];
                     if !left_wide_changed {
                         continue;
                     }
                 }
-                self.paint_cell(col, row, l);
-                changed = true;
+                todo.push(col);
             }
-            if changed {
-                rows_changed.push(row);
+            if todo.is_empty() {
+                continue;
             }
+            // a ligature's glyph reaches over its neighbours: the whole row again
+            let lig = |v: &[Look]| v.get(cells.clone()).is_some_and(|r| r.iter().any(|l| l.lig != font::LIG_NONE));
+            if lig(&looks) || (!full && lig(&self.shown)) {
+                todo = (0..self.cols).collect();
+            }
+            for &col in &todo {
+                self.paint_cell(col, row, looks[row * self.cols + col]);
+            }
+            for &col in &todo {
+                let l = looks[row * self.cols + col];
+                if l.lig >= 2 {
+                    self.paint_ligature(col, row, l);
+                }
+            }
+            rows_changed.push(row);
         }
         self.shown = looks;
         if rows_changed.is_empty() && !full {
@@ -1934,9 +2025,11 @@ fn usage() -> ! {
          \x20      ctrl+shift+e split beside    ctrl+shift+o split below\n\
          \x20      ctrl+shift+arrows focus      ctrl+shift+alt+arrows move the divider\n\
          \x20      ctrl+shift+w close the pane\n\n\
-         config: ~/.config/nanterm/config.toml (font, font_size, history, shell,\n\
+         config: ~/.config/nanterm/config.toml (font, font_size, font_fallback,\n\
+         \x20       ligatures, history, shell,\n\
          \x20       restore_tabs, [colors], [keys] tabs/panes/font_size = false)\n\
-         env:   NANTERM_FONT, NANTERM_FONT_SIZE (else NANDE_FONT, NANDE_FONT_SIZE)",
+         env:   NANTERM_FONT, NANTERM_FONT_SIZE (else NANDE_FONT, NANDE_FONT_SIZE),\n\
+         \x20      NANTERM_LIGATURES=0",
         env!("CARGO_PKG_VERSION")
     );
     std::process::exit(0)
@@ -2087,12 +2180,18 @@ fn main() {
         search: None,
         confirm: None,
         restore,
+        animating: std::cell::Cell::new(false),
     };
     let _ = &app.compositor;
 
     while !app.exit {
-        if event_loop.dispatch(Duration::from_millis(500), &mut app).is_err() {
+        // a kitty animation on screen: wake for its next frame
+        let wait = if app.animating.get() { 20 } else { 500 };
+        if event_loop.dispatch(Duration::from_millis(wait), &mut app).is_err() {
             break;
+        }
+        if app.animating.get() {
+            app.request_redraw();
         }
     }
     for p in app.panes.values() {

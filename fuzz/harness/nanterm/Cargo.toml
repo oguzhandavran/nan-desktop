@@ -19,4 +19,6 @@ fontdue = "0.9"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 png = "0.17"
+rustybuzz = "0.20"
+miniz_oxide = "0.8"
 polling = "3"
