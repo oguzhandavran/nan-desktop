@@ -108,7 +108,7 @@ impl Editor {
             return;
         }
         self.checkpoint(kind);
-        plans.sort_by(|x, y| (y.1, y.2).cmp(&(x.1, x.2)));
+        plans.sort_by_key(|p| std::cmp::Reverse((p.1, p.2)));
         let mut done: Vec<(usize, Pos)> = Vec::new();
         let mut floor: Option<Pos> = None;
         for (i, a, mut b, s) in plans {
