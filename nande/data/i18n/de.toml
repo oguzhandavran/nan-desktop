@@ -711,3 +711,5 @@
 "mouse keys: left button" = "Maustasten: linke Taste"
 "mouse keys: right button" = "Maustasten: rechte Taste"
 "mouse keys: middle button" = "Maustasten: mittlere Taste"
+"closing apps" = "Apps werden geschlossen"
+"{} open; quitting again quits now" = "{} offen; erneutes Beenden beendet sofort"

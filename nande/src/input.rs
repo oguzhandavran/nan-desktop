@@ -1310,7 +1310,7 @@ impl Nan {
                 return;
             }
             Action::Quit => {
-                self.loop_signal.stop();
+                self.begin_quit();
                 return;
             }
             Action::Media(m) => {

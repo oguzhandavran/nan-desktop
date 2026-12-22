@@ -151,6 +151,8 @@ pub struct Nan {
     pub lock: Option<crate::lock::Lock>,
     /// A lock client's hold on the session (ext-session-lock-v1).
     pub ext_lock: Option<crate::sessionlock::ExtLock>,
+    /// Quitting: the apps were asked to close at this moment.
+    pub quitting: Option<std::time::Instant>,
     pub session_lock_state: smithay::wayland::session_lock::SessionLockManagerState,
     /// a press on a file manager row: where, and the files it would drag
     pub files_press: Option<(smithay::utils::Point<f64, smithay::utils::Logical>, Vec<std::path::PathBuf>)>,
@@ -445,6 +447,7 @@ impl Nan {
             osd: Default::default(),
             lock: None,
             ext_lock: None,
+            quitting: None,
             session_lock_state,
             files_press: None,
             file_drag: None,

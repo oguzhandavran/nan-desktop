@@ -89,7 +89,63 @@ pub fn take() -> Option<Saved> {
     (now_secs().saturating_sub(saved.at) <= MAX_AGE.as_secs()).then_some(saved)
 }
 
+/// Hand our environment to D-Bus-activated and systemd user services, then
+/// start the session target (graphical-session.target follows it).
+pub const SESSION_START: &str = "dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP; \
+     command -v systemctl >/dev/null && systemctl --user start nande-session.target 2>/dev/null; true";
+
+/// Tell systemd how we are (sd_notify: "READY=1", "STOPPING=1"), when it
+/// started us as a Type=notify service.
+pub fn notify(msg: &str) {
+    let Some(path) = std::env::var_os("NOTIFY_SOCKET") else { return };
+    let path = path.to_string_lossy().into_owned();
+    let sock = match std::os::unix::net::UnixDatagram::unbound() {
+        Ok(s) => s,
+        Err(_) => return,
+    };
+    // "@name" is an abstract socket
+    let res = if let Some(name) = path.strip_prefix('@') {
+        use std::os::linux::net::SocketAddrExt;
+        std::os::unix::net::SocketAddr::from_abstract_name(name.as_bytes()).and_then(|a| sock.send_to_addr(msg.as_bytes(), &a))
+    } else {
+        sock.send_to(msg.as_bytes(), &path)
+    };
+    if let Err(e) = res {
+        tracing::warn!("sd_notify {msg}: {e}");
+    }
+}
+
 impl Nan {
+    /// Quit cleanly: ask every app to close (they may save or ask), and
+    /// stop once they have gone or after 5 s. Asked again: stop now.
+    pub fn begin_quit(&mut self) {
+        if self.quitting.is_some() {
+            self.loop_signal.stop();
+            return;
+        }
+        notify("STOPPING=1");
+        let windows = self.all_windows();
+        if windows.is_empty() {
+            self.loop_signal.stop();
+            return;
+        }
+        for w in &windows {
+            if let Some(tl) = w.toplevel() {
+                tl.send_close();
+            }
+        }
+        self.quitting = Some(Instant::now());
+        self.toast(crate::i18n::t("closing apps"), &crate::i18n::tf("{} open; quitting again quits now", &[&windows.len().to_string()]), false);
+    }
+
+    /// While quitting: stop when the apps are gone or the time is up.
+    pub fn quit_tick(&mut self) {
+        let Some(t) = self.quitting else { return };
+        if self.all_windows().is_empty() || t.elapsed() >= Duration::from_secs(5) {
+            self.loop_signal.stop();
+        }
+    }
+
     fn window_pid(&self, w: &Window) -> Option<u32> {
         use smithay::reexports::wayland_server::Resource;
         let client = w.toplevel()?.wl_surface().client()?;

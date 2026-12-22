@@ -711,3 +711,5 @@
 "mouse keys: left button" = "fare tuşları: sol tık"
 "mouse keys: right button" = "fare tuşları: sağ tık"
 "mouse keys: middle button" = "fare tuşları: orta tık"
+"closing apps" = "uygulamalar kapatılıyor"
+"{} open; quitting again quits now" = "{} açık; tekrar çıkış hemen çıkar"

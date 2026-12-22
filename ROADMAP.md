@@ -94,7 +94,7 @@ istenen (EN 301 549, Section 508) kısmı:
 
 ## 3. NaNDE kabuğu
 
-- [ ] **P1** systemd kullanıcı oturumu entegrasyonu: `graphical-session.target`, `nande.service`,
+- [x] **P1** systemd kullanıcı oturumu entegrasyonu: `graphical-session.target`, `nande.service`,
   ortam değişkenlerinin `dbus-update-activation-environment` ile aktarılması, temiz kapanış
 - [ ] **P1** Bildirimler: eylemli ve satır içi yanıtlı bildirimler (`inline-reply`), bildirim gruplama,
   rahatsız etme modu zamanlaması, uygulama başına izin

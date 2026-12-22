@@ -13,6 +13,8 @@ sudo install -Dm755 nande/data/nande-session /usr/local/bin/nande-session
 sudo install -Dm755 nande/data/nande-open /usr/local/bin/nande-open
 install -Dm755 nande/data/nande-claude-statusline "$HOME/.local/bin/nande-claude-statusline"
 sudo install -Dm644 nande/data/nande.desktop /usr/share/wayland-sessions/nande.desktop
+sudo install -Dm644 dist/systemd/nande-session.target /usr/lib/systemd/user/nande-session.target
+sudo install -Dm644 dist/systemd/nande.service /usr/lib/systemd/user/nande.service
 sudo install -Dm644 dist/pam.d-nande /etc/pam.d/nande
 # unlock the GNOME keyring (browser and mail passwords) with the login password
 if [ -f /etc/pam.d/greetd ] && ! grep -q pam_gnome_keyring /etc/pam.d/greetd; then

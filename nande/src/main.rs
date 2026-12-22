@@ -297,11 +297,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         // let D-Bus/systemd-activated services (portals, notifications) find us
-        let vars = ["WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "XDG_SESSION_DESKTOP"];
-        state.spawn(&std::iter::once("dbus-update-activation-environment".to_string())
-            .chain(std::iter::once("--systemd".to_string()))
-            .chain(vars.iter().map(|v| v.to_string()))
-            .collect::<Vec<_>>());
+        // then start nande-session.target, which pulls in graphical-session.target
+        // and whatever user units want it (bars, applets); a system without
+        // systemd still gets the D-Bus part
+        state.spawn(&["sh".into(), "-c".into(), session::SESSION_START.into()]);
+        // under systemd (nande.service, Type=notify): up and serving
+        session::notify("READY=1");
     }
 
     // notifications
@@ -499,6 +500,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.drawer_tick();
         state.lock_watch();
         state.release_hidden();
+        state.quit_tick();
         state.desk_tick();
         state.editor_tick();
         state.image_tick();

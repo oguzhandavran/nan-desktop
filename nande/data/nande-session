@@ -8,6 +8,14 @@
 state="${XDG_STATE_HOME:-$HOME/.local/state}/nande"
 mkdir -p "$state"
 [ -f "$state/nande.log" ] && mv -f "$state/nande.log" "$state/nande.log.old"
+# when the session ends (logout, crash), stop the units that came with it
+# and take our variables back out of the systemd/D-Bus environment
+cleanup() {
+    command -v systemctl >/dev/null || return
+    systemctl --user stop nande-session.target 2>/dev/null
+    systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP 2>/dev/null
+}
+trap cleanup EXIT
 while :; do
     started=$(date +%s)
     /usr/local/bin/nande "$@" >>"$state/nande.log" 2>&1

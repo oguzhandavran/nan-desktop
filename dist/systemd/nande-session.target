@@ -1,0 +1,9 @@
+# Started by NaNDE once it is up (and its environment imported); stopped by
+# nande-session when the session ends. Units with
+# WantedBy=graphical-session.target (bars, applets, portals) follow it.
+[Unit]
+Description=NaNDE session
+Documentation=man:nande(1)
+BindsTo=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target
