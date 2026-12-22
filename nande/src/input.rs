@@ -175,6 +175,24 @@ impl Action {
     }
 }
 
+/// One scroll event, whatever it came from: [horizontal, vertical].
+pub struct Scroll {
+    pub time: u32,
+    pub source: AxisSource,
+    /// Logical pixels (15 for one wheel click).
+    pub amount: [f64; 2],
+    /// High resolution wheel steps, 120 for one click.
+    pub v120: [Option<f64>; 2],
+    /// A finger left the touchpad: kinetic scrolling may start.
+    pub stop: [bool; 2],
+}
+
+impl Scroll {
+    pub fn new(time: u32, source: AxisSource) -> Self {
+        Self { time, source, amount: [0.0; 2], v120: [None; 2], stop: [false; 2] }
+    }
+}
+
 fn vt_switch(sym: Keysym) -> Option<i32> {
     let (first, last) = (Keysym::XF86_Switch_VT_1.raw(), Keysym::XF86_Switch_VT_12.raw());
     (first..=last).contains(&sym.raw()).then(|| (sym.raw() - first + 1) as i32)
@@ -389,64 +407,9 @@ impl Nan {
                 self.pointer_to(pos, event.time_msec());
             }
             InputEvent::PointerMotion { event, .. } => {
-                use smithay::input::pointer::RelativeMotionEvent;
-                use smithay::wayland::pointer_constraints::{with_pointer_constraint, PointerConstraint};
-                let pointer = self.seat.get_pointer().unwrap();
-                let under = if self.ext_lock.is_some() {
-                    self.lock_surface_under(self.pointer_loc)
-                } else if self.lock.is_some() {
-                    None
-                } else {
-                    self.surface_under(self.pointer_loc)
-                };
-                // games and 3D apps lock the pointer: motion goes out as relative only
-                let mut locked = false;
-                let mut confined = false;
-                if let Some((surface, _)) = &under {
-                    with_pointer_constraint(surface, &pointer, |c| match c {
-                        Some(c) if c.is_active() => match &*c {
-                            PointerConstraint::Locked(_) => locked = true,
-                            PointerConstraint::Confined(_) => confined = true,
-                        },
-                        _ => {}
-                    });
-                }
-                pointer.relative_motion(
-                    self,
-                    under.clone(),
-                    &RelativeMotionEvent {
-                        delta: event.delta(),
-                        delta_unaccel: event.delta_unaccel(),
-                        utime: event.time(),
-                    },
-                );
-                if locked {
-                    pointer.frame(self);
-                    return;
-                }
-                let mut pos = self.pointer_loc + event.delta();
-                if confined {
-                    // keep it inside the window it is confined to
-                    if let Some((surface, _)) = &under {
-                        if let Some((_, w)) = self.find_window(surface) {
-                            if let Some(t) = self.screens.iter().flat_map(|s| s.tiles.iter()).find(|t| t.window == w) {
-                                let a = t.area.to_f64();
-                                pos.x = pos.x.clamp(a.loc.x, a.loc.x + a.size.w - 1.0);
-                                pos.y = pos.y.clamp(a.loc.y, a.loc.y + a.size.h - 1.0);
-                            }
-                        }
-                    }
-                }
-                self.pointer_to(pos, event.time_msec());
+                self.pointer_relative(event.delta(), event.delta_unaccel(), event.time(), event.time_msec());
             }
-            InputEvent::PointerButton { .. } | InputEvent::PointerAxis { .. } if self.lock.is_some() => {}
-            // a lock client holds the session: its surface gets the clicks, nothing else
-            InputEvent::PointerButton { event, .. } if self.ext_lock.is_some() => {
-                let pointer = self.seat.get_pointer().unwrap();
-                let serial = SERIAL_COUNTER.next_serial();
-                pointer.button(self, &ButtonEvent { button: event.button_code(), state: event.state(), serial, time: event.time_msec() });
-                pointer.frame(self);
-            }
+            InputEvent::PointerButton { event, .. } => self.pointer_button(event.button_code(), event.state(), event.time_msec()),
             // pinch and hold go to the app under the pointer (zoom in a browser,
             // a picture); swipes with 3-4 fingers are the desktop's
             InputEvent::GesturePinchBegin { event, .. } if !self.locked() => {
@@ -495,165 +458,229 @@ impl Nan {
                     }
                 }
             }
-            // color picker: the click reads the pixel, and goes to no window
-            InputEvent::PointerButton { event, .. } if self.color_pick => {
-                if event.state() == ButtonState::Pressed {
-                    self.pick_click();
-                }
-            }
-            // screenshot region: press starts, release takes it
-            InputEvent::PointerButton { event, .. } if self.shot_select.is_some() => {
-                self.shot_button(event.state() == ButtonState::Pressed);
-            }
-            // drawing marks on a picture: presses and releases both count
-            InputEvent::PointerButton { event, .. }
-                if self.image_view.as_ref().is_some_and(|v| v.mark.is_some()) =>
-            {
-                self.image_mark_button(event.state() == ButtonState::Pressed, event.button_code());
-            }
-            // extra presses during a drag are swallowed
-            InputEvent::PointerButton { event, .. } if self.drag.is_some() && event.state() == ButtonState::Pressed => {}
-            // mod + left drag moves, mod + right drag resizes (and floats the window)
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.mod_held() && self.window_under_pointer().is_some() =>
-            {
-                const BTN_RIGHT: u32 = 0x111;
-                if let Some(w) = self.window_under_pointer() {
-                    self.begin_drag(w, event.button_code() == BTN_RIGHT);
-                }
-            }
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.osk_press(self.pointer_loc) => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.image_click(event.button_code()) => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.editor_click(event.button_code(), self.seat.get_keyboard().is_some_and(|k| k.modifier_state().shift)) => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.overview_click() => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.dashboard_click() => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.files_click(event.button_code()) => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.settings_click(event.button_code()) => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.kanban.is_some() && self.kanban_press() => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.tasks_click(event.button_code()) => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.tray_menu_click() => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.drop_click() => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.bar_click(event.button_code()) => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.drawer_press(event.button_code()) => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.notes_press(event.button_code()) => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.clock_click(event.button_code()) => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.desk_click(event.button_code()) => {}
-            InputEvent::PointerButton { event, .. }
-                if event.state() == ButtonState::Pressed && self.lock.is_none() && self.toast_click() => {}
-            InputEvent::PointerButton { event, .. } => {
-                // a release ends a drag and is still forwarded, so a client's implicit grab ends too
-                if event.state() == ButtonState::Released {
-                    self.files_press = None;
-                    self.desk_release();
-                    self.kanban_release();
-                    self.notes_release();
-                    self.drawer_release();
-                    if self.overview_press.is_some() {
-                        self.overview_release();
-                    }
-                    if self.drag.is_some() {
-                        self.end_drag();
-                    }
-                }
-                let pointer = self.seat.get_pointer().unwrap();
-                let serial = SERIAL_COUNTER.next_serial();
-                if event.state() == ButtonState::Pressed && !pointer.is_grabbed() {
-                    if let Some(si) = self.screen_at(pointer.current_location()) {
-                        if si != self.active {
-                            self.active = si;
-                            self.relayout();
-                        }
-                    }
-                    let pos = pointer.current_location();
-                    use smithay::wayland::shell::wlr_layer::Layer;
-                    let front = self.layer_surface_under(pos, &[Layer::Overlay, Layer::Top]);
-                    let hit = if front.is_some() {
-                        None
-                    } else {
-                        self.space.element_under(pos).map(|(w, _)| w.clone())
-                    };
-                    let layer_hit = front.or_else(|| {
-                        if hit.is_some() {
-                            None
-                        } else {
-                            self.layer_surface_under(pos, &[Layer::Bottom, Layer::Background])
-                        }
-                    });
-                    match layer_hit {
-                        Some((s, _)) => {
-                            self.layer_clicked(&s);
-                        }
-                        None if self.layer_focus.is_some() => {
-                            self.layer_focus = None;
-                            self.relayout();
-                        }
-                        None => {}
-                    }
-                    if let Some(w) = hit {
-                        let ws = self.ws_mut();
-                        if let Some(i) = ws.windows.iter().position(|x| *x == w) {
-                            if ws.focus != i {
-                                ws.focus = i;
-                                self.relayout();
-                            }
-                        }
-                    }
-                }
-                pointer.button(
-                    self,
-                    &ButtonEvent {
-                        button: event.button_code(),
-                        state: event.state(),
-                        serial,
-                        time: event.time_msec(),
-                    },
-                );
-                pointer.frame(self);
-            }
             InputEvent::PointerAxis { event, .. } => {
-                // over the bar: the wheel turns the volume or walks the workspaces
-                let v = event.amount_v120(Axis::Vertical).map(|v| v * 15.0 / 120.0).or_else(|| event.amount(Axis::Vertical)).unwrap_or(0.0);
-                if !self.locked() && self.bar_scroll(v) || (!self.locked() && v != 0.0 && (self.image_wheel(v, self.seat.get_keyboard().is_some_and(|k| k.modifier_state().ctrl)) || self.editor_wheel(v) || self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v) || self.calendar_wheel(v) || self.drawer_wheel(v) || self.desk_wheel(v))) {
-                    return;
-                }
                 let source = event.source();
-                let mut frame = AxisFrame::new(event.time_msec()).source(source);
-                for axis in [Axis::Horizontal, Axis::Vertical] {
-                    let amount = event
-                        .amount(axis)
-                        .unwrap_or_else(|| event.amount_v120(axis).unwrap_or(0.0) * 15.0 / 120.0);
-                    if amount != 0.0 {
-                        frame = frame.value(axis, amount);
-                        if let Some(v) = event.amount_v120(axis) {
-                            frame = frame.v120(axis, v as i32);
-                        }
-                    }
-                    if source == AxisSource::Finger && event.amount(axis) == Some(0.0) {
-                        frame = frame.stop(axis);
-                    }
+                let mut scroll = Scroll::new(event.time_msec(), source);
+                for (i, axis) in [Axis::Horizontal, Axis::Vertical].into_iter().enumerate() {
+                    scroll.v120[i] = event.amount_v120(axis);
+                    scroll.amount[i] = event.amount(axis).unwrap_or_else(|| event.amount_v120(axis).unwrap_or(0.0) * 15.0 / 120.0);
+                    scroll.stop[i] = source == AxisSource::Finger && event.amount(axis) == Some(0.0);
                 }
-                let pointer = self.seat.get_pointer().unwrap();
-                pointer.axis(self, frame);
-                pointer.frame(self);
+                self.pointer_axis(scroll);
             }
+            InputEvent::DeviceAdded { device } => self.tablet_added(&device),
+            InputEvent::DeviceRemoved { device } => self.tablet_removed(&device),
+            InputEvent::TabletToolProximity { event, .. } => self.tablet_proximity::<I>(&event),
+            InputEvent::TabletToolAxis { event, .. } => self.tablet_axis::<I>(&event),
+            InputEvent::TabletToolTip { event, .. } => self.tablet_tip::<I>(&event),
+            InputEvent::TabletToolButton { event, .. } => self.tablet_button::<I>(&event),
             _ => {}
         }
+    }
+
+    /// Relative pointer motion, from a mouse, a touchpad or a remote desktop's
+    /// virtual pointer.
+    pub fn pointer_relative(&mut self, delta: Point<f64, Logical>, delta_unaccel: Point<f64, Logical>, utime: u64, time: u32) {
+        use smithay::input::pointer::RelativeMotionEvent;
+        use smithay::wayland::pointer_constraints::{with_pointer_constraint, PointerConstraint};
+        let pointer = self.seat.get_pointer().unwrap();
+        let under = if self.ext_lock.is_some() {
+            self.lock_surface_under(self.pointer_loc)
+        } else if self.lock.is_some() {
+            None
+        } else {
+            self.surface_under(self.pointer_loc)
+        };
+        // games and 3D apps lock the pointer: motion goes out as relative only
+        let mut locked = false;
+        let mut confined = false;
+        if let Some((surface, _)) = &under {
+            with_pointer_constraint(surface, &pointer, |c| match c {
+                Some(c) if c.is_active() => match &*c {
+                    PointerConstraint::Locked(_) => locked = true,
+                    PointerConstraint::Confined(_) => confined = true,
+                },
+                _ => {}
+            });
+        }
+        pointer.relative_motion(self, under.clone(), &RelativeMotionEvent { delta, delta_unaccel, utime });
+        if locked {
+            pointer.frame(self);
+            return;
+        }
+        let mut pos = self.pointer_loc + delta;
+        if confined {
+            // keep it inside the window it is confined to
+            if let Some((surface, _)) = &under {
+                if let Some((_, w)) = self.find_window(surface) {
+                    if let Some(t) = self.screens.iter().flat_map(|s| s.tiles.iter()).find(|t| t.window == w) {
+                        let a = t.area.to_f64();
+                        pos.x = pos.x.clamp(a.loc.x, a.loc.x + a.size.w - 1.0);
+                        pos.y = pos.y.clamp(a.loc.y, a.loc.y + a.size.h - 1.0);
+                    }
+                }
+            }
+        }
+        self.pointer_to(pos, time);
+    }
+
+    /// A pointer button, from a mouse, a touchpad, a virtual pointer, a
+    /// tablet pen over an app without tablet support, or the keypad (mouse
+    /// keys). NaNDE's own panels get the press first, then the window.
+    pub fn pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
+        let pressed = state == ButtonState::Pressed;
+        if self.lock.is_some() {
+            return;
+        }
+        // a lock client holds the session: its surface gets the clicks, nothing else
+        if self.ext_lock.is_some() {
+            let pointer = self.seat.get_pointer().unwrap();
+            let serial = SERIAL_COUNTER.next_serial();
+            pointer.button(self, &ButtonEvent { button, state, serial, time });
+            pointer.frame(self);
+            return;
+        }
+        // color picker: the click reads the pixel, and goes to no window
+        if self.color_pick {
+            if pressed {
+                self.pick_click();
+            }
+            return;
+        }
+        // screenshot region: press starts, release takes it
+        if self.shot_select.is_some() {
+            self.shot_button(pressed);
+            return;
+        }
+        // drawing marks on a picture: presses and releases both count
+        if self.image_view.as_ref().is_some_and(|v| v.mark.is_some()) {
+            self.image_mark_button(pressed, button);
+            return;
+        }
+        // extra presses during a drag are swallowed
+        if self.drag.is_some() && pressed {
+            return;
+        }
+        // mod + left drag moves, mod + right drag resizes (and floats the window)
+        if pressed && self.mod_held() {
+            if let Some(w) = self.window_under_pointer() {
+                const BTN_RIGHT: u32 = 0x111;
+                self.begin_drag(w, button == BTN_RIGHT);
+                return;
+            }
+        }
+        // NaNDE's panels, front to back; the first that takes the press ends it
+        if pressed {
+            let shift = self.seat.get_keyboard().is_some_and(|k| k.modifier_state().shift);
+            let taken = self.osk_press(self.pointer_loc)
+                || self.image_click(button)
+                || self.editor_click(button, shift)
+                || self.overview_click()
+                || self.dashboard_click()
+                || self.files_click(button)
+                || self.settings_click(button)
+                || (self.kanban.is_some() && self.kanban_press())
+                || self.tasks_click(button)
+                || self.tray_menu_click()
+                || self.drop_click()
+                || self.bar_click(button)
+                || self.drawer_press(button)
+                || self.notes_press(button)
+                || self.clock_click(button)
+                || self.desk_click(button)
+                || (self.lock.is_none() && self.toast_click());
+            if taken {
+                return;
+            }
+        }
+        // a release ends a drag and is still forwarded, so a client's implicit grab ends too
+        if !pressed {
+            self.files_press = None;
+            self.desk_release();
+            self.kanban_release();
+            self.notes_release();
+            self.drawer_release();
+            if self.overview_press.is_some() {
+                self.overview_release();
+            }
+            if self.drag.is_some() {
+                self.end_drag();
+            }
+        }
+        let pointer = self.seat.get_pointer().unwrap();
+        let serial = SERIAL_COUNTER.next_serial();
+        if pressed && !pointer.is_grabbed() {
+            if let Some(si) = self.screen_at(pointer.current_location()) {
+                if si != self.active {
+                    self.active = si;
+                    self.relayout();
+                }
+            }
+            let pos = pointer.current_location();
+            use smithay::wayland::shell::wlr_layer::Layer;
+            let front = self.layer_surface_under(pos, &[Layer::Overlay, Layer::Top]);
+            let hit = if front.is_some() {
+                None
+            } else {
+                self.space.element_under(pos).map(|(w, _)| w.clone())
+            };
+            let layer_hit = front.or_else(|| {
+                if hit.is_some() {
+                    None
+                } else {
+                    self.layer_surface_under(pos, &[Layer::Bottom, Layer::Background])
+                }
+            });
+            match layer_hit {
+                Some((s, _)) => {
+                    self.layer_clicked(&s);
+                }
+                None if self.layer_focus.is_some() => {
+                    self.layer_focus = None;
+                    self.relayout();
+                }
+                None => {}
+            }
+            if let Some(w) = hit {
+                let ws = self.ws_mut();
+                if let Some(i) = ws.windows.iter().position(|x| *x == w) {
+                    if ws.focus != i {
+                        ws.focus = i;
+                        self.relayout();
+                    }
+                }
+            }
+        }
+        pointer.button(self, &ButtonEvent { button, state, serial, time });
+        pointer.frame(self);
+    }
+
+    /// Scrolling, from a wheel, a touchpad or a virtual pointer. Over the
+    /// bar the wheel turns the volume or walks the workspaces; NaNDE's
+    /// panels scroll themselves; the rest goes to the window.
+    pub fn pointer_axis(&mut self, scroll: Scroll) {
+        if self.lock.is_some() {
+            return;
+        }
+        let v = scroll.v120[1].map(|v| v * 15.0 / 120.0).unwrap_or(scroll.amount[1]);
+        if !self.locked() && self.bar_scroll(v) || (!self.locked() && v != 0.0 && (self.image_wheel(v, self.seat.get_keyboard().is_some_and(|k| k.modifier_state().ctrl)) || self.editor_wheel(v) || self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v) || self.calendar_wheel(v) || self.drawer_wheel(v) || self.desk_wheel(v))) {
+            return;
+        }
+        let mut frame = AxisFrame::new(scroll.time).source(scroll.source);
+        for (i, axis) in [Axis::Horizontal, Axis::Vertical].into_iter().enumerate() {
+            if scroll.amount[i] != 0.0 {
+                frame = frame.value(axis, scroll.amount[i]);
+                if let Some(v) = scroll.v120[i] {
+                    frame = frame.v120(axis, v as i32);
+                }
+            }
+            if scroll.stop[i] {
+                frame = frame.stop(axis);
+            }
+        }
+        let pointer = self.seat.get_pointer().unwrap();
+        pointer.axis(self, frame);
+        pointer.frame(self);
     }
 
     /// One key, from a keyboard or the on-screen keyboard: the compositor's
@@ -957,7 +984,7 @@ impl Nan {
         event.position_transformed(geo.size) + geo.loc.to_f64()
     }
 
-    fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
+    pub fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
         let mut pos = pos;
         // stay on screen: if we left every output, clamp to the one we were on
         if self.screen_at(pos).is_none() {

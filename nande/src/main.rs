@@ -91,6 +91,8 @@ mod sessionlock;
 mod security;
 mod timing;
 mod graph;
+mod tablet;
+mod vpointer;
 
 use std::time::Duration;
 

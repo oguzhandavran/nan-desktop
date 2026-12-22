@@ -315,6 +315,8 @@ pub struct Nan {
     #[allow(dead_code)]
     pub screencopy: crate::capture::ScreencopyState,
     pub protocols: crate::protocols::Protocols,
+    /// Drawing tablets (zwp_tablet_v2).
+    pub tablets: crate::tablet::Tablets,
     /// Surfaces holding idle off (idle-inhibit).
     pub inhibitors: Vec<WlSurface>,
     pub idle: crate::idle::Idle,
@@ -382,6 +384,8 @@ impl Nan {
         crate::outman::init(&dh);
         crate::gamma::init(&dh);
         let protocols = crate::protocols::Protocols::new(&dh, event_loop.handle(), &primary_selection_state);
+        let tablets = crate::tablet::Tablets::new(&dh);
+        crate::vpointer::init(&dh);
         let activation_state = XdgActivationState::new::<Self>(&dh);
         let mut seat_state = SeatState::new();
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
@@ -536,6 +540,7 @@ impl Nan {
             color_pick: false,
             screencopy,
             protocols,
+            tablets,
             inhibitors: Vec::new(),
             idle: Default::default(),
             input_devices: Vec::new(),

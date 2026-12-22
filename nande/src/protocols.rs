@@ -204,8 +204,6 @@ impl InputMethodHandler for Nan {
     }
 }
 delegate_input_method_manager!(Nan);
-// cursor-shape asks for this; tablet tool cursors are not handled yet
-impl smithay::wayland::tablet_manager::TabletSeatHandler for Nan {}
 smithay::delegate_cursor_shape!(Nan);
 
 use smithay::desktop::PopupManager;
