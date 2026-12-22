@@ -15,7 +15,7 @@ use crate::desktop::{BG, ICE, ORANGE, PURPLE, RED, TEXT, YELLOW, BLUE};
 use crate::grid::{CellRect, Grid, Rgb};
 use crate::state::Nan;
 
-const COLORS: [(&str, Rgb); 6] = [("yellow", YELLOW), ("green", BLUE), ("orange", ORANGE), ("pink", RED), ("mint", PURPLE), ("ice", ICE)];
+pub const COLORS: [(&str, Rgb); 6] = [("yellow", YELLOW), ("green", BLUE), ("orange", ORANGE), ("pink", RED), ("mint", PURPLE), ("ice", ICE)];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Note {

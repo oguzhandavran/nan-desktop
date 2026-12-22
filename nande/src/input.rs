@@ -130,6 +130,8 @@ pub enum Action {
     Reminders,
     RemindersKey(Keysym, Option<char>),
     Kanban,
+    /// Open or close a side drawer: 0 left, 1 right.
+    Drawer(usize),
     KanbanKey(Keysym, Option<char>),
     Clocks,
     ClocksKey(Keysym, Option<char>),
@@ -279,6 +281,8 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (false, Keysym::c) => Action::Calendar,
         (false, Keysym::r) => Action::Reminders,
         (true, Keysym::t) | (true, Keysym::T) => Action::Kanban,
+        (true, Keysym::a) | (true, Keysym::A) => Action::Drawer(0),
+        (true, Keysym::d) | (true, Keysym::D) => Action::Drawer(1),
         (false, Keysym::y) => Action::NewNote,
         (false, Keysym::z) => Action::Clocks,
         (false, Keysym::f) => Action::ToggleFloat,
@@ -500,6 +504,8 @@ impl Nan {
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.bar_click(event.button_code()) => {}
             InputEvent::PointerButton { event, .. }
+                if event.state() == ButtonState::Pressed && self.drawer_press(event.button_code()) => {}
+            InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.notes_press(event.button_code()) => {}
             InputEvent::PointerButton { event, .. }
                 if event.state() == ButtonState::Pressed && self.clock_click(event.button_code()) => {}
@@ -579,7 +585,7 @@ impl Nan {
             InputEvent::PointerAxis { event, .. } => {
                 // over the bar: the wheel turns the volume or walks the workspaces
                 let v = event.amount_v120(Axis::Vertical).map(|v| v * 15.0 / 120.0).or_else(|| event.amount(Axis::Vertical)).unwrap_or(0.0);
-                if self.bar_scroll(v) || (v != 0.0 && (self.image_wheel(v, self.seat.get_keyboard().is_some_and(|k| k.modifier_state().ctrl)) || self.editor_wheel(v) || self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v) || self.calendar_wheel(v) || self.desk_wheel(v))) {
+                if self.bar_scroll(v) || (v != 0.0 && (self.image_wheel(v, self.seat.get_keyboard().is_some_and(|k| k.modifier_state().ctrl)) || self.editor_wheel(v) || self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v) || self.calendar_wheel(v) || self.drawer_wheel(v) || self.desk_wheel(v))) {
                     return;
                 }
                 let source = event.source();
@@ -1380,6 +1386,10 @@ impl Nan {
                 self.toggle_kanban();
                 return;
             }
+            Action::Drawer(side) => {
+                self.toggle_drawer(side);
+                return;
+            }
             Action::Clocks => {
                 self.toggle_clocks();
                 return;
@@ -1818,6 +1828,7 @@ impl Nan {
             BarHit::NightLight => self.toggle_night_light(),
             BarHit::Record => self.toggle_recording(),
             BarHit::Weather => self.run(Action::Weather),
+            BarHit::Drawer(side) => self.toggle_drawer(side),
             BarHit::Tray(i) => {
                 let key = self.tray_hits.borrow().get(i).cloned();
                 if let Some(key) = key {

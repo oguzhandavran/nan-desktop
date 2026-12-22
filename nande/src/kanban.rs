@@ -33,7 +33,7 @@ pub struct Board {
     pub hits: RefCell<Vec<(CellRect, usize, Option<usize>)>>,
 }
 
-fn path() -> Option<std::path::PathBuf> {
+pub fn path() -> Option<std::path::PathBuf> {
     std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config/nande/kanban.md"))
 }
 

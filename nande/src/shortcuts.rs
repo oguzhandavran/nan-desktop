@@ -44,6 +44,8 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("mod+shift+t", "kanban"),
     ("mod+y", "note"),
     ("mod+z", "clocks"),
+    ("mod+shift+a", "drawer_left"),
+    ("mod+shift+d", "drawer_right"),
     ("mod+w", "weather"),
     ("mod+i", "wifi"),
     ("mod+b", "bluetooth"),

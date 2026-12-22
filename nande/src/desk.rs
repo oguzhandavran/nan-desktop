@@ -60,6 +60,8 @@ pub struct Desk {
     wheel: f64,
     /// the graph view, made when first shown
     pub graph: Option<crate::graph::Graph>,
+    /// A folder of its own (the side drawer's), else the desktop folder.
+    fixed: Option<PathBuf>,
 }
 
 /// XDG_DESKTOP_DIR from user-dirs.dirs, else ~/Desktop.
@@ -137,8 +139,17 @@ pub fn kind_color(name: &str, dir: bool) -> Rgb {
 
 impl Desk {
     pub fn new() -> Self {
+        Self::make(None)
+    }
+
+    /// A tree of `root` that stays on it (the side drawer's files).
+    pub fn at(root: PathBuf) -> Self {
+        Self::make(Some(root))
+    }
+
+    fn make(fixed: Option<PathBuf>) -> Self {
         let mut d = Desk {
-            root: desktop_dir(),
+            root: fixed.clone().unwrap_or_else(desktop_dir),
             open: HashSet::new(),
             rows: Vec::new(),
             stamps: Vec::new(),
@@ -149,6 +160,7 @@ impl Desk {
             area: std::cell::Cell::new(None),
             wheel: 0.0,
             graph: None,
+            fixed,
         };
         d.rebuild();
         d
@@ -163,7 +175,7 @@ impl Desk {
 
     /// Read again when the folder or an open one changed. True when it did.
     pub fn refresh(&mut self) -> bool {
-        let root = desktop_dir();
+        let root = self.fixed.clone().unwrap_or_else(desktop_dir);
         if root != self.root || self.stamps.iter().any(|(p, t)| mtime(p) != *t) {
             self.root = root.clone();
             self.rebuild();
@@ -275,10 +287,15 @@ impl Nan {
         }
         let view = View::from_config(self.config.general.desk.as_deref())?;
         let s = self.screens.get(si)?;
-        let [t, _, b, l] = s.reserved;
+        let [t, _, b, _] = s.reserved;
         let top = 2.max(t);
-        let left = 1.max(l.min(1));
-        let w = Desk::width(view, s.cols);
+        // right of the left drawer; the graph also keeps off the right one
+        let (dl, dr) = self.drawer_widths(si);
+        let left = dl + 1;
+        let w = match view {
+            View::Graph => Desk::width(view, s.cols) - dl - dr,
+            View::Tree => Desk::width(view, s.cols),
+        };
         let h = s.rows - top - 1.max(b);
         // the graph: the whole desktop below the bar
         let h = if view == View::Graph { h - 1 } else { h };
@@ -291,7 +308,7 @@ impl Nan {
             return 0;
         }
         match (self.desk.as_ref(), View::from_config(self.config.general.desk.as_deref()), self.screens.get(si)) {
-            (Some(_), Some(View::Tree), Some(s)) => Desk::width(View::Tree, s.cols) + 2,
+            (Some(_), Some(View::Tree), Some(s)) => self.drawer_widths(si).0 + Desk::width(View::Tree, s.cols) + 2,
             _ => 0,
         }
     }
@@ -454,7 +471,7 @@ impl Nan {
         }
         let Some((r, _)) = self.desk_rect(0) else { return };
         // keep clear of the clock panel while it shows
-        let avoid = self.screens.first().filter(|s| s.tiles.is_empty()).and_then(|s| crate::desktop::clock_area(self, s.cols, s.rows, 0));
+        let avoid = self.screens.first().filter(|s| s.tiles.is_empty()).and_then(|s| crate::desktop::clock_area(self, s.cols - self.drawer_widths(0).1, s.rows, crate::desktop::clock_left(self, 0)));
         if let Some(g) = self.desk.as_mut().and_then(|d| d.graph.as_mut()) {
             g.step(r, avoid);
         }
@@ -479,13 +496,14 @@ impl Nan {
         let (col, row) = ((local.x / self.cell_w as f64) as i32, (local.y / self.cell_h as f64) as i32);
         let left = crate::desktop::clock_left(self, si);
         // the day's passage: the calendar, with all of it
-        if let Some(d) = crate::desktop::daily_rect(self, s.cols, s.rows, left) {
+        if let Some(d) = crate::desktop::daily_rect(self, s.cols - self.drawer_widths(si).1, s.rows, left) {
             if col >= d.x && col < d.x + d.w && row >= d.y && row < d.y + d.h {
                 self.calendar = Some(crate::calendar::Calendar::open());
                 return true;
             }
         }
-        let Some(r) = crate::desktop::clock_rect(self, s.cols, s.rows, left) else { return false };
+        let cols = s.cols - self.drawer_widths(si).1;
+        let Some(r) = crate::desktop::clock_rect(self, cols, s.rows, left) else { return false };
         if col < r.x || col >= r.x + r.w || row < r.y || row >= r.y + r.h {
             return false;
         }

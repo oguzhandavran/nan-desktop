@@ -62,13 +62,15 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
     // the clock panel steps aside while a centered panel is open; it centres
     // in the room right of the desktop folder
     if screen.tiles.is_empty() && !(si == state.active && state.modal_open()) {
-        empty_workspace(&mut g, state, screen.workspace, clock_left(state, si));
+        empty_workspace(&mut g, state, screen.workspace, clock_left(state, si), cols - state.drawer_widths(si).1);
     }
 
     // sticky notes, on the first screen's desktop (windows cover them)
     if si == 0 {
         state.notes.draw(&mut g);
     }
+    // the side drawers, in the room the windows leave them
+    crate::drawers::draw(&mut g, state, si);
 
     for t in screen.tiles.iter().filter(|t| !t.floating && !t.fullscreen) {
         let f = t.frame;
@@ -144,8 +146,18 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
     let mut hits = state.bar_hits.borrow_mut();
     hits.retain(|h| h.0 != si);
 
-    let mut x = g.text(1, 0, "nan", if active { ACCENT } else { SUBTLE }, None, cols);
-    hits.push((si, 0, x + 1, BarHit::Power));
+    // the side drawers' switches at the two ends of the first screen's bar
+    let drawers = si == 0;
+    let mut x = 1;
+    if drawers {
+        let on = state.config.general.drawer_left == Some(true);
+        g.put(1, 0, '◧', if on { ACCENT } else { SUBTLE });
+        hits.push((si, 0, 3, BarHit::Drawer(0)));
+        x = 3;
+    }
+    let x0 = x;
+    let mut x = g.text(x, 0, "nan", if active { ACCENT } else { SUBTLE }, None, cols);
+    hits.push((si, x0, x + 1, BarHit::Power));
     x = g.text(x + 1, 0, "│", LINE, None, cols);
     for i in 0..WORKSPACES {
         let x0 = x;
@@ -208,9 +220,15 @@ fn bar(g: &mut Grid, state: &Nan, si: usize) {
 
     // right side, built from the edge inwards
     let clock = crate::i18n::date(&crate::clock::now().format("%a %d %b  %H:%M").to_string()).to_lowercase();
-    let cx = cols - 1 - clock.chars().count() as i32;
-    g.text(cx, 0, &clock, TEXT, None, cols);
-    hits.push((si, cx - 1, cols, BarHit::Clock));
+    let edge = if drawers { cols - 3 } else { cols - 1 };
+    let cx = edge - clock.chars().count() as i32;
+    g.text(cx, 0, &clock, TEXT, None, edge);
+    hits.push((si, cx - 1, edge, BarHit::Clock));
+    if drawers {
+        let on = state.config.general.drawer_right == Some(true);
+        g.put(cols - 2, 0, '◨', if on { ACCENT } else { SUBTLE });
+        hits.push((si, edge, cols, BarHit::Drawer(1)));
+    }
     g.text(cx - 2, 0, "│", LINE, None, cols);
 
     let st = &state.stats;
@@ -411,7 +429,7 @@ fn clock_line() -> String {
 
 /// Left edge of the room for the clock on screen `si` (right of the tree).
 pub fn clock_left(state: &Nan, si: usize) -> i32 {
-    state.desk_rect(si).filter(|(_, v)| *v == crate::desk::View::Tree).map(|(r, _)| r.x + r.w + 1).unwrap_or(0)
+    state.desk_rect(si).filter(|(_, v)| *v == crate::desk::View::Tree).map(|(r, _)| r.x + r.w + 1).unwrap_or(state.drawer_widths(si).0)
 }
 
 /// Where the empty workspace's clock goes on a `cols` x `rows` screen,
@@ -512,17 +530,18 @@ fn clock_panel_rect(state: &Nan, cols: i32, rows: i32, left: i32) -> Option<Cell
     (x0 >= 1 && y0 >= 3).then(|| CellRect::new(x0, y0, w, h))
 }
 
-fn empty_workspace(g: &mut Grid, state: &Nan, ws: usize, left: i32) {
-    if let (Some(r), Some(e)) = (daily_rect(state, g.cols, g.rows, left), daily_today(state)) {
+/// `cols`: the room's right edge (the right drawer is past it).
+fn empty_workspace(g: &mut Grid, state: &Nan, ws: usize, left: i32, cols: i32) {
+    if let (Some(r), Some(e)) = (daily_rect(state, cols, g.rows, left), daily_today(state)) {
         daily_card(g, r, e);
     }
     let clock = crate::segclock::SMALL;
     let now = crate::clock::now();
     let blink = now.timestamp_subsec_millis() < 500;
     let hint = clock_hint(state);
-    let time = clock_time(g.cols);
+    let time = clock_time(cols);
     let tw = clock.width(&time);
-    let Some(r) = clock_rect(state, g.cols, g.rows, left) else { return };
+    let Some(r) = clock_rect(state, cols, g.rows, left) else { return };
     let (x0, y0, w) = (r.x, r.y, r.w);
     if !clock_open(state) {
         // folded: one line, ─ 21:40 · pzt 21 ara ─

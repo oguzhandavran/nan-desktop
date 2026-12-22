@@ -1570,7 +1570,8 @@ fn toasts(g: &mut Grid, state: &Nan) {
     if w < 16 {
         return;
     }
-    let x = g.cols - w - 1;
+    // left of the right side drawer
+    let x = (g.cols - w - 1 - state.drawer_widths(state.active).1).max(1);
     let mut y = 2;
     for n in state.notifications.iter().rev().take(5) {
         let body = wrap(&n.body, (w - 4) as usize, 4);
@@ -2432,6 +2433,7 @@ fn help(g: &mut Grid, state: &Nan) {
         ]),
         ("planner", &[
             ("c", "calendar"), ("r", "reminders"), ("shift+t", "kanban"), ("y", "sticky note"), ("z", "clocks"),
+            ("shift+a / d", "side drawers"),
         ]),
         ("panels", &[
             ("a", "dashboard"), ("w", "weather"), ("i / b / v", "wifi, bluetooth, sound"),

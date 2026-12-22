@@ -207,6 +207,13 @@ alarms (reminders titled `alarm: ...`, every day or on a weekday: `07:00 wake`, 
 they ring until a key stops them), a stopwatch with laps and a timer (`25m`, `1h30m`, `10:00`)
 that rings when done. Both keep running with the panel closed.
 
+Side drawers sit at the two sides of the first screen and push the windows in, like a notes
+app's sidebars: `mod+shift+a` or ◧ at the bar's left end opens the left one (open windows, a
+file tree of `general.drawer_root`, default home, and the sticky notes), `mod+shift+d` or ◨ at
+the right end the right one (the month with today's events, the day's passage, coming
+reminders, the kanban's cards in progress, notifications). A section's heading folds it, the
+wheel scrolls it; a click on a row opens what it shows.
+
 ### Default apps and file dialogs
 
 In a NaNDE session the built-in tools are the default apps: `nande-files.desktop`

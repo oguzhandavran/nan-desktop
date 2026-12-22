@@ -175,6 +175,7 @@ pub struct Nan {
     pub kanban: Option<crate::kanban::Board>,
     /// Sticky notes on the first screen's desktop.
     pub notes: crate::notes::Notes,
+    pub drawers: crate::drawers::Drawers,
     /// World clocks, stopwatch, timer, the alarm's ring.
     pub clocks: crate::clocks::Clocks,
     /// mod+z: their panel.
@@ -357,6 +358,8 @@ pub enum BarHit {
     Weather,
     /// "upd N": opens a terminal that upgrades.
     Updates,
+    /// The side drawers' switches: 0 left, 1 right.
+    Drawer(usize),
 }
 
 impl Nan {
@@ -443,6 +446,7 @@ impl Nan {
             reminders: None,
             kanban: None,
             notes: crate::notes::Notes::load(),
+            drawers: crate::drawers::Drawers::default(),
             clocks: crate::clocks::Clocks::load(),
             clock_panel: None,
             remind_last: None,
@@ -778,6 +782,14 @@ impl Nan {
                 if let Some(tl) = t.window.toplevel() {
                     crate::protocols::prefer_scale(tl.wl_surface(), scale);
                 }
+            }
+            // the open side drawers push the windows in
+            let (dl, dr) = self.drawer_widths(si);
+            if dl > 0 {
+                self.screens[si].reserved[3] = self.screens[si].reserved[3].max(dl + 1);
+            }
+            if dr > 0 {
+                self.screens[si].reserved[1] = self.screens[si].reserved[1].max(dr + 1);
             }
             // a pinned desktop folder keeps windows off the left edge
             let desk = self.desk_reserve(si);

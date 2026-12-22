@@ -162,6 +162,13 @@ pub struct General {
     /// That book: an epub with "January 1st" ... headings (default
     /// ~/.local/share/nande/daily.epub).
     pub daily_book: Option<String>,
+    /// The side drawers (mod+shift+a, mod+shift+d, or the bar's ends):
+    /// open windows, files and notes at the left; calendar, the day's
+    /// passage, reminders, kanban and notifications at the right.
+    pub drawer_left: Option<bool>,
+    pub drawer_right: Option<bool>,
+    /// The left drawer's folder (default: home).
+    pub drawer_root: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -650,6 +657,8 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "calendar" => Action::Calendar,
         "reminders" => Action::Reminders,
         "kanban" => Action::Kanban,
+        "drawer_left" => Action::Drawer(0),
+        "drawer_right" => Action::Drawer(1),
         "note" => Action::NewNote,
         "clocks" => Action::Clocks,
         "weather" => Action::Weather,

@@ -10,6 +10,7 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- Yan çekmeceler (`mod+shift+a` sol, `mod+shift+d` sağ, ya da barın iki ucundaki ◧ ◨): solda açık pencereler, dosya ağacı ve yapışkan notlar; sağda ay takvimi ve bugünün etkinlikleri, günün pasajı, yaklaşan hatırlatıcılar, kanbanın "yapılıyor" sütunu ve bildirimler. Açık çekmece pencereleri iter; başlığa tıklamak bölümü katlar, tekerlek kaydırır. `general.drawer_root` sol ağacın klasörü (varsayılan ev).
 
 - **Saatler (`mod+z`):** dört sekme: dünya saatleri (`~/.config/nande/clocks.txt`, şehir adıyla
   eklenir, yaz saati sistemin zoneinfo'sundan), alarmlar (hatırlatıcı altyapısında "alarm:"

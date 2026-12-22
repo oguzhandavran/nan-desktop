@@ -29,6 +29,9 @@
 # daily_book = "~/Books/daily.epub"   # default ~/.local/share/nande/daily.epub
 # desk_clock = true             # the clock panel on an empty desktop; false folds it to
 #                               # one line (a click on it switches)
+# drawer_left = false          # the side drawers (mod+shift+a, mod+shift+d); they
+# drawer_right = false         # push the windows in
+# drawer_root = "~/notes"      # the left drawer's file tree (default home)
 # xdg_autostart = "off"        # off | user (~/.config/autostart) | all (also /etc/xdg/autostart)
 # language = "auto"           # auto (LANG) | tr | en; ~/.config/nande/lang/<code>.toml adds lines
 # animations = true            # short wipe on workspace switch

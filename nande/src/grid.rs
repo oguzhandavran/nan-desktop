@@ -432,6 +432,19 @@ fn draw_procedural(c: char, w: i32, h: i32, put: &mut impl FnMut(i32, i32, u8)) 
         '░' => return { rect(0, 0, w, h, 64); true },
         '▒' => return { rect(0, 0, w, h, 128); true },
         '▓' => return { rect(0, 0, w, h, 192); true },
+        // a window with its left / right side filled: the side drawers' switches
+        '◧' | '◨' => {
+            let side = (w - 2 * t).max(4);
+            let (x0, y0) = ((w - side) / 2, (h - side) / 2);
+            let (x1, y1) = (x0 + side, y0 + side);
+            rect(x0, y0, x1, y0 + t, 255);
+            rect(x0, y1 - t, x1, y1, 255);
+            rect(x0, y0, x0 + t, y1, 255);
+            rect(x1 - t, y0, x1, y1, 255);
+            let mid = x0 + side / 2;
+            if c == '◧' { rect(x0, y0, mid, y1, 255) } else { rect(mid, y0, x1, y1, 255) }
+            return true;
+        }
         _ => {}
     }
     // braille: a 2x4 lattice of round dots, for fine lines (the graph view)
