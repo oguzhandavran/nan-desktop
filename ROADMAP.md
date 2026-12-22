@@ -47,6 +47,7 @@ Kodda var, gerçek oturumda henüz denenmedi. Sorun çıkanları bildir, düzelt
 - [ ] Çizim tableti: Krita/GIMP'te basınç ve eğim, tablet desteklemeyen uygulamada kalemin fare gibi çalışması
 - [ ] wayvnc/RustDesk ile uzaktan fare
 - [ ] Yapışkan/yavaş/sıçrama/fare tuşları gerçek klavyede
+- [ ] Ayarlardaki yazan işlemler gerçek sistemde: VPN bağlan/içe aktar, hotspot, proxy, şarj sınırı, kapak ayarı, kullanıcı ekle/sil, güvenlik duvarı, ssh/samba paylaşımı; 802.1X kurumsal wifi
 
 ## 1. Platform ve Wayland protokolleri
 
@@ -144,11 +145,11 @@ GDM/SDDM ile karşılaştırınca eksikler:
 - [ ] **P3** Basit düzenleme: kırpma, boyutlandırma, parlaklık/karşıtlık
 
 ### Ayarlar
-- [ ] **P1** Ağ: VPN (WireGuard, OpenVPN, NetworkManager üzerinden), hotspot, proxy, 802.1X kurumsal wifi
-- [ ] **P2** Güç: güç profilleri (power-profiles-daemon), pil sağlığı ve şarj sınırı, kapak/düğme davranışı
-- [ ] **P2** Kullanıcılar: yeni kullanıcı ekleme/silme, yönetici yapma (AccountsService, polkit)
-- [ ] **P2** Hakkında sayfası: donanım, sürümler, sistem raporu kopyalama (hata bildirimi için)
-- [ ] **P3** Güvenlik duvarı (firewalld/ufw), paylaşım (dosya paylaşımı, uzak masaüstü)
+- [x] **P1** Ağ: VPN (WireGuard, OpenVPN, NetworkManager üzerinden), hotspot, proxy, 802.1X kurumsal wifi
+- [x] **P2** Güç: güç profilleri (power-profiles-daemon), pil sağlığı ve şarj sınırı, kapak/düğme davranışı
+- [x] **P2** Kullanıcılar: yeni kullanıcı ekleme/silme, yönetici yapma (AccountsService, polkit)
+- [x] **P2** Hakkında sayfası: donanım, sürümler, sistem raporu kopyalama (hata bildirimi için)
+- [x] **P3** Güvenlik duvarı (firewalld/ufw), paylaşım (dosya paylaşımı, uzak masaüstü)
 
 ### Yeni araçlar
 - [ ] **P2** Sistem izleyici: süreç ağacı, GPU kullanımı, disk/ağ geçmişi grafikleri (görev yöneticisinin büyüğü)

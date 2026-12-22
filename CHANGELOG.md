@@ -10,6 +10,13 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- Ayarlar › ağ: VPN listesi, bağlan/kes, WireGuard .conf ve OpenVPN .ovpn içe aktarma; hotspot (ad + parola); proxy (yok/elle/otomatik PAC; environment.d, NaNDE ortamı ve gsettings).
+- Wi-Fi panelinde kurumsal ağlar (802.1X): kullanıcı adı + parola, PEAP/TTLS (tab).
+- Ayarlar › güç › pil ve kapak: güç profili (artık D-Bus ile), pil sağlığı ve döngü sayısı, şarj sınırı (pkexec, yeniden başlatmaya kadar), kapak/güç düğmesi davranışı (logind drop-in, pkexec).
+- Ayarlar › hesap › diğer kullanıcılar: listele, ekle, sil, yönetici yap (AccountsService + polkit).
+- Ayarlar › hakkında: sistem, oturum, bilgisayar, ekran kartı, smithay sürümü; "sistem raporu" panoya kopyalanır.
+- Ayarlar › güvenlik ve paylaşım: firewalld/ufw aç/kapa, port aç/kapat; ssh ve samba paylaşımı aç/kapa.
+- `nande msg press` artık ayarlar paneline de tuş gönderir.
 - systemd kullanıcı oturumu: NaNDE ortamını D-Bus/systemd'ye aktarıp `nande-session.target`'ı (o da `graphical-session.target`'ı) başlatıyor; `WantedBy=graphical-session.target` olan servisler (barlar, uygulamacıklar) onunla açılıp kapanıyor. Oturum bitince hedef duruyor, değişkenler temizleniyor. `nande.service` (Type=notify, sd_notify READY/STOPPING) da var.
 - Temiz kapanış: çıkış (`mod+shift+e`) önce uygulamalardan kapanmalarını istiyor, kapandıklarında ya da 5 saniye sonra çıkıyor; tekrar basmak hemen çıkar.
 - Çizim tabletleri (`zwp_tablet_v2`): basınç, eğim, uzaklık, döndürme, kaydırıcı, tekerlek ve kalem tuşları Krita, GIMP gibi uygulamalara gider; tableti desteklemeyen uygulamalarda, NaNDE panellerinde ve kilit ekranında kalem fare gibi çalışır.
