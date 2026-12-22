@@ -772,6 +772,71 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
     }
 }
 
+/// The thumbnail grid (z): a tile per entry, the picture in half blocks
+/// and the name below; folders and files without a picture get a glyph.
+fn thumb_grid(g: &mut Grid, f: &crate::files::Files, area: CellRect, hits: &mut Vec<(CellRect, crate::files::Hit)>) {
+    const TW: i32 = 16;
+    const TH: i32 = 9;
+    let cols = (area.w / TW).max(1);
+    let rows = (area.h / TH).max(1);
+    f.grid_cols.set(cols as usize);
+    // whole rows scroll so the selection shows
+    let sel_row = f.sel as i32 / cols;
+    let first_row = (sel_row - rows + 1).max(0);
+    let focus = f.pane == crate::files::Pane::List;
+    for (i, &ei) in f.shown.iter().enumerate().skip((first_row * cols) as usize).take((rows * cols) as usize) {
+        let e = &f.entries[ei];
+        let k = i as i32 - first_row * cols;
+        let (x, y) = (area.x + (k % cols) * TW, area.y + (k / cols) * TH);
+        let tile = CellRect::new(x, y, TW - 1, TH - 1);
+        hits.push((tile, crate::files::Hit::Row(i)));
+        let sel = i == f.sel;
+        let marked = f.marked.iter().any(|m| *m == f.dir.join(&e.name));
+        if sel {
+            g.frame(tile, Line::Single, if focus { ACCENT } else { MID });
+        }
+        let inner = CellRect::new(x + 1, y + 1, TW - 3, TH - 4);
+        match f.thumb(e) {
+            Some(pic) => half_blocks(g, inner, &pic),
+            None => {
+                let ext = std::path::Path::new(&e.name).extension().map(|x| x.to_string_lossy().to_uppercase()).unwrap_or_default();
+                let (glyph, color) = if e.dir { ("▄▄▄▄▄▄▄\n███████\n███████".to_string(), ACCENT) } else { (format!("┌────┐\n│{:^4.4}│\n└────┘", ext), MID) };
+                for (dy, line) in glyph.lines().enumerate() {
+                    let w = line.chars().count() as i32;
+                    g.text(inner.x + (inner.w - w) / 2, inner.y + 1 + dy as i32, line, color, None, inner.x + inner.w);
+                }
+            }
+        }
+        let mut name: String = e.name.chars().take((TW - 3) as usize).collect();
+        if e.name.chars().count() > (TW - 3) as usize {
+            name.pop();
+            name.push('…');
+        }
+        let fg = if sel && focus { ACCENT } else if marked { ORANGE_C } else if e.dir { ACCENT } else { FG };
+        let w = name.chars().count() as i32;
+        g.text(x + 1 + (TW - 3 - w) / 2, y + TH - 3, &name, fg, None, x + TW - 2);
+    }
+}
+
+/// The other pane in two-pane mode: its folder's name and entries, dimmed.
+fn other_pane(g: &mut Grid, f: &crate::files::Files, area: CellRect) {
+    let Some((dir, list)) = f.other_listing() else { return };
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into());
+    g.text(area.x, area.y, &format!(" {name}/ "), MID, None, area.x + area.w);
+    let picked = f.other_tab().and_then(|o| f.tabs.get(o)).map(|t| t.1.clone()).unwrap_or_default();
+    for (row, e) in list.iter().take((area.h - 1).max(0) as usize).enumerate() {
+        let y = area.y + 1 + row as i32;
+        let label = if e.dir { format!(" {}/", e.name) } else { format!(" {}", e.name) };
+        if e.name == picked {
+            g.fill(CellRect::new(area.x, y, area.w, 1), ' ', FG, DIM);
+        }
+        g.text(area.x, y, &label, if e.dir { ACCENT } else { MID }, None, area.x + area.w);
+    }
+    if list.is_empty() {
+        g.text(area.x + 1, area.y + 1, crate::i18n::t("empty folder"), DIM, None, area.x + area.w);
+    }
+}
+
 fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     use crate::files::{human, places, when, Input, Pane};
     let w = (g.cols - 6).min(140);
@@ -831,15 +896,30 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     let bottom = r.y + r.h - 3;
     let rows = (bottom - top).max(1) as usize;
     let pw = 16;
-    let show_preview = r.w >= 90;
+    // two panes take the preview's room
+    let show_preview = r.w >= 90 && !f.dual;
     let prev_w = if show_preview { (r.w / 3).min(48) } else { 0 };
-    let lx = r.x + 2 + pw + 1;
-    let lw = r.w - pw - prev_w - 5;
+    let mut lx = r.x + 2 + pw + 1;
+    let mut lw = r.w - pw - prev_w - 5;
     for y in top..bottom {
         g.put(lx - 1, y, '│', DIM);
         if show_preview {
             g.put(lx + lw, y, '│', DIM);
         }
+    }
+    // two panes: the shown tab on its side, the other tab's folder beside it
+    if f.other_tab().is_some() {
+        let half = (lw - 1) / 2;
+        let (mine, theirs) = if f.tab == 0 { (lx, lx + half + 1) } else { (lx + half + 1, lx) };
+        for y in top..bottom {
+            g.put(lx + half, y, '│', DIM);
+        }
+        other_pane(g, f, CellRect::new(theirs, top - 1, half, rows as i32 + 1));
+        lx = mine;
+        lw = half;
+        // the shown pane's folder over its column
+        let name = f.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into());
+        g.text(lx, top - 1, &format!(" {name}/ "), BG, Some(ACCENT), lx + lw);
     }
 
     // places (read once: each read looks at the disk)
@@ -867,7 +947,10 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         let total: u64 = f.shown.iter().filter_map(|i| u.sizes.get(&f.entries[*i].name)).sum();
         (u.sizes.clone(), total)
     });
-    let first = f.sel.saturating_sub(rows.saturating_sub(1));
+    let first = if f.grid { usize::MAX } else { f.sel.saturating_sub(rows.saturating_sub(1)) };
+    if f.grid {
+        thumb_grid(g, f, CellRect::new(lx, top, lw, rows as i32), &mut hits);
+    }
     let name_w = (lw - 22).max(8);
     for (row, &ei) in f.shown.iter().skip(first).take(rows).enumerate() {
         let e = &f.entries[ei];
@@ -1049,8 +1132,10 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         crate::ui::hint(g, r, "← up  n folder  / filter  f find  . hidden  tab places");
     } else if f.pane == Pane::Places {
         crate::ui::hint(g, r, "enter open  c connect to server  u eject / disconnect  tab back to the folder  esc close");
+    } else if f.dual {
+        crate::ui::hint(g, r, "tab other pane  F5 copy across  F6 move across  space mark  enter open  ← up  z thumbnails  ctrl+d one pane  esc close");
     } else {
-        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  s sizes  . hidden  t terminal  ctrl+t/w tabs  tab places");
+        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  s sizes  . hidden  z thumbnails  ctrl+d two panes  t terminal  ctrl+t/w tabs  tab places");
     }
 }
 

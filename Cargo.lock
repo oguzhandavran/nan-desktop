@@ -1460,6 +1460,7 @@ dependencies = [
  "enumflags2",
  "fontdue",
  "image",
+ "png 0.18.1",
  "serde",
  "serde_json",
  "smithay",

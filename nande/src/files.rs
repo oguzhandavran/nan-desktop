@@ -331,6 +331,13 @@ pub struct Files {
     /// whose entry is only brought up to date when leaving it.
     pub tabs: Vec<(PathBuf, String)>,
     pub tab: usize,
+    /// thumbnails in a grid instead of the list (z); tiles per row, from the last frame
+    pub grid: bool,
+    pub grid_cols: std::cell::Cell<usize>,
+    /// two panes side by side (ctrl+d): the first two tabs
+    pub dual: bool,
+    /// the other pane's folder as last read
+    other: std::cell::RefCell<Option<(PathBuf, bool, Vec<Entry>)>>,
     /// An app's open / save dialog (the FileChooser portal): what it asks
     /// for, and where the answer goes. Closing the panel cancels it.
     pub pick: Option<(crate::xdg::PickRequest, crate::xdg::Reply)>,
@@ -571,6 +578,10 @@ impl Files {
             tabs: Vec::new(),
             tab: 0,
             pick: None,
+            grid: false,
+            grid_cols: std::cell::Cell::new(1),
+            dual: false,
+            other: Default::default(),
         };
         f.tabs.push((f.dir.clone(), String::new()));
         f.reload();
@@ -596,6 +607,8 @@ impl Files {
     }
 
     pub fn reload(&mut self) {
+        // the other pane may have changed too (a copy into it)
+        self.other.get_mut().take();
         let keep = self.selected().map(|e| e.name.clone());
         if self.find.is_some() {
             self.entries = self.found.lock().unwrap().clone();
@@ -949,6 +962,53 @@ impl Files {
         }
         *self.preview.borrow_mut() = Some((path, lines.clone()));
         lines
+    }
+
+    /// Two panes side by side, or one. The panes are the first two tabs;
+    /// a second tab is opened on the same folder when there is none.
+    pub fn toggle_dual(&mut self) {
+        self.dual = !self.dual;
+        if self.dual {
+            if self.tabs.len() < 2 {
+                self.new_tab();
+            } else if self.tab > 1 {
+                self.switch_tab(0);
+            }
+        }
+        self.other.borrow_mut().take();
+    }
+
+    /// The tab shown in the other pane, in two-pane mode.
+    pub fn other_tab(&self) -> Option<usize> {
+        (self.dual && self.tabs.len() >= 2).then_some(if self.tab == 0 { 1 } else { 0 })
+    }
+
+    /// The other pane's folder and what it holds (read again when it changed).
+    pub fn other_listing(&self) -> Option<(PathBuf, Vec<Entry>)> {
+        let dir = self.tabs[self.other_tab()?].0.clone();
+        let mut cache = self.other.borrow_mut();
+        if cache.as_ref().is_none_or(|(d, h, _)| *d != dir || *h != self.hidden) {
+            let list = read_dir(&dir).unwrap_or_default().into_iter().filter(|e| self.hidden || !e.name.starts_with('.')).collect();
+            *cache = Some((dir.clone(), self.hidden, list));
+        }
+        cache.as_ref().map(|(d, _, l)| (d.clone(), l.clone()))
+    }
+
+    /// Switch panes in two-pane mode.
+    pub fn switch_pane(&mut self) {
+        if let Some(o) = self.other_tab() {
+            self.switch_tab(o);
+        }
+    }
+
+    /// The thumbnail of a shown entry, when it can have one (asked for if not ready).
+    pub fn thumb(&self, e: &Entry) -> Option<crate::thumbs::Pixels> {
+        let path = self.dir.join(&e.name);
+        if e.dir || !crate::thumbs::can_thumb(&path) {
+            return None;
+        }
+        let mtime = e.modified.and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0);
+        crate::thumbs::get(&path, mtime)
     }
 
     fn move_sel(&mut self, d: isize) {
@@ -1825,13 +1885,38 @@ impl Nan {
             Keysym::Escape if !f.marked.is_empty() => f.marked.clear(),
             Keysym::Escape if f.find.is_some() => f.end_find(),
             Keysym::Escape | Keysym::q => self.files = None,
+            // the grid: up and down by a row of tiles, left and right by one
+            Keysym::Up | Keysym::k if f.grid => f.move_sel(-(f.grid_cols.get().max(1) as isize)),
+            Keysym::Down | Keysym::j if f.grid => f.move_sel(f.grid_cols.get().max(1) as isize),
+            Keysym::Left | Keysym::h if f.grid => f.move_sel(-1),
+            Keysym::Right | Keysym::l if f.grid => f.move_sel(1),
             Keysym::Up | Keysym::k => f.move_sel(-1),
             Keysym::Down | Keysym::j => f.move_sel(1),
             Keysym::Page_Up => f.move_sel(-page),
             Keysym::Page_Down => f.move_sel(page),
             Keysym::Home | Keysym::g => f.sel = 0,
             Keysym::End | Keysym::G => f.sel = f.shown.len().saturating_sub(1),
+            Keysym::Tab if f.dual => f.switch_pane(),
             Keysym::Tab => f.pane = Pane::Places,
+            // two panes: F5 copies, F6 moves the marked files (or this one) across
+            Keysym::F5 | Keysym::F6 if f.dual => {
+                let cut = sym == Keysym::F6;
+                let paths = f.targets();
+                let Some(dir) = f.other_tab().map(|o| f.tabs[o].0.clone()) else { return };
+                if paths.is_empty() || dir == f.dir {
+                    return;
+                }
+                if f.progress.lock().unwrap().is_some() {
+                    f.say(crate::i18n::t("a copy is already running"), true);
+                    return;
+                }
+                f.marked.clear();
+                let prog = f.progress.clone();
+                self.files_worker(if cut { "moving" } else { "copying" }, move || {
+                    let n = paste(&paths, &dir, cut, &prog)?;
+                    Ok(crate::i18n::tf(if cut { "{} moved" } else { "{} copied" }, &[&n.to_string()]))
+                });
+            }
             Keysym::BackSpace | Keysym::Left | Keysym::h => f.up(),
             Keysym::Return | Keysym::KP_Enter | Keysym::Right | Keysym::l => {
                 let Some(e) = f.selected().cloned() else { return };
@@ -1861,12 +1946,14 @@ impl Nan {
                 f.hidden = !f.hidden;
                 f.refilter();
             }
+            _ if ctrl && matches!(sym, Keysym::d | Keysym::D) => f.toggle_dual(),
             _ => match ch {
                 Some('.') => {
                     f.hidden = !f.hidden;
                     f.refilter();
                 }
                 Some('/') => f.input = Some((Input::Filter, f.filter.clone())),
+                Some('z') | Some('Z') => f.grid = !f.grid,
                 Some('s') | Some('S') => f.toggle_usage(),
                 Some('f') | Some('F') => f.input = Some((Input::Find, f.find.clone().unwrap_or_default())),
                 Some('~') => f.go(home()),

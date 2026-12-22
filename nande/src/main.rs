@@ -13,6 +13,7 @@ mod dropdown;
 mod editor;
 mod imageview;
 mod picfmt;
+mod thumbs;
 mod files;
 mod disks;
 mod displays;
