@@ -1503,13 +1503,15 @@ impl Nan {
                         }
                         let path = p.path.clone();
                         f.props = None;
-                        // our own files need nothing; others ask polkit for a password
+                        // our own files need nothing; others ask polkit for a password.
+                        // "--": a name or file starting with '-' is not an option
+                        // (pkexec runs chown as root)
                         self.files_worker("changing the owner", move || {
                             let target = path.to_string_lossy().into_owned();
-                            let plain = std::process::Command::new("chown").args([&who, &target]).stdin(std::process::Stdio::null()).output();
+                            let plain = std::process::Command::new("chown").args(["--", &who, &target]).stdin(std::process::Stdio::null()).output();
                             let out = match plain {
                                 Ok(o) if o.status.success() => o,
-                                _ => std::process::Command::new("pkexec").args(["chown", &who, &target]).stdin(std::process::Stdio::null()).output().map_err(|e| e.to_string())?,
+                                _ => std::process::Command::new("pkexec").args(["chown", "--", &who, &target]).stdin(std::process::Stdio::null()).output().map_err(|e| e.to_string())?,
                             };
                             if out.status.success() {
                                 Ok(crate::i18n::tf("owner is now {}", &[&who]))
