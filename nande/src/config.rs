@@ -172,6 +172,8 @@ pub struct General {
     pub drawer_right: Option<bool>,
     /// The left drawer's folder (default: home).
     pub drawer_root: Option<String>,
+    /// The drawers' width in cells (default 32); dragging a drawer's edge sets it.
+    pub drawer_width: Option<i32>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]

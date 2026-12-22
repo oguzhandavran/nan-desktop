@@ -64,6 +64,8 @@ pub enum Hit {
     Reminders,
     Kanban,
     Notifications,
+    /// A minimized window, by its place in the list.
+    Minimized(usize),
 }
 
 /// A row: coloured pieces (text, colour, background) and its click.
@@ -89,21 +91,24 @@ pub struct Drawers {
     cache: Cache,
     read: Option<Instant>,
     last_click: Option<(Instant, PathBuf)>,
+    /// The side whose edge is being dragged.
+    resize: Option<usize>,
     /// Click targets drawn this frame, and each section's place.
     hits: RefCell<Vec<(CellRect, Hit)>>,
     places: RefCell<Vec<(CellRect, Section)>>,
 }
 
-/// Cells a drawer takes on a screen `cols` wide, its edge line included.
-pub fn width(cols: i32) -> i32 {
-    32.min(cols / 5).max(20)
+/// Cells a drawer takes on a screen `cols` wide, its edge line included:
+/// `want` (default 32), at most a third of the screen.
+pub fn width(cols: i32, want: Option<i32>) -> i32 {
+    want.unwrap_or(32).min(cols / 3).max(20)
 }
 
 impl Nan {
     /// Cells the open drawers take on screen `si`: (left, right).
     pub fn drawer_widths(&self, si: usize) -> (i32, i32) {
         let Some(s) = self.screens.get(si).filter(|_| si == 0) else { return (0, 0) };
-        let w = width(s.cols);
+        let w = width(s.cols, self.config.general.drawer_width);
         let on = |v: Option<bool>| if v == Some(true) { w } else { 0 };
         (on(self.config.general.drawer_left), on(self.config.general.drawer_right))
     }
@@ -186,6 +191,13 @@ impl Nan {
             return false;
         }
         let Some((col, row)) = self.drawer_cell() else { return false };
+        // the edge line: dragged, it sets the width
+        let (l, r) = self.drawer_widths(0);
+        let cols = self.screens.first().map(|s| s.cols).unwrap_or(0);
+        if button == LEFT_BTN && ((l > 0 && col == l - 1) || (r > 0 && col == cols - r)) {
+            self.drawers.resize = Some(if l > 0 && col == l - 1 { 0 } else { 1 });
+            return true;
+        }
         let hit = self.drawers.hits.borrow().iter().rev().find(|(r, _)| inside(r, col, row)).map(|(_, h)| h.clone());
         let Some(hit) = hit else { return true };
         match hit {
@@ -239,8 +251,39 @@ impl Nan {
             Hit::Reminders => self.toggle_reminders(),
             Hit::Kanban => self.toggle_kanban(),
             Hit::Notifications => self.toggle_notification_center(),
+            Hit::Minimized(i) => {
+                if i < self.minimized.len() {
+                    let w = self.minimized.remove(i);
+                    self.minimized.push(w);
+                    self.restore();
+                }
+            }
         }
         true
+    }
+
+    /// While an edge is dragged: the drawer follows the pointer.
+    pub fn drawer_motion(&mut self) {
+        let Some(side) = self.drawers.resize else { return };
+        let Some(s) = self.screens.first() else { return };
+        let col = ((self.pointer_loc.x - s.origin.x as f64) / self.cell_w as f64) as i32;
+        let want = if side == 0 { col + 1 } else { s.cols - col };
+        let w = width(s.cols, Some(want));
+        if self.config.general.drawer_width != Some(w) {
+            self.config.general.drawer_width = Some(w);
+            self.relayout();
+        }
+    }
+
+    /// The edge let go: the width is kept in the config.
+    pub fn drawer_release(&mut self) {
+        if self.drawers.resize.take().is_some() {
+            if let Some(w) = self.config.general.drawer_width {
+                if let Err(e) = crate::settings::set_int("general.drawer_width", w as i64) {
+                    tracing::warn!("drawer_width: {e}");
+                }
+            }
+        }
     }
 
     /// The wheel over a drawer section: three rows a click.
@@ -279,30 +322,37 @@ pub fn draw(g: &mut Grid, state: &Nan, si: usize) {
     let [t, _, b, _] = s.reserved;
     let top = 2.max(t);
     let h = g.rows - top - 1.max(b) + 1;
+    // the pointer's cell, for the row under it to light up
+    let pointer = (state.screen_at(state.pointer_loc) == Some(si) && state.space.element_under(state.pointer_loc).is_none()).then(|| {
+        let local = state.pointer_loc - s.origin.to_f64();
+        ((local.x / state.cell_w as f64) as i32, (local.y / state.cell_h as f64) as i32)
+    });
+    // the edge being dragged is lit
+    let edge = |side: usize| if d.resize == Some(side) { ACCENT } else { LINE };
     if l > 0 {
         let area = CellRect::new(0, top, l, h);
         g.fill(area, ' ', FG, BG);
         for y in top..top + h {
-            g.put(l - 1, y, '│', LINE);
+            g.put(l - 1, y, '│', edge(0));
         }
         let rows: Vec<(Section, Vec<Row>)> = LEFT.iter().map(|&sec| (sec, rows(state, sec, l - 3))).collect();
-        sections(g, d, CellRect::new(1, top, l - 2, h), rows);
+        sections(g, d, CellRect::new(1, top, l - 2, h), rows, pointer);
     }
     if r > 0 {
         let x = g.cols - r;
         let area = CellRect::new(x, top, r, h);
         g.fill(area, ' ', FG, BG);
         for y in top..top + h {
-            g.put(x, y, '│', LINE);
+            g.put(x, y, '│', edge(1));
         }
         let rows: Vec<(Section, Vec<Row>)> = RIGHT.iter().map(|&sec| (sec, rows(state, sec, r - 3))).collect();
-        sections(g, d, CellRect::new(x + 2, top, r - 3, h), rows);
+        sections(g, d, CellRect::new(x + 2, top, r - 3, h), rows, pointer);
     }
 }
 
 /// Lay the sections out top to bottom: a heading each, and the rows of the
 /// open ones sharing the room (short ones get all they need first).
-fn sections(g: &mut Grid, d: &Drawers, area: CellRect, list: Vec<(Section, Vec<Row>)>) {
+fn sections(g: &mut Grid, d: &Drawers, area: CellRect, list: Vec<(Section, Vec<Row>)>, pointer: Option<(i32, i32)>) {
     let n = list.len() as i32;
     // headings, and a blank line between sections
     let mut room = area.h - n * 2 + 1;
@@ -346,9 +396,13 @@ fn sections(g: &mut Grid, d: &Drawers, area: CellRect, list: Vec<(Section, Vec<R
             }
             for (j, (parts, hit)) in rows.iter().skip(first).take(shown as usize).enumerate() {
                 let ry = y + j as i32;
+                let lit = hit.is_some() && pointer.is_some_and(|(px, py)| py == ry && px >= area.x && px < end);
+                if lit {
+                    g.fill(CellRect::new(area.x, ry, area.w, 1), ' ', FG, LINE);
+                }
                 let mut x = area.x + 2;
                 for (text, fg, bg) in parts {
-                    x = g.text(x, ry, text, *fg, *bg, end);
+                    x = g.text(x, ry, text, *fg, if lit { Some(bg.unwrap_or(LINE)) } else { *bg }, end);
                 }
                 if let Some(h) = hit {
                     hits.push((CellRect::new(area.x, ry, area.w, 1), h.clone()));
@@ -398,6 +452,11 @@ fn rows(state: &Nan, sec: Section, w: i32) -> Vec<Row> {
                         Some(Hit::Window(wsi, i)),
                     ));
                 }
+            }
+            // minimized ones: a click brings one back
+            for (i, win) in state.minimized.iter().enumerate() {
+                let title = crate::state::window_title(win);
+                out.push((vec![plain("_ ", FAINT), plain(cut(&title, w - 2), FAINT)], Some(Hit::Minimized(i))));
             }
         }
         Section::Files => {
@@ -564,7 +623,9 @@ mod tests {
         assert_eq!(day_label(d, d), "");
         assert_eq!(day_label(NaiveDate::from_ymd_opt(2027, 1, 5).unwrap(), d), "05.01 ");
         assert_eq!(cut("abcdef", 4), "abc…");
-        assert_eq!(width(190), 32);
-        assert_eq!(width(100), 20);
+        assert_eq!(width(190, None), 32);
+        assert_eq!(width(100, None), 33.min(100 / 3).max(20).min(32));
+        assert_eq!(width(190, Some(80)), 63);
+        assert_eq!(width(190, Some(5)), 20);
     }
 }

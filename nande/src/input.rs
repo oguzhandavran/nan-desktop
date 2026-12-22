@@ -533,6 +533,7 @@ impl Nan {
                     self.desk_release();
                     self.kanban_release();
                     self.notes_release();
+                    self.drawer_release();
                     if self.overview_press.is_some() {
                         self.overview_release();
                     }
@@ -948,6 +949,7 @@ impl Nan {
         if self.notes.drag.is_some() {
             self.notes_motion();
         }
+        self.drawer_motion();
         let pointer = self.seat.get_pointer().unwrap();
         // the file manager panel hides what is under it (and takes drops itself)
         let under = if self.ext_lock.is_some() {

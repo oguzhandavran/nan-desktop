@@ -861,6 +861,17 @@ impl Nan {
     }
 }
 
+/// Set one whole number in config.toml (comments kept).
+pub fn set_int(key: &str, v: i64) -> Result<(), String> {
+    let mut s = Settings::open();
+    if let Some(e) = s.error.take() {
+        return Err(e);
+    }
+    s.set(key, value(v));
+    s.save();
+    s.error.map_or(Ok(()), Err)
+}
+
 /// Set one value in config.toml (comments kept); the live reload applies it.
 pub fn set_value(key: &str, v: &str) -> Result<(), String> {
     let mut s = Settings::open();
