@@ -63,7 +63,7 @@ impl Sub {
                 q.printers.len() + q.jobs.len()
             }
             Sub::Printers { q, adding: Some(_), .. } => q.lock().unwrap().devices.as_ref().map_or(0, |d| d.len()),
-            Sub::Account { .. } => 3,
+            Sub::Account { .. } => 4,
         }
     }
 
@@ -323,8 +323,19 @@ impl Settings {
                 let Some(text) = input.as_mut() else {
                     match sym {
                         K::Escape | K::q => self.sub = None,
-                        K::Up | K::k => *sel = (*sel + 2) % 3,
-                        K::Down | K::j => *sel = (*sel + 1) % 3,
+                        K::Up | K::k => *sel = (*sel + 3) % 4,
+                        K::Down | K::j => *sel = (*sel + 1) % 4,
+                        // login screen: automatic login on/off, through pkexec nandm
+                        K::Return | K::KP_Enter | K::space if *sel == 3 => {
+                            let (me, on) = {
+                                let g = page.lock().unwrap();
+                                (g.info.user.clone(), g.info.autologin.as_deref() == Some(g.info.user.as_str()))
+                            };
+                            if !me.is_empty() && !page.lock().unwrap().busy {
+                                let done = if on { "automatic login off" } else { "automatic login on" };
+                                apply(page.clone(), done, move || crate::account::set_autologin(!on));
+                            }
+                        }
                         K::Return | K::KP_Enter | K::space => {
                             parts.clear();
                             page.lock().unwrap().msg = None;
