@@ -14,6 +14,7 @@ mod editor;
 mod imageview;
 mod picfmt;
 mod thumbs;
+mod nameindex;
 mod files;
 mod disks;
 mod displays;

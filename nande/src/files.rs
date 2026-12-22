@@ -703,6 +703,28 @@ impl Files {
         *status.lock().unwrap() = Some((crate::i18n::tf("finding '{}'..", &[&text]), false));
         std::thread::spawn(move || {
             let needle = text.to_lowercase();
+            let entry = |rel: String, path: &Path| {
+                let meta = std::fs::symlink_metadata(path).ok();
+                let link = meta.as_ref().is_some_and(|m| m.file_type().is_symlink());
+                let meta = std::fs::metadata(path).ok();
+                Entry { name: rel, dir: meta.as_ref().is_some_and(|m| m.is_dir()), link, size: meta.as_ref().map(|m| m.len()).unwrap_or(0), modified: meta.and_then(|m| m.modified().ok()) }
+            };
+            // the name index answers at once; the walk below then confirms
+            let mut listed: std::collections::HashSet<String> = std::collections::HashSet::new();
+            if let Some(quick) = crate::nameindex::query(&root, &needle, hidden, 2000) {
+                let mut f = found.lock().unwrap();
+                for rel in quick {
+                    let rel = rel.trim_end_matches('/').to_string();
+                    let path = root.join(&rel);
+                    if path.symlink_metadata().is_ok() {
+                        f.push(entry(rel.clone(), &path));
+                        listed.insert(rel);
+                    }
+                }
+                drop(f);
+                *stale.lock().unwrap() = true;
+            }
+            let mut walked: std::collections::HashSet<String> = std::collections::HashSet::new();
             let mut stack = vec![root.clone()];
             let (mut seen, mut hits) = (0usize, 0usize);
             let mut last_push = std::time::Instant::now();
@@ -723,15 +745,11 @@ impl Files {
                         stack.push(path.clone());
                     }
                     if name.to_lowercase().contains(&needle) {
-                        let meta = std::fs::metadata(&path).ok();
                         let rel = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().into_owned();
-                        found.lock().unwrap().push(Entry {
-                            name: rel,
-                            dir: ft.is_dir(),
-                            link: ft.is_symlink(),
-                            size: meta.as_ref().map(|m| m.len()).unwrap_or(0),
-                            modified: meta.and_then(|m| m.modified().ok()),
-                        });
+                        if !listed.contains(&rel) {
+                            found.lock().unwrap().push(entry(rel.clone(), &path));
+                        }
+                        walked.insert(rel);
                         hits += 1;
                     }
                     if hits >= 2000 || seen >= 500_000 {
@@ -746,7 +764,12 @@ impl Files {
                 }
             }
             if gens.load(Ordering::SeqCst) == gen {
-                let more = if hits >= 2000 || seen >= 500_000 { crate::i18n::t(" (stopped early)") } else { "" };
+                let early = hits >= 2000 || seen >= 500_000;
+                // a whole walk knows best: names the index had but the folder lost go
+                if !early {
+                    found.lock().unwrap().retain(|e| walked.contains(&e.name));
+                }
+                let more = if early { crate::i18n::t(" (stopped early)") } else { "" };
                 *status.lock().unwrap() = Some((crate::i18n::tf("{} found for '{}'{}   esc back to the folder", &[&hits.to_string(), &text, more]), false));
                 *stale.lock().unwrap() = true;
             }
