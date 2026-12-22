@@ -9,6 +9,7 @@ mod clock;
 mod calendar;
 mod claude;
 mod config;
+mod crash;
 #[cfg(any(test, fuzzing))]
 mod fuzz;
 mod dropdown;
@@ -129,6 +130,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
+        // stderr, plus the last lines in memory for a crash report
+        .with_writer(crash::LogTee)
         .init();
 
     install_crash_hook();
@@ -891,25 +894,10 @@ pub fn state_dir() -> std::path::PathBuf {
     base.join("nande")
 }
 
-/// A panic writes crash.log and a marker; the next start shows what happened.
+/// A panic writes a report to crashes/, a crash.log entry and a marker;
+/// the next start shows what happened (see crash.rs).
 fn install_crash_hook() {
-    let default = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        let dir = state_dir();
-        let _ = std::fs::create_dir_all(&dir);
-        let when = chrono::Local::now().format("%F %T");
-        let bt = std::backtrace::Backtrace::force_capture();
-        let text = format!("--- {when} ---\n{info}\n{bt}\n");
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("crash.log")) {
-            let _ = f.write_all(text.as_bytes());
-        }
-        // a caught panel panic leaves the session up: no "crashed last time"
-        if !guard::catching() {
-            let _ = std::fs::write(dir.join("crashed"), info.to_string());
-        }
-        default(info);
-    }));
+    crash::install();
 }
 
 fn take_crash_marker() -> Option<String> {
