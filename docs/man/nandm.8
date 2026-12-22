@@ -1,0 +1,105 @@
+.TH NANDM 8 "December 2026" "nan-desktop" "System Administration"
+.SH NAME
+nandm \- the NaN desktop's login screen, a greetd greeter
+.SH SYNOPSIS
+.B nandm
+[\fB\-\-demo\fR] [\fB\-\-theme\fR \fINAME\fR] [\fB\-\-config\fR \fIPATH\fR]
+.br
+.B nandm \-\-set\-pattern
+.br
+.B nandm \-\-unlock
+.SH DESCRIPTION
+.B nandm
+is a greeter for
+.BR greetd (1)
+that runs on the text console: a user and password box over a character
+"rain", a clock or ASCII art above it, and a session picker filled from
+\fI/usr/share/wayland\-sessions\fR and \fI/usr/local/share/wayland\-sessions\fR,
+plus a plain shell on the console. It remembers the last user and session. Prompts from PAM (password,
+fingerprint, one-time codes) are shown as greetd passes them on.
+.PP
+After \fBlock_after\fR wrong passwords in a row it shows a lockdown screen
+that wants the unlock pattern (set with \fB\-\-set\-pattern\fR); each wrong
+pattern locks the greeter for longer, and every lockdown is written to the
+incident log. This only guards the greeter itself, not other consoles or
+ssh.
+.SH OPTIONS
+.TP
+.B \-\-demo
+Run without greetd in any terminal to try themes and settings
+(password \fBnan\fR, pattern \fB12369\fR). Nothing is logged in.
+.TP
+.BI \-\-theme " NAME"
+\fBnan\fR (NaNDE's palette, loaded into the console), \fBgreen\fR, \fBamber\fR,
+\fBcyan\fR, \fBred\fR, \fBmagenta\fR, \fBblue\fR or \fBmono\fR. Overrides the file.
+.TP
+.BI \-\-config " PATH"
+Read \fIPATH\fR instead of \fI/etc/nandm/config.toml\fR.
+.TP
+.B \-\-set\-pattern
+Draw the unlock pattern for the lockdown screen (as root).
+.TP
+.B \-\-unlock
+Clear a lockdown: failure counters and timers (as root).
+.TP
+.BR \-h ", " \-\-help
+Show a short help.
+.SH CONFIGURATION
+greetd starts the greeter; in \fI/etc/greetd/config.toml\fR:
+.PP
+.RS 4
+.nf
+[terminal]
+vt = 1
+
+[default_session]
+command = "/usr/bin/nandm"
+user = "greeter"
+.fi
+.RE
+.PP
+\fI/etc/nandm/config.toml\fR (every key optional):
+.TP
+.B theme
+as \fB\-\-theme\fR; \fBfg\fR and \fBaccent\fR override single colors with ANSI names
+(\fBgreen\fR, \fBlightcyan\fR, ...).
+.TP
+.B art
+\fBclock\fR (default), \fBtext:WORD\fR in the block font, \fBnan\fR, \fBnone\fR, or the
+path of an ASCII art file.
+.TP
+.B greeting
+the line under the art; \fB{hostname}\fR, \fB{user}\fR, \fB{date}\fR and \fB{time}\fR
+are filled in.
+.TP
+.BR rain ", " rain_density ", " rain_glyphs
+the falling characters: on or off, how many, which.
+.TP
+.BR box_title ", " border
+the login box's title and frame: \fBdouble\fR, \fBsingle\fR, \fBrounded\fR, \fBthick\fR.
+.TP
+.B [security]
+\fBlock_after\fR (wrong passwords before the lockdown, 0 turns it off),
+\fBlockout_secs\fR and \fBlockout_max_secs\fR (the first lockout and the cap; each
+one doubles), \fBeffects\fR (flash and shake on a failure), \fBbeep\fR.
+.PP
+A broken file is reported on the screen and the defaults are used. Try a change
+without logging out: \fBnandm \-\-demo \-\-config /etc/nandm/config.toml\fR.
+.SH FILES
+.TP
+.I /etc/nandm/config.toml
+The configuration.
+.TP
+.I /etc/nandm/pattern
+The unlock pattern, salted and hashed (written by \fB\-\-set\-pattern\fR).
+.TP
+.I /var/cache/nandm/
+The last user and session (\fIstate\fR), the lockdown state (\fIguard\fR) and the
+incident log (\fIincidents.log\fR). Must be writable by the \fBgreeter\fR user.
+.TP
+.I /usr/share/nan\-desktop/greetd\-config.toml
+A sample greetd configuration.
+.SH SEE ALSO
+.BR greetd (1),
+.BR nande (1),
+.BR nanterm (1)

@@ -74,5 +74,13 @@ Font and size; otherwise \fBNANDE_FONT\fR and \fBNANDE_FONT_SIZE\fR.
 .TP
 .B NANDE_PALETTE
 Set by \fBnande\fR to the current theme's colors.
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/nanterm/config.toml
+Optional (usually \fI~/.config/nanterm/config.toml\fR): \fBfont\fR, \fBfont_size\fR,
+\fBhistory\fR (scrollback lines), \fBshell\fR, \fBrestore_tabs\fR, \fB[colors]\fR
+(\fBforeground\fR, \fBbackground\fR, \fBcursor\fR, \fBselection\fR as #rrggbb,
+\fBpalette\fR as sixteen of them) and \fB[keys]\fR (\fBtabs\fR, \fBpanes\fR,
+\fBfont_size\fR: false hands those shortcuts to the program). Unknown keys are an error.
 .SH SEE ALSO
 .BR nande (1)
