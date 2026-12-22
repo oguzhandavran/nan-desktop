@@ -44,6 +44,9 @@ Kodda var, gerçek oturumda henüz denenmedi. Sorun çıkanları bildir, düzelt
 - [ ] Dosyalar → `c` ile gerçek bir sftp/smb sunucusuna bağlanma (gvfs-backends ve gvfs-fuse kurulu olmalı)
 - [ ] Girişte gnome-keyring açılması, polkit şifre penceresi, gece ışığı (gamma)
 - [ ] Panodaki hızlı ayarlarla wifi ve bluetooth aç/kapat
+- [ ] Çizim tableti: Krita/GIMP'te basınç ve eğim, tablet desteklemeyen uygulamada kalemin fare gibi çalışması
+- [ ] wayvnc/RustDesk ile uzaktan fare
+- [ ] Yapışkan/yavaş/sıçrama/fare tuşları gerçek klavyede
 
 ## 1. Platform ve Wayland protokolleri
 
@@ -62,7 +65,7 @@ burada çalışmıyor" dediği yerler:
   pencereleri ve çalışma alanlarını görsün, yönetsin
 - [x] **P2** `wp-security-context-v1`: Flatpak/sandbox istemcileri ayrıcalıklı protokollere
   (screencopy, data-control, virtual-keyboard, output-management) erişemesin
-- [ ] **P2** `zwp_tablet_v2`: çizim tabletleri (basınç, eğim, kalem tuşları; Krita, GIMP)
+- [x] **P2** `zwp_tablet_v2`: çizim tabletleri (basınç, eğim, kalem tuşları; Krita, GIMP)
 - [x] **P2** `zwp_pointer_gestures_v1`: touchpad sıkıştırma/kaydırma hareketleri uygulamalara da gitsin
   (tarayıcıda yakınlaştırma), NaNDE'nin kendi hareketleriyle çakışmadan
 - [ ] **P2** `wp-color-management-v1` ve HDR: HDR ekranda HDR video/oyun, SDR içerik doğru parlaklıkta;
@@ -71,7 +74,7 @@ burada çalışmıyor" dediği yerler:
 - [ ] **P2** Gerçek tearing (async page flip) smithay desteği gelince; şu an yalnızca VRR açılıyor
 - [ ] **P2** Çoklu GPU: dizüstünde harici GPU'ya bağlı ekranlar (PRIME, kopyalayarak çizim), GPU çıkarma
 - [ ] **P3** `xdg-toplevel-drag-v1`: sekmeyi pencereden koparıp sürükleme (Firefox, Chromium)
-- [ ] **P3** `ext-transient-seat-v1` ve `wlr-virtual-pointer`: uzak masaüstü (RustDesk, wayvnc) için
+- [ ] **P3** `ext-transient-seat-v1` (`wlr-virtual-pointer` yapıldı): uzak masaüstü (RustDesk, wayvnc) için
 - [ ] **P3** XWayland: HiDPI'da bulanıklığı önleyen `xwayland-satellite` seçeneği, X11 sürükle-bırak köprüsü
 
 ## 2. Erişilebilirlik
@@ -83,7 +86,7 @@ istenen (EN 301 549, Section 508) kısmı:
   AT-SPI2 üzerinden erişilebilir ağaç yayınlasın; odak değişimi, seçili satır, düğme adları okunsun
 - [ ] **P1** Klavyeyle tam kullanım denetimi: her panelin her işlevi fare olmadan erişilebilir mi
   (otomatik test: her panel için klavye yolu listesi)
-- [ ] **P2** Yapışkan tuşlar, yavaş tuşlar, sıçrama tuşları (xkb erişilebilirlik özellikleri), fare tuşları
+- [x] **P2** Yapışkan tuşlar, yavaş tuşlar, sıçrama tuşları (xkb erişilebilirlik özellikleri), fare tuşları
 - [ ] **P2** Ekran klavyesi: giriş alanına odaklanınca kendiliğinden açılma (`text-input-v3`), klavye
   düzenine göre tuş etiketleri (bugün ABD düzeni), uzun basışta aksanlı harfler
 - [ ] **P2** Renk körlüğü filtreleri (protanopi, döteranopi, tritanopi) ve renkleri ters çevirme

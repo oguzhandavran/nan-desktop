@@ -10,6 +10,9 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- Çizim tabletleri (`zwp_tablet_v2`): basınç, eğim, uzaklık, döndürme, kaydırıcı, tekerlek ve kalem tuşları Krita, GIMP gibi uygulamalara gider; tableti desteklemeyen uygulamalarda, NaNDE panellerinde ve kilit ekranında kalem fare gibi çalışır.
+- `wlr-virtual-pointer`: wayvnc ve RustDesk gibi uzak masaüstü sunucuları fareyi gerçek fareyle aynı yoldan oynatır; sandbox içindeki uygulamalar bu protokolü görmez.
+- Erişilebilirlik: yapışkan tuşlar, yavaş tuşlar, sıçrama tuşları ve fare tuşları (`[accessibility]` tablosu, ayarlar → erişilebilirlik).
 - wlr-foreign-toplevel-management: waybar'ın görev çubuğu, nwg-panel ve dock'lar bütün pencereleri (başlık, uygulama, büyütülmüş/küçültülmüş/odakta/tam ekran, hangi ekranda) görüyor; tıklayınca odaklıyor, kapatıyor, küçültüp geri getiriyor, büyütüyor, tam ekran yapıyor.
 - ext-workspace-v1: barlar dokuz çalışma alanını adlarıyla (workspace_names), etkin ve acil durumlarıyla görüyor; her ekran bir grup, tıklayınca o alana geçiliyor.
 - ext-image-copy-capture-v1 + ext-image-capture-source-v1: bütün ekran ya da tek bir pencere (yalnızca o pencere) yakalanabiliyor; ekran kaybolursa ya da pencere kapanırsa oturum duruyor.
