@@ -274,6 +274,9 @@ pub struct Nan {
     /// The picture viewer, full screen over everything.
     pub image_view: Option<crate::imageview::ImageView>,
     pub tasks: Option<crate::tasks::Tasks>,
+    /// The disk tool, archive browser or font viewer (apps.rs).
+    pub app: Option<Box<dyn crate::apps::App>>,
+    pub app_wheel_acc: f64,
     pub displays: Option<crate::displays::Displays>,
     pub overview: Option<crate::overview::Overview>,
     /// Pinned floating windows: they follow the active screen to every workspace.
@@ -519,6 +522,8 @@ impl Nan {
             editor_pos: 0,
             image_view: None,
             tasks: None,
+            app: None,
+            app_wheel_acc: 0.0,
             displays: None,
             overview: None,
             bar_scroll_acc: 0.0,
@@ -991,6 +996,7 @@ impl Nan {
             || self.editor.is_some()
             || self.image_view.is_some()
             || self.tasks.is_some()
+            || self.app.is_some()
             || self.displays.is_some()
             || self.overview.is_some()
     }

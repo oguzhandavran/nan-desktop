@@ -165,8 +165,16 @@ fn extras(query: &str) -> Vec<Entry> {
     if lq.len() >= 3 && ["tasks", "task manager", "görevler", "system monitor", "processes"].iter().any(|w| w.starts_with(&lq)) {
         return vec![Entry {
             label: "NaNDE tasks".into(),
-            detail: "running programs: cpu, memory, end one (ctrl+shift+esc)".into(),
+            detail: "running programs, process tree, GPU, disk and network (ctrl+shift+esc)".into(),
             cmd: vec!["nande".into(), "msg".into(), "tasks".into()],
+            complete: None,
+        }];
+    }
+    if lq.len() >= 3 && ["disks", "diskler", "disk tool", "partitions", "bölümler", "smart", "format"].iter().any(|w| w.starts_with(&lq)) {
+        return vec![Entry {
+            label: "NaNDE disks".into(),
+            detail: "drives, partitions, SMART health, mount, format".into(),
+            cmd: vec!["nande".into(), "msg".into(), "disks".into()],
             complete: None,
         }];
     }

@@ -137,6 +137,9 @@ pub enum Action {
     KanbanKey(Keysym, Option<char>),
     Clocks,
     ClocksKey(Keysym, Option<char>),
+    /// Open a tool in the app slot: "disks", "archive <path>", "font <path>".
+    App(String),
+    AppKey(Keysym, Option<char>),
     /// mod+y: a new sticky note.
     NewNote,
     NoteKey(Keysym, Option<char>),
@@ -165,6 +168,7 @@ impl Action {
             Action::Switcher(_) | Action::SwitcherKey(_) | Action::SwitcherCommit => Panel::Switcher,
             Action::Files | Action::FilesAt(_) | Action::FilesKey(..) => Panel::Files,
             Action::Tasks | Action::TasksKey(..) => Panel::Tasks,
+            Action::App(_) | Action::AppKey(..) => Panel::App,
             Action::Displays | Action::DisplaysKey(_) => Panel::Displays,
             Action::Overview | Action::OverviewKey(..) => Panel::Overview,
             Action::Settings | Action::SettingsKey(..) => Panel::Settings,
@@ -579,6 +583,7 @@ impl Nan {
                 || self.editor_click(button, shift)
                 || self.overview_click()
                 || self.dashboard_click()
+                || self.app_click(button)
                 || self.files_click(button)
                 || self.settings_click(button)
                 || (self.kanban.is_some() && self.kanban_press())
@@ -668,7 +673,7 @@ impl Nan {
             return;
         }
         let v = scroll.v120[1].map(|v| v * 15.0 / 120.0).unwrap_or(scroll.amount[1]);
-        if !self.locked() && self.bar_scroll(v) || (!self.locked() && v != 0.0 && (self.image_wheel(v, self.seat.get_keyboard().is_some_and(|k| k.modifier_state().ctrl)) || self.editor_wheel(v) || self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v) || self.calendar_wheel(v) || self.drawer_wheel(v) || self.desk_wheel(v))) {
+        if !self.locked() && self.bar_scroll(v) || (!self.locked() && v != 0.0 && (self.app_wheel(v) || self.image_wheel(v, self.seat.get_keyboard().is_some_and(|k| k.modifier_state().ctrl)) || self.editor_wheel(v) || self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v) || self.calendar_wheel(v) || self.drawer_wheel(v) || self.desk_wheel(v))) {
             return;
         }
         let mut frame = AxisFrame::new(scroll.time).source(scroll.source);
@@ -802,6 +807,14 @@ impl Nan {
                     let typed = handle.modified_sym();
                     return if pressed {
                         FilterResult::Intercept(Action::DisplaysKey(typed))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
+                if state.app.is_some() && !matches!(bound, Some(Action::Lock)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::AppKey(typed, typed.key_char()))
                     } else {
                         FilterResult::Intercept(Action::Focus(0))
                     };
@@ -1162,6 +1175,14 @@ impl Nan {
             }
             Action::TasksKey(sym, ch) => {
                 self.tasks_key(sym, ch);
+                return;
+            }
+            Action::App(spec) => {
+                self.open_app(&spec);
+                return;
+            }
+            Action::AppKey(sym, ch) => {
+                self.app_key(sym, ch);
                 return;
             }
             Action::Files => {

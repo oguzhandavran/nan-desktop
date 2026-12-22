@@ -65,6 +65,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if let Some(t) = &state.tasks {
             guard::draw(Panel::Tasks, || tasks_panel(&mut g, t));
         }
+        if let Some(a) = &state.app {
+            guard::draw(Panel::App, || a.draw(&mut g));
+        }
         if let Some(d) = &state.displays {
             guard::draw(Panel::Displays, || displays_panel(&mut g, d));
         }

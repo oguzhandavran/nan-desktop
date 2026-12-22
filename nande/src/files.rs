@@ -1340,7 +1340,7 @@ fn compare(a: &Path, b: &Path) -> Result<Viewer, String> {
     Ok(Viewer { path: a.to_path_buf(), lines, top: 0, search: None, typing: false, hits: Vec::new() })
 }
 
-fn free_name(dir: &Path, name: &str) -> PathBuf {
+pub fn free_name(dir: &Path, name: &str) -> PathBuf {
     let first = dir.join(name);
     if !first.exists() {
         return first;
@@ -1385,7 +1385,7 @@ pub fn archive_stem(name: &str) -> Option<&str> {
     ARCHIVES.iter().find(|e| lower.ends_with(*e) && lower.len() > e.len()).map(|e| &name[..name.len() - e.len()])
 }
 
-fn bsdtar(args: &[std::ffi::OsString]) -> Result<(), String> {
+pub fn bsdtar(args: &[std::ffi::OsString]) -> Result<(), String> {
     let out = std::process::Command::new("bsdtar")
         .args(args)
         .stdin(std::process::Stdio::null())
@@ -2236,6 +2236,19 @@ impl Nan {
                     let path = f.dir.join(&e.name);
                     if crate::imageview::is_image(&path) {
                         self.open_image(&path);
+                        return;
+                    }
+                    // an archive: its folders, without extracting; a font: a sample
+                    if archive_stem(&e.name).is_some() || crate::fontview::is_font(&path) {
+                        let opened: Result<Box<dyn crate::apps::App>, String> = if crate::fontview::is_font(&path) {
+                            crate::fontview::FontView::open(path).map(|a| Box::new(a) as _)
+                        } else {
+                            crate::archive::Archive::open(path).map(|a| Box::new(a) as _)
+                        };
+                        match opened {
+                            Ok(a) => self.app = Some(a),
+                            Err(err) => f.say(err, true),
+                        }
                         return;
                     }
                     match Viewer::open(path) {

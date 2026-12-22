@@ -670,6 +670,9 @@ pub fn parse_action(name: &str) -> Option<Action> {
         // edit [PATH]: the built-in editor; no path opens the notes file
         "edit" => Action::Edit(name.split_once(char::is_whitespace).map(|(_, p)| p.trim().to_string()).filter(|p| !p.is_empty())),
         "tasks" => Action::Tasks,
+        "disks" => Action::App("disks".into()),
+        // archive PATH / font PATH: browse an archive, look at a font
+        "archive" | "font" => Action::App(format!("{head} {}", name.split_once(char::is_whitespace).map(|(_, p)| p.trim()).filter(|p| !p.is_empty())?)),
         "color_picker" => Action::ColorPicker,
         "displays" => Action::Displays,
         "overview" => Action::Overview,
