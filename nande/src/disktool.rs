@@ -156,6 +156,24 @@ impl Vol {
 pub struct Model {
     pub drives: Vec<Drive>,
     pub vols: Vec<Vol>,
+    /// per FS_TYPES entry: the mkfs program it lacks, if any (Manager.CanFormat)
+    pub missing: Vec<Option<String>>,
+}
+
+/// Ask udisks which filesystems it can make: for each of FS_TYPES, the
+/// program that is missing.
+fn can_format() -> Vec<Option<String>> {
+    FS_TYPES
+        .iter()
+        .map(|t| {
+            let r = call("/org/freedesktop/UDisks2/Manager", "org.freedesktop.UDisks2.Manager", "CanFormat", &(*t,));
+            match r.and_then(|m| m.body().deserialize::<(bool, String)>().map_err(|e| e.to_string())) {
+                Ok((true, _)) => None,
+                Ok((false, util)) => Some(util),
+                Err(_) => None,
+            }
+        })
+        .collect()
 }
 
 /// Build the model from udisks' objects.
@@ -301,6 +319,8 @@ pub struct FormatCall {
     pub label: String,
     /// set the partition's type to match the filesystem
     pub update_partition_type: bool,
+    /// let polkit ask for a password (false in tests: fail instead)
+    pub interactive: bool,
 }
 
 pub fn format_call(v: &Vol, fstype: &str, label: &str) -> Result<FormatCall, String> {
@@ -317,7 +337,7 @@ pub fn format_call(v: &Vol, fstype: &str, label: &str) -> Result<FormatCall, Str
         return Err(crate::i18n::tf("the label is longer than {} characters", &[&max.to_string()]));
     }
     let label = if fstype == "vfat" { label.to_uppercase() } else { label.to_string() };
-    Ok(FormatCall { path: v.path.clone(), fstype: fstype.into(), label, update_partition_type: v.number.is_some() })
+    Ok(FormatCall { path: v.path.clone(), fstype: fstype.into(), label, update_partition_type: v.number.is_some(), interactive: true })
 }
 
 impl FormatCall {
@@ -329,6 +349,9 @@ impl FormatCall {
         }
         if self.update_partition_type {
             o.push(("update-partition-type", P::B(true)));
+        }
+        if !self.interactive {
+            o.push(("auth.no_user_interaction", P::B(true)));
         }
         o
     }
@@ -415,7 +438,7 @@ impl DiskTool {
     fn reload(&mut self) {
         let slot = self.loading.clone();
         std::thread::spawn(move || {
-            let r = fetch().map(|o| model(&o));
+            let r = fetch().map(|o| Model { missing: can_format(), ..model(&o) });
             *slot.lock().unwrap() = Some(r);
         });
     }
@@ -547,10 +570,16 @@ impl DiskTool {
             Keysym::BackSpace => {
                 f.label.pop();
             }
-            Keysym::Return | Keysym::KP_Enter => match format_call(&v, FS_TYPES[f.fs], f.label.trim()) {
-                Ok(_) => f.confirm = Some(String::new()),
-                Err(e) => self.status = Some((e, true)),
-            },
+            Keysym::Return | Keysym::KP_Enter => {
+                if let Some(Some(util)) = self.model.missing.get(f.fs) {
+                    self.status = Some((crate::i18n::tf("{} is not installed", &[util]), true));
+                    return;
+                }
+                match format_call(&v, FS_TYPES[f.fs], f.label.trim()) {
+                    Ok(_) => f.confirm = Some(String::new()),
+                    Err(e) => self.status = Some((e, true)),
+                }
+            }
             _ => {
                 if let Some(c) = ch.filter(|c| !c.is_control()) {
                     f.label.push(c);
@@ -758,7 +787,11 @@ impl DiskTool {
         let mut x = x;
         for (i, t) in FS_TYPES.iter().enumerate() {
             let on = i == f.fs;
-            x = g.text(x, r.y + 3, &format!(" {t} "), if on { BG } else { FG }, on.then_some(ACCENT), right) + 1;
+            let can = !matches!(self.model.missing.get(i), Some(Some(_)));
+            x = g.text(x, r.y + 3, &format!(" {t} "), if on { BG } else if can { FG } else { MID }, on.then_some(if can { ACCENT } else { MID }), right) + 1;
+        }
+        if let Some(Some(util)) = self.model.missing.get(f.fs) {
+            g.text(left, r.y + 5, &crate::i18n::tf("{} is not installed", &[util]), RED, None, right);
         }
         let x = g.text(left, r.y + 4, crate::i18n::t("label: "), MID, None, right);
         let x = g.text(x, r.y + 4, &f.label, FG, None, right);
@@ -900,6 +933,27 @@ mod tests {
         // a loop device (no partition): no partition type, no label
         let lp = m.vols.iter().find(|v| v.name() == "loop0").unwrap();
         assert_eq!(format_call(lp, "ext4", "").unwrap().options(), vec![]);
+    }
+
+    /// Formats a real loop device, end to end. Run by hand only:
+    /// `udisksctl loop-setup -f /some/scratch/file.img`, then
+    /// `NANDE_LOOP_TEST=/dev/loopN cargo test -p nande loop_format -- --ignored`.
+    /// It refuses anything but a loop device backed by a file we set up.
+    #[test]
+    #[ignore]
+    fn loop_format() {
+        let Ok(dev) = std::env::var("NANDE_LOOP_TEST") else { return };
+        let m = model(&fetch().unwrap());
+        let v = m.vols.iter().find(|v| v.device == dev).expect("the loop device is known to udisks").clone();
+        let backing = v.backing.clone().expect("a loop device");
+        assert!(v.name().starts_with("loop") && v.drive.is_empty() && std::path::Path::new(&backing).is_file(), "{v:?}");
+        assert!(refuse_format(&m, &v).is_none());
+        let mut c = format_call(&v, "ext4", "nantest").unwrap();
+        c.interactive = false;
+        c.send().unwrap();
+        let after = model(&fetch().unwrap());
+        let v = after.vols.iter().find(|x| x.device == dev).unwrap();
+        assert_eq!((v.fs.as_str(), v.label.as_str()), ("ext4", "nantest"));
     }
 
     #[test]
