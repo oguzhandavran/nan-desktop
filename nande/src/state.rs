@@ -420,7 +420,7 @@ impl Nan {
         crate::colormgmt::init(&dh);
         let activation_state = XdgActivationState::new::<Self>(&dh);
         let mut seat_state = SeatState::new();
-        let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
+        let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, crate::seat::from_env());
         let xkb = XkbConfig {
             layout: &config.xkb_layout,
             variant: &config.xkb_variant,

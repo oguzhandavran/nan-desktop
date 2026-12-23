@@ -125,6 +125,7 @@ mod imagecopy;
 mod graph;
 mod tablet;
 mod vpointer;
+mod seat;
 
 use std::time::Duration;
 
@@ -156,7 +157,7 @@ env:
   NANDE_FONT       path to a monospace .ttf
   NANDE_FONT_SIZE  pixels (default 24 for VT323, else 16)
   NANDE_XKB_LAYOUT keyboard layout (default: XKBLAYOUT from /etc/vconsole.conf)
-  NANDE_DRM_DEVICE GPU to use on the TTY, e.g. /dev/dri/card1";
+  NANDE_DRM_DEVICE GPU to use on the TTY, e.g. /dev/dri/card1 (must be on the session's seat)";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
