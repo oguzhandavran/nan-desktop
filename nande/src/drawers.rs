@@ -105,6 +105,17 @@ pub fn width(cols: i32, want: Option<i32>) -> i32 {
 }
 
 impl Nan {
+    /// Every window for the launcher's search: (workspace, index, app id, title).
+    pub fn window_list(&self) -> Vec<(usize, usize, String, String)> {
+        let mut out = Vec::new();
+        for (wsi, ws) in self.workspaces.iter().enumerate() {
+            for (i, w) in ws.windows.iter().enumerate() {
+                out.push((wsi, i, crate::state::window_app_id(w), crate::state::window_title(w)));
+            }
+        }
+        out
+    }
+
     /// Cells the open drawers take on screen `si`: (left, right).
     pub fn drawer_widths(&self, si: usize) -> (i32, i32) {
         let Some(s) = self.screens.get(si).filter(|_| si == 0) else { return (0, 0) };

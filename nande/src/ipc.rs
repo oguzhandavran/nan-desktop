@@ -107,6 +107,27 @@ impl Nan {
             "windows" => pretty(self.ipc_windows()),
             "outputs" => pretty(self.ipc_outputs()),
             "focused" => pretty(self.ipc_windows().as_array().and_then(|a| a.iter().find(|w| w["focused"] == true).cloned()).unwrap_or(Value::Null)),
+            // the launcher's search rows: a window, a settings item
+            _ if line.starts_with("show_window ") => {
+                let n: Vec<usize> = line.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
+                match n.as_slice() {
+                    [ws, i] => match self.workspaces.get(*ws).and_then(|w| w.windows.get(*i)).cloned() {
+                        Some(w) => {
+                            self.focus_window(&w);
+                            "ok".into()
+                        }
+                        None => "error: no such window".into(),
+                    },
+                    _ => "error: show_window WORKSPACE INDEX".into(),
+                }
+            }
+            _ if line.starts_with("settings_at ") => {
+                let n: usize = line.split_whitespace().nth(1).and_then(|x| x.parse().ok()).unwrap_or(0);
+                let mut s = crate::settings::Settings::open();
+                s.sel = n.min(crate::settings::ITEMS.len() - 1);
+                self.settings = Some(s);
+                "ok".into()
+            }
             // start a reply to the newest notification that offers one (tests)
             "reply" => match self.notifications.iter().rev().find(|n| n.actions.iter().any(|a| a.0 == "inline-reply")).map(|n| n.id) {
                 Some(id) => {

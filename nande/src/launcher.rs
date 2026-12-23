@@ -30,11 +30,19 @@ pub struct Launcher {
     pub extra: Vec<Entry>,
     apps: Vec<App>,
     history: HashMap<String, u32>,
+    /// open windows: (workspace, index, app id, title)
+    windows: Vec<(usize, usize, String, String)>,
 }
 
 impl Launcher {
     pub fn open() -> Self {
+        Self::with_windows(Vec::new())
+    }
+
+    /// The launcher that also finds the open windows.
+    pub fn with_windows(windows: Vec<(usize, usize, String, String)>) -> Self {
         let mut l = Self {
+            windows,
             query: String::new(),
             selected: 0,
             results: Vec::new(),
@@ -52,6 +60,10 @@ impl Launcher {
 
     pub fn refilter(&mut self) {
         self.extra = extras(&self.query);
+        if self.extra.is_empty() || self.extra.iter().all(|e| e.label.starts_with('=')) {
+            let more = search(&self.query, &self.windows);
+            self.extra.extend(more);
+        }
         // a path or a command: no app list
         let t = self.query.trim_start();
         if t.starts_with('/') || t.starts_with('~') || t.starts_with('>') || t.starts_with(':') {
@@ -121,6 +133,141 @@ fn home() -> String {
 }
 
 /// Rows for the query: "= 42" for a sum, files for a path, a shell line for ">".
+/// Global search below the exact rows: unit conversion, settings items,
+/// open windows, file names (from the name index), file contents ("?word"),
+/// and plugins: executables in ~/.config/nande/search.d get the query as
+/// their argument and print "label<TAB>detail<TAB>shell command" lines.
+fn search(query: &str, windows: &[(usize, usize, String, String)]) -> Vec<Entry> {
+    let q = query.trim();
+    let mut out = Vec::new();
+    if let Some(word) = q.strip_prefix('?') {
+        return contents(word.trim());
+    }
+    if let Some((v, unit)) = crate::units::convert(q) {
+        let text = format!("{} {unit}", crate::calc::show((v * 1e6).round() / 1e6));
+        out.push(Entry { label: format!("= {text}"), detail: "enter copies".into(), cmd: vec!["wl-copy".into(), text], complete: None });
+    }
+    let lq = q.to_lowercase();
+    if lq.chars().count() < 3 {
+        return out;
+    }
+    for (ws, i, app, title) in windows {
+        if app.to_lowercase().contains(&lq) || title.to_lowercase().contains(&lq) {
+            out.push(Entry {
+                label: format!("▭ {title}"),
+                detail: format!("{app} · workspace {}", ws + 1),
+                cmd: vec!["nande".into(), "msg".into(), "show_window".into(), ws.to_string(), i.to_string()],
+                complete: None,
+            });
+        }
+    }
+    for (n, item) in crate::settings::ITEMS.iter().enumerate() {
+        let label = crate::i18n::t(item.label);
+        let section = crate::i18n::t(item.section);
+        if item.label.contains(&lq) || label.to_lowercase().contains(&lq) || item.section.contains(&lq) || section.to_lowercase().contains(&lq) {
+            out.push(Entry {
+                label: format!("⚙ {label}"),
+                detail: format!("settings · {section}"),
+                cmd: vec!["nande".into(), "msg".into(), "settings_at".into(), n.to_string()],
+                complete: None,
+            });
+        }
+        if out.len() > 12 {
+            break;
+        }
+    }
+    let home = PathBuf::from(home());
+    if let Some(found) = crate::nameindex::query(&home, &lq, false, 6) {
+        for rel in found {
+            let full = home.join(rel.trim_end_matches('/'));
+            out.push(Entry {
+                label: format!("~/{rel}"),
+                detail: if rel.ends_with('/') { "folder".into() } else { "file".into() },
+                cmd: vec!["xdg-open".into(), full.to_string_lossy().into_owned()],
+                complete: None,
+            });
+        }
+    }
+    out.extend(plugins(q));
+    out
+}
+
+/// Files under home whose text holds `word` (ripgrep, a short time limit).
+fn contents(word: &str) -> Vec<Entry> {
+    if word.chars().count() < 3 {
+        return vec![Entry { label: "? text".into(), detail: "files that contain it (3+ letters)".into(), cmd: Vec::new(), complete: None }];
+    }
+    let home = home();
+    let lines = run_limited(
+        std::process::Command::new("rg").args(["-l", "-i", "-F", "--max-filesize", "2M", "--max-count", "1", "--", word, &home]),
+        std::time::Duration::from_millis(700),
+    );
+    lines
+        .into_iter()
+        .take(30)
+        .map(|path| Entry {
+            label: path.replacen(&home, "~", 1),
+            detail: "contains it   enter opens".into(),
+            cmd: vec!["xdg-open".into(), path],
+            complete: None,
+        })
+        .collect()
+}
+
+/// The search plugins' answers.
+fn plugins(q: &str) -> Vec<Entry> {
+    let dir = crate::config::path().parent().map(|d| d.join("search.d")).unwrap_or_default();
+    let Ok(rd) = fs::read_dir(&dir) else { return Vec::new() };
+    let mut out = Vec::new();
+    let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
+    paths.sort();
+    for p in paths {
+        for line in run_limited(std::process::Command::new(&p).arg(q), std::time::Duration::from_millis(250)).into_iter().take(10) {
+            let mut parts = line.splitn(3, '\t');
+            let (Some(label), detail, cmd) = (parts.next(), parts.next().unwrap_or(""), parts.next().unwrap_or("")) else { continue };
+            if label.trim().is_empty() {
+                continue;
+            }
+            out.push(Entry {
+                label: label.to_string(),
+                detail: detail.to_string(),
+                cmd: if cmd.trim().is_empty() { Vec::new() } else { vec!["/bin/sh".into(), "-c".into(), cmd.to_string()] },
+                complete: None,
+            });
+        }
+    }
+    out
+}
+
+/// Run `cmd`, give it `limit`, and return its output lines (killed when late).
+fn run_limited(cmd: &mut std::process::Command, limit: std::time::Duration) -> Vec<String> {
+    use std::io::Read;
+    let Ok(mut child) = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn() else {
+        return Vec::new();
+    };
+    let mut stdout = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(o) = stdout.as_mut() {
+            let _ = o.take(256 * 1024).read_to_string(&mut s);
+        }
+        s
+    });
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(10)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break;
+            }
+        }
+    }
+    reader.join().unwrap_or_default().lines().map(String::from).collect()
+}
+
 fn extras(query: &str) -> Vec<Entry> {
     let q = query.trim();
     if let Some(cmd) = q.strip_prefix('>') {
@@ -506,6 +653,15 @@ fn save_history(h: &HashMap<String, u32>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn global_search() {
+        let rows = super::search("10 km in mi", &[]);
+        assert_eq!(rows[0].label, "= 6.213712 mi");
+        let rows = super::search("touchpad", &[(1, 0, "firefox".into(), "touchpad docs".into())]);
+        assert!(rows.iter().any(|r| r.cmd.contains(&"show_window".to_string())));
+        assert!(rows.iter().any(|r| r.cmd.contains(&"settings_at".to_string())));
+    }
 
     #[test]
     fn exec_codes() {

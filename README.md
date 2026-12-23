@@ -260,6 +260,11 @@ Any other language works by dropping a file into `~/.config/nande/lang/<code>.to
 
 ## Launcher
 
+Below the apps the launcher also finds settings items, open windows, files by name, unit
+conversions (`10 km in mi`, `100 f to c`), file contents with `?text` (ripgrep), and whatever
+search plugins print: executables in `~/.config/nande/search.d/` get the query as their
+argument and print `label<TAB>detail<TAB>shell command` lines (250 ms each).
+
 `mod+d` finds apps (most used first). It also understands:
 
 - `2*(3+4)`, `sqrt(2)`: a calculator; enter copies the result

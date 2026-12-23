@@ -11,6 +11,7 @@ mod annotate;
 mod brain;
 mod fingerprint;
 mod calc;
+mod units;
 mod clock;
 mod calendar;
 mod claude;

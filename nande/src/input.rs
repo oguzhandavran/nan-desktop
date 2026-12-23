@@ -1287,7 +1287,7 @@ impl Nan {
             Action::Launcher => {
                 self.launcher = match self.launcher.take() {
                     Some(_) => None,
-                    None => Some(crate::launcher::Launcher::open()),
+                    None => Some(crate::launcher::Launcher::with_windows(self.window_list())),
                 };
                 return;
             }

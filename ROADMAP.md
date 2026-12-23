@@ -101,7 +101,7 @@ istenen (EN 301 549, Section 508) kısmı:
   rahatsız etme modu zamanlaması, uygulama başına izin
 - [x] **P2** Ayarlar ile GTK 4/libadwaita ve Qt 6 temalarının tam eşlenmesi (vurgu rengi, yazı tipi,
   imleç teması ve boyutu, `gsettings` + `kdeglobals`)
-- [ ] **P2** Global arama (başlatıcıdan): dosya içerikleri (yerel dizin), ayarlar sayfaları, hesap makinesi
+- [x] **P2** Global arama (başlatıcıdan): dosya içerikleri (yerel dizin), ayarlar sayfaları, hesap makinesi
   ve birim çevirme, pencereler; eklenti arayüzü
 - [x] **P2** Pencere kuralları arayüzü (ayarlar içinden): uygulama → çalışma alanı, yüzen, boyut
 - [x] **P2** Ekran kaydı arayüzü: bölge / pencere, ses (PipeWire), süre sayacı, bar göstergesi
