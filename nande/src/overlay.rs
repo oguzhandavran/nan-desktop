@@ -2446,7 +2446,7 @@ fn help(g: &mut Grid, state: &Nan) {
         ]),
         ("accessibility", &[
             ("ctrl+= / -", "zoom"), ("ctrl+k", "on-screen keyboard"), ("ctrl+c", "color filter"),
-            ("ctrl+i", "invert colors"), ("ctrl+r", "speak panels"),
+            ("ctrl+i", "invert colors"), ("ctrl+r", "speak panels"), ("F6", "keys to bar, drawers"),
         ]),
     ];
     let label = |k: &str| match k.strip_prefix('!') {
@@ -2722,6 +2722,11 @@ fn notification_center(g: &mut Grid, state: &Nan, sel: usize) {
             g.text(x + 2, y, &body, on(MID), bg, right - 6);
         }
         g.text(right - 4, y, &format!("{age:>4}"), on(DIM), bg, right + 1);
+    }
+    // the selected one's buttons, by number
+    if let Some(n) = state.history.iter().rev().nth(sel).filter(|n| !n.actions.is_empty()) {
+        let line: Vec<String> = n.actions.iter().take(9).enumerate().map(|(i, (_, label))| format!("{} {}", i + 1, crate::i18n::t(label))).collect();
+        g.text(left, r.y + r.h - 2, &line.join("   "), ACCENT, None, right);
     }
     let dnd = crate::i18n::t(if state.dnd { "d dnd off" } else { "d dnd on" });
     crate::ui::hint(g, r, &format!(" {}  {dnd}  esc ", crate::i18n::t("enter open  x delete  c clear")));

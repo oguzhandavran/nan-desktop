@@ -69,6 +69,7 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("mod+ctrl+c", "color_filter"),
     ("mod+ctrl+i", "invert_colors"),
     ("mod+ctrl+r", "speech"),
+    ("mod+F6", "focus_regions"),
     ("Print", "screenshot_region"),
     ("shift+Print", "screenshot_window"),
     ("mod+Print", "screenshot"),

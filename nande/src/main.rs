@@ -70,6 +70,7 @@ mod pam;
 mod notify;
 mod osk;
 mod access;
+mod keynav;
 mod overlay;
 mod tray;
 mod ui;

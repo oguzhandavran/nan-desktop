@@ -84,7 +84,17 @@ impl Nan {
         use smithay::input::keyboard::Keysym;
         match sym {
             Keysym::Escape => self.shot_select = None,
-            Keysym::Return | Keysym::KP_Enter | Keysym::space => {
+            // from the keyboard: arrows move the pointer, space marks one
+            // corner and then the other
+            Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down => self.nudge_pointer(sym, 10.0),
+            Keysym::space => {
+                let started = self.shot_select.as_ref().is_some_and(|s| s.start.is_some());
+                self.shot_button(!started);
+            }
+            Keysym::Return | Keysym::KP_Enter if self.shot_select.as_ref().is_some_and(|s| s.start.is_some()) => {
+                self.shot_button(false);
+            }
+            Keysym::Return | Keysym::KP_Enter => {
                 if let Some(sel) = self.shot_select.take() {
                     let full = Rectangle::from_size(self.screens[sel.screen].size.into());
                     self.queue_shot(sel.screen, full);
@@ -94,6 +104,36 @@ impl Nan {
                 self.shot_select = None;
                 self.screenshot(Kind::Window);
             }
+            _ => {}
+        }
+    }
+
+    /// Move the pointer by `step` pixels with an arrow key.
+    pub fn nudge_pointer(&mut self, sym: smithay::input::keyboard::Keysym, step: f64) {
+        use smithay::input::keyboard::Keysym;
+        let (dx, dy) = match sym {
+            Keysym::Left => (-step, 0.0),
+            Keysym::Right => (step, 0.0),
+            Keysym::Up => (0.0, -step),
+            Keysym::Down => (0.0, step),
+            _ => return,
+        };
+        let p = self.pointer_loc + smithay::utils::Point::from((dx, dy));
+        let t = self.start_time.elapsed().as_millis() as u32;
+        self.pointer_to(p, t);
+    }
+
+    /// A key while picking a color: arrows move a pixel (page keys ten),
+    /// enter or space picks under the pointer.
+    pub fn pick_key(&mut self, sym: smithay::input::keyboard::Keysym) {
+        use smithay::input::keyboard::Keysym;
+        match sym {
+            Keysym::Return | Keysym::KP_Enter | Keysym::space => self.pick_click(),
+            Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down => self.nudge_pointer(sym, 1.0),
+            Keysym::Page_Up => self.nudge_pointer(Keysym::Up, 10.0),
+            Keysym::Page_Down => self.nudge_pointer(Keysym::Down, 10.0),
+            Keysym::Home => self.nudge_pointer(Keysym::Left, 10.0),
+            Keysym::End => self.nudge_pointer(Keysym::Right, 10.0),
             _ => {}
         }
     }

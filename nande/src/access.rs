@@ -418,6 +418,8 @@ pub struct State {
     /// The on-screen keyboard was opened by a text field (so it also closes
     /// with it); a keyboard opened by hand stays.
     pub osk_auto_opened: bool,
+    /// The bar, desktop folder or a drawer has the keyboard (mod+F6).
+    pub region: Option<crate::keynav::Focus>,
     /// text-input-v3 objects of clients, as far as NaNDE follows them.
     fields: Vec<Field>,
     /// text-inputs NaNDE sent `enter` to itself (Smithay does it only when
@@ -663,17 +665,36 @@ impl crate::state::Nan {
 
     /// After screen `si`'s overlay was composed: say what came into focus,
     /// and let the magnifier follow it.
-    pub fn observe_panels(&mut self, si: usize, overlay: Option<&crate::grid::Grid>) {
+    pub fn observe_panels(&mut self, si: usize, overlay: Option<&crate::grid::Grid>, desktop: Option<&crate::grid::Grid>) {
         if si != self.active {
             return;
         }
-        let Some(panel) = self.open_panel() else {
-            self.access.spoken = None;
-            return;
+        let (name, row) = match (self.open_panel(), self.access.region) {
+            (Some(panel), _) => {
+                // the editor's inverted cells are its cursor and selection, not a row
+                let row = if panel == crate::guard::Panel::Editor { None } else { overlay.and_then(focused_row) };
+                (crate::i18n::t(panel.name()).to_string(), row)
+            }
+            (None, Some(f)) => {
+                let row = self.region_rect(si).zip(desktop).map(|(r, g)| {
+                    let text: String = (r.x..r.x + r.w).filter(|x| *x >= 0 && *x < g.cols && r.y < g.rows).map(|x| g.cells[(r.y * g.cols + x) as usize].ch).collect();
+                    (r, text)
+                });
+                // a bar item says what it is (its text may be a symbol)
+                let row = match (f.region, row) {
+                    (crate::keynav::Region::Bar, Some((r, text))) => match self.bar_items().get(f.item) {
+                        Some(h) => Some((r, format!("{}: {text}", crate::keynav::bar_label(h.2)))),
+                        None => Some((r, text)),
+                    },
+                    (_, row) => row,
+                };
+                (crate::i18n::t(f.region.name()).to_string(), row)
+            }
+            (None, None) => {
+                self.access.spoken = None;
+                return;
+            }
         };
-        // the editor's inverted cells are its cursor and selection, not a row
-        let row = if panel == crate::guard::Panel::Editor { None } else { overlay.and_then(focused_row) };
-        let name = crate::i18n::t(panel.name()).to_string();
         let item = row.as_ref().map(|(_, t)| clean(t)).unwrap_or_default();
         let now = (name.clone(), item.clone());
         if self.access.spoken.as_ref() == Some(&now) {

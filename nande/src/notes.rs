@@ -276,12 +276,37 @@ impl Nan {
     }
 
     /// A key while writing in a note.
-    pub fn note_key(&mut self, sym: Keysym, ch: Option<char>) {
+    /// ctrl+arrows move the note, ctrl+shift+arrows size it, ctrl+space
+    /// gives it the next colour, ctrl+Delete throws it away.
+    pub fn note_key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool, shift: bool) {
+        let (cols, rows) = self.screens.first().map_or((80, 24), |s| (s.cols, s.rows));
         let n = &mut self.notes;
         let Some(i) = n.edit.filter(|&i| i < n.list.len()) else {
             n.edit = None;
             return;
         };
+        if ctrl {
+            let (dx, dy) = match sym {
+                Keysym::Left => (-2, 0),
+                Keysym::Right => (2, 0),
+                Keysym::Up => (0, -1),
+                Keysym::Down => (0, 1),
+                _ => (0, 0),
+            };
+            let r = n.list[i].rect;
+            match sym {
+                Keysym::Delete => {
+                    n.list.remove(i);
+                    n.edit = None;
+                }
+                Keysym::space => n.list[i].color = (n.list[i].color + 1) % COLORS.len(),
+                _ if (dx, dy) != (0, 0) && shift => n.list[i].rect = clamp(CellRect::new(r.x, r.y, r.w + dx, r.h + dy), cols, rows),
+                _ if (dx, dy) != (0, 0) => n.list[i].rect = clamp(CellRect::new(r.x + dx, r.y + dy, r.w, r.h), cols, rows),
+                _ => return,
+            }
+            n.save();
+            return;
+        }
         match sym {
             Keysym::Escape => {
                 n.edit = None;

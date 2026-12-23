@@ -627,6 +627,7 @@ pub fn parse_action(name: &str) -> Option<Action> {
         }),
         "invert_colors" => Action::InvertColors,
         "speech" => Action::Speech,
+        "focus_regions" => Action::FocusRegion,
         "switcher" => Action::Switcher(false),
         "record" => Action::Record,
         "font_bigger" => Action::FontZoom(1),

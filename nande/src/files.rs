@@ -1874,6 +1874,14 @@ impl Nan {
                 Some('c') | Some('y') => {
                     let t = f.targets();
                     f.say(crate::i18n::tf("{} copied", &[&t.len().to_string()]), false);
+                    // apps can paste them too (the keyboard's way to drag a file into one)
+                    let mimes = ["text/uri-list", "text/plain;charset=utf-8", "text/plain"].iter().map(|m| m.to_string()).collect();
+                    smithay::wayland::selection::data_device::set_data_device_selection(
+                        &self.display_handle,
+                        &self.seat,
+                        mimes,
+                        std::sync::Arc::new(crate::dnd::uri_list(&t)),
+                    );
                     f.clip = Some((t, false));
                     f.marked.clear();
                 }

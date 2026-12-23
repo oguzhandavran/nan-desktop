@@ -82,7 +82,7 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
             let size = backend.window_size();
             layer.update(state, si);
             let show_overlay = overlay.update_overlay(state, si);
-            state.observe_panels(si, overlay.grid());
+            state.observe_panels(si, overlay.grid(), layer.grid());
             {
                 let (renderer, mut framebuffer) = backend.bind().unwrap();
                 // the host draws the pointer when nested

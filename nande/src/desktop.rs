@@ -102,6 +102,10 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         let end = g.text(f.x + 2, f.y, &label, if t.focused { TEXT } else { SUBTLE }, None, f.x + f.w - 2);
         let _ = end;
     }
+    // the bar, desktop folder or drawer item that has the keyboard (mod+F6)
+    if let Some(r) = state.region_rect(si) {
+        crate::keynav::invert(&mut g, r);
+    }
     g
 }
 

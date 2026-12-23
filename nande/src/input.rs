@@ -40,6 +40,12 @@ pub enum Action {
     InvertColors,
     /// Speaking the focused panel item on / off.
     Speech,
+    /// A key while picking a color.
+    PickKey(Keysym),
+    /// mod+F6: keyboard focus to the bar, desktop folder, drawers, and back.
+    FocusRegion,
+    /// A key while one of those has the focus: keysym, shift, ctrl.
+    RegionKey(Keysym, bool, bool),
     /// alt+tab / alt+shift+tab
     Switcher(bool),
     Record,
@@ -143,7 +149,8 @@ pub enum Action {
     ClocksKey(Keysym, Option<char>),
     /// mod+y: a new sticky note.
     NewNote,
-    NoteKey(Keysym, Option<char>),
+    /// A key for the sticky note being written: keysym, text, ctrl, shift.
+    NoteKey(Keysym, Option<char>, bool, bool),
     Lock,
     /// A key typed on the lock screen (and whether ctrl is down: ctrl keys
     /// work the music player).
@@ -309,6 +316,7 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (false, Keysym::v) => Action::Net(2),
         (true, Keysym::p) | (true, Keysym::P) => Action::Power,
         (_, Keysym::F1) | (_, Keysym::slash) | (_, Keysym::question) => Action::Help,
+        (false, Keysym::F6) => Action::FocusRegion,
         (true, Keysym::r) | (true, Keysym::R) => Action::Restart,
         (false, Keysym::Left) => Action::Nudge(-2, 0, 0, 0),
         (false, Keysym::Right) => Action::Nudge(2, 0, 0, 0),
@@ -655,6 +663,10 @@ impl Nan {
                     if pressed && handle.modified_sym() == Keysym::Escape {
                         return FilterResult::Intercept(Action::ColorPicker);
                     }
+                    // arrows move the pointer a pixel, enter picks there
+                    if pressed {
+                        return FilterResult::Intercept(Action::PickKey(handle.modified_sym()));
+                    }
                     return FilterResult::Intercept(Action::Focus(0));
                 }
                 if state.shot_select.is_some() && state.lock.is_none() {
@@ -858,11 +870,21 @@ impl Nan {
                         FilterResult::Intercept(Action::Focus(0))
                     };
                 }
+                // the bar, desktop folder or a drawer has the keyboard (mod+F6):
+                // unbound keys walk it
+                if state.access.region.is_some() && bound.is_none() && !state.modal_open() {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::RegionKey(typed, mods.shift, mods.ctrl))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
                 // writing in a sticky note: keys go there (shortcuts still work)
                 if state.notes.edit.is_some() && bound.is_none() && !state.modal_open() {
                     let typed = handle.modified_sym();
                     return if pressed {
-                        FilterResult::Intercept(Action::NoteKey(typed, typed.key_char()))
+                        FilterResult::Intercept(Action::NoteKey(typed, typed.key_char(), mods.ctrl, mods.shift))
                     } else {
                         FilterResult::Intercept(Action::Focus(0))
                     };
@@ -918,7 +940,7 @@ impl Nan {
         event.position_transformed(geo.size) + geo.loc.to_f64()
     }
 
-    fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
+    pub fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
         let mut pos = pos;
         // stay on screen: if we left every output, clamp to the one we were on
         if self.screen_at(pos).is_none() {
@@ -1047,6 +1069,9 @@ impl Nan {
             Action::ColorFilter(kind) => self.color_filter(kind),
             Action::InvertColors => self.invert_colors(),
             Action::Speech => self.toggle_speech(),
+            Action::FocusRegion => self.focus_next_region(),
+            Action::PickKey(sym) => self.pick_key(sym),
+            Action::RegionKey(sym, shift, ctrl) => self.region_key(sym, shift, ctrl),
             Action::Displays => {
                 self.toggle_displays();
                 return;
@@ -1418,8 +1443,8 @@ impl Nan {
                 self.new_note();
                 return;
             }
-            Action::NoteKey(sym, ch) => {
-                self.note_key(sym, ch);
+            Action::NoteKey(sym, ch, ctrl, shift) => {
+                self.note_key(sym, ch, ctrl, shift);
                 return;
             }
             Action::KanbanKey(sym, ch) => {
@@ -1821,6 +1846,12 @@ impl Nan {
             .find(|(hs, x0, x1, _)| *hs == si && col >= *x0 && col < *x1)
             .map(|h| h.3);
         let Some(hit) = hit else { return false };
+        self.bar_activate(si, hit, col, button);
+        true
+    }
+
+    /// A bar item clicked (or entered from the keyboard).
+    pub fn bar_activate(&mut self, si: usize, hit: BarHit, col: i32, button: u32) {
         self.active = si;
         match hit {
             BarHit::Power => self.run(Action::Power),
@@ -1853,7 +1884,6 @@ impl Nan {
             }
         }
         self.relayout();
-        true
     }
 
     fn lock_key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool) {
