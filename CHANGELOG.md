@@ -10,6 +10,8 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- tools/clients.py Electron uygulamalarını da deniyor (küçük bir test uygulaması ve Obsidian); CI electron'u npm ile kuruyor.
+- tools/wlcs: nande'yi Wayland uyumluluk takımına (wlcs) bağlayan modül ve CI işi; pencere yerleştirme ile sahte fare/dokunmatik henüz yok.
 - `nande --headless`: monitörsüz oturum; sanal ekran GPU render düğümünde GLES ile çizilir, DRM yetkisi ve VT gerekmez.
 - Dahili VNC sunucusu: yalnızca 0600 izinli Unix soketi (TCP yok), ssh tüneliyle erişilir; oturum kilitli başlar, son izleyici çıkınca yeniden kilitlenir. `nande-vnc.socket` + `nande-headless.service` ilk bağlantıda oturumu başlatır (docs/REMOTE.md).
 - Çoklu koltuk: NaNDE yalnızca kendi logind koltuğunun aygıtlarını kullanır; `NANDE_DRM_DEVICE` koltuğa göre denetlenir, wl_seat adı `XDG_SEAT`'ten gelir. İkinci koltuk için greetd/PAM/systemd örnekleri (docs/MULTISEAT.md).
@@ -161,6 +163,9 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 - GitHub Actions: clippy (`-D warnings`), testler, IPC fuzz testi.
 
 ### Düzeltilenler
+- Fuzz düzeneği alt modül klasörlerini (editor/fold, lsp, multi) derliyor; fuzz/Cargo.lock yeni bağımlılıklarla güncel.
+- tools/clients.py test oturumunun D-Bus servislerini ve FUSE bağlamalarını arkasında bırakmıyor.
+- Ekran görüntüsü referansları (help, help-tr, files, editor) yenilendi; CI'da bench, coverage ve clients işleri pipewire başlıklarını kuruyor.
 - Ekran klavyesi: Türkçede h tuşu "sa" gösteriyordu; artık yalnızca sözcük etiketleri çevriliyor.
 - `nande msg` soketi 0600, klasörü kullanıcıya ait olmalı; `XDG_RUNTIME_DIR` yoksa `/tmp/nande-<uid>`; istek satırı 64 KiB ile sınırlı.
 - Ekran yakalama: istemcinin seçtiği arabellek konumu artık sınır dışını göstermiyor.

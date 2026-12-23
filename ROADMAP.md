@@ -178,7 +178,7 @@ GDM/SDDM ile karşılaştırınca eksikler:
 - [x] **P2** Kullanıcı belgeleri: man sayfaları (`nande(1)`, `nande.toml(5)`, `nandm(8)`, `nanterm(1)`),
   çevrim içi kılavuz, ilk açılışta tanıtım turu
 - [x] **P2** Çeviri altyapısı: gettext/PO ya da Fluent, Weblate gibi bir platform, en az 5 dil
-- [ ] **P2** Kod kapsamı raporu ve entegrasyon testleri: gerçek istemcilerle (GTK, Qt, Electron, Firefox,
+- [x] **P2** Kod kapsamı raporu ve entegrasyon testleri: gerçek istemcilerle (GTK, Qt, Electron, Firefox,
   XWayland) protokol testleri, `wlcs` (Wayland conformance suite)
-  — kapsam (cargo-llvm-cov) ve gerçek istemci testleri (GTK, Qt, terminaller, Firefox, XWayland) CI'da; Electron ve wlcs kaldı
+  — kapsam (cargo-llvm-cov), gerçek istemciler (GTK, Qt, Electron, terminaller, Firefox, XWayland) ve wlcs işi CI'da; wlcs için pencere yerleştirme ve sahte fare/dokunmatik eksik
 - [x] **P3** Çökme raporlama: geri izleme ve sistem bilgisiyle yerel rapor, isteğe bağlı gönderim
