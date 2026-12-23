@@ -37,6 +37,7 @@ mod ipc;
 mod polkit;
 mod portal;
 mod pwcast;
+mod colormgmt;
 mod toplevel_drag;
 mod profiles;
 mod record;

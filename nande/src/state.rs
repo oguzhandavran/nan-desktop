@@ -399,6 +399,7 @@ impl Nan {
         let tablets = crate::tablet::Tablets::new(&dh);
         crate::vpointer::init(&dh);
         crate::toplevel_drag::init(&dh);
+        crate::colormgmt::init(&dh);
         let activation_state = XdgActivationState::new::<Self>(&dh);
         let mut seat_state = SeatState::new();
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
