@@ -1,0 +1,23 @@
+# NaNDE without a monitor: one virtual screen on a GPU render node, shown
+# through the VNC socket (nande-vnc.socket). It starts locked, locks again
+# when the last viewer leaves, and keeps away from the user manager's
+# environment and targets, so it can run beside a session on the local
+# screen. See docs/REMOTE.md.
+[Unit]
+Description=NaNDE headless session
+Documentation=man:nande(1)
+Requires=nande-vnc.socket
+After=nande-vnc.socket
+
+[Service]
+Type=notify
+# a session on the local screen may have put these into the user manager;
+# they would make this one think it is nested
+UnsetEnvironment=WAYLAND_DISPLAY DISPLAY NIRI_SOCKET NANDE_SOCKET
+ExecStart=/usr/local/bin/nande --headless --size 1600x900 --vnc %t/nande-vnc.sock
+# exit code 75 asks for a restart (mod+shift+r)
+RestartForceExitStatus=75
+SuccessExitStatus=75
+Restart=on-failure
+RestartSec=1
+TimeoutStopSec=10

@@ -5,6 +5,9 @@ nande \- the NaN desktop, an ASCII Wayland compositor
 .B nande
 [\fB\-c\fR \fICOMMAND\fR]...
 .br
+.B nande \-\-headless
+[\fB\-\-size\fR \fIW\fBx\fIH\fR] [\fB\-\-vnc\fR \fISOCKET\fR|\fBnone\fR] [\fB\-c\fR \fICOMMAND\fR]...
+.br
 .B nande msg
 \fIREQUEST\fR [\fIARGS\fR]
 .br
@@ -27,6 +30,22 @@ wifi, bluetooth and sound panels, a polkit agent and USB disk mounting.
 .TP
 .BI \-c " COMMAND"
 Run \fICOMMAND\fR with \fB/bin/sh\fR once the compositor is up. May be repeated.
+.TP
+.B \-\-headless
+No monitor: one virtual screen drawn with GLES on a GPU render node, no DRM
+master and no VT. Remote viewers reach it through the VNC socket below or
+any wlr\-screencopy client. The session starts locked and locks again when
+the last VNC viewer leaves.
+.TP
+.BI \-\-size " W" x H
+The headless screen's size (default 1280x800).
+.TP
+.BI \-\-vnc " SOCKET"
+The headless VNC server's Unix socket (default
+\fI$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY\-vnc.sock\fR, mode 0600, only the
+session's user may connect); \fBnone\fR turns it off. There is no TCP
+listener: forward the socket with \fBssh \-L 5901:\fISOCKET\fR. A socket
+passed by systemd (\fInande\-vnc.socket\fR) is used instead of binding one.
 .TP
 .BI "msg " REQUEST
 Talk to the running compositor: \fBworkspaces\fR, \fBwindows\fR, \fBoutputs\fR,
@@ -158,6 +177,14 @@ Terminal command (default: kitty, then alacritty, foot, nanterm).
 .TP
 .BR NANDE_FONT ", " NANDE_FONT_SIZE
 A monospace .ttf and its pixel size.
+.TP
+.B NANDE_DRM_DEVICE
+The GPU to use on the TTY, e.g. \fI/dev/dri/card1\fR. It must belong to the
+session's logind seat (udev \fBID_SEAT\fR; untagged devices are seat0).
+.TP
+.B NANDE_RENDER_NODE
+The render node \fB\-\-headless\fR draws on (default: the first
+\fI/dev/dri/renderD*\fR).
 .TP
 .B RUST_LOG
 Log filter, e.g. \fBnande=debug\fR.

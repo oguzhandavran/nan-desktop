@@ -199,5 +199,8 @@ any seat but `seat0` it shows the seat in the header and remembers its
 last user in `/var/cache/nandm/state-<seat>`, so two seats do not overwrite
 each other's choice. Running a greeter on a second seat is greetd's part:
 greetd drives one VT, and only seat0 has VTs, so a second seat needs its
-own greetd instance with its own config. Remote login (RDP) is not part of
-NaNDM.
+own greetd instance with its own config, a kiosk compositor for the
+greeter and a PAM line that puts the session on that seat; see
+[MULTISEAT.md](MULTISEAT.md) and the samples in `dist/`. Remote use goes
+through ssh and `nande --headless` instead of a network login screen; see
+[REMOTE.md](REMOTE.md).

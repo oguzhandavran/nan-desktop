@@ -1,0 +1,16 @@
+# /etc/greetd/seat1.toml: a second greetd for logind's seat1 (docs/MULTISEAT.md)
+#
+# Only seat0 has virtual terminals, so this greetd uses none and the
+# greeter runs in a small kiosk compositor on seat1's GPU (cage). greetd
+# 0.10 sets XDG_SEAT=seat0 itself; the PAM service below puts seat1 back
+# before pam_systemd registers the session.
+[terminal]
+vt = "none"
+
+[general]
+service = "greetd-seat1"
+
+[default_session]
+command = "cage -- /usr/local/bin/nanterm -e /usr/local/bin/nandm"
+user = "greeter"
+service = "greetd-seat1"

@@ -1,0 +1,11 @@
+#%PAM-1.0
+# /etc/pam.d/greetd-seat1: greetd's stack with the session moved to seat1.
+# pam_env must come before pam_systemd (in system-login) so logind puts the
+# greeter and the user's session on seat1, not on greetd's built-in seat0.
+# /etc/security/pam_env-seat1.conf holds one line:
+#   XDG_SEAT DEFAULT=seat1 OVERRIDE=seat1
+auth       include      greetd
+account    include      greetd
+password   include      greetd
+session    required     pam_env.so conffile=/etc/security/pam_env-seat1.conf readenv=0
+session    include      greetd
