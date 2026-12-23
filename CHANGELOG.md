@@ -10,6 +10,11 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- Görev yöneticisi sistem izleyiciye dönüştü: tab ile süreçler, süreç ağacı, GPU (DRM fdinfo ve /sys/class/drm'den, root gerekmez; süreç başına GPU yüzdesi) ve disk/ağ geçmişi grafikleri.
+- Disk aracı (`nande msg disks`): sürücüler ve bölümler, SMART sağlığı (ATA ve NVMe), bağlama/ayırma, biçimlendirme. Biçimlendirme bağlı birimde reddedilir ve aygıt adının elle yazılmasını ister.
+- Arşiv tarayıcısı (zip/tar/7z içinde açmadan gezinme, seçilenleri çıkarma) ve yazı tipi görüntüleyici (örnek, enter ile kurulum); dosyalarda `i`.
+- Dosyalar: `*` yıldızlar, `#` etiketler, "yıldızlı" yeri; bul'da `#etiket` ve `"metin` (dosya içinde arama, `content_search = true` ile).
+- Düzenleyici: LSP istemcisi (rust-analyzer, pyright/pylsp kuruluysa: hata işaretleri, ctrl+space tamamlama, F12 tanıma git; `lsp = false` kapatır) ve Rust/Python için tree-sitter renklendirme.
 - Başlatıcıda global arama: birim çevirme ("10 km in mi", "100 f to c", "1 GiB to MB"), ayar öğeleri (enter o satırda açar), açık pencereler (enter oraya gider), dosya adları (ad dizininden), `?metin` ile dosya içerikleri (ripgrep) ve eklentiler: `~/.config/nande/search.d/` içindeki çalıştırılabilir dosyalar sorguyu alır, "etiket<TAB>açıklama<TAB>komut" satırları yazar.
 - `theme_apps = true` artık GNOME ve KDE/Qt 6 ayarlarını da eşliyor: gsettings ile koyu renk şeması, en yakın vurgu rengi (`accent-color`) ve yazı tipi; `~/.config/kdeglobals` içinde renkler, vurgu ve yazı tipi (dosyanın diğer anahtarları korunur). İmleç teması ve boyutu zaten eşleniyordu.
 - NaNDM: PAM sohbetinin tamamı: parola değiştirme soruları (mevcut / yeni / tekrar), PIN ve tek kullanımlık kod soruları, "hesap kilitlendi" ve kalan süre mesajları ekranda kalır; giriş parolası PIN ya da kod sorusuna asla gönderilmez. Güvenlik anahtarı / akıllı kart için "anahtara dokunun" uyarısı vurgulanır. Süresi dolan parola, süresi dolan hesap ve hesap kuralı reddi ayrı ayrı anlatılır.

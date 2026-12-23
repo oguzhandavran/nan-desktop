@@ -127,13 +127,13 @@ GDM/SDDM ile karşılaştırınca eksikler:
 ### Dosya yöneticisi
 - [x] **P2** Küçük resimli ızgara görünümü ve çift bölme (sekmeler yapıldı); küçük resim önbelleği
   (`~/.cache/thumbnails`, freedesktop spec, video ve PDF için de)
-- [ ] **P2** Arama dizini (dosya adları anında, içerik isteğe bağlı), etiketler / yıldızlı dosyalar — dosya adı dizini yapıldı (`~/.cache/nande/names`); içerik, etiketler ve yıldızlar kaldı
+- [x] **P2** Arama dizini (dosya adları anında, içerik isteğe bağlı), etiketler / yıldızlı dosyalar
 - [x] **P3** Toplu yeniden adlandırma, dosya karşılaştırma
 
 ### Metin düzenleyici
-- [ ] **P2** LSP istemcisi (tanıma git, tamamlama, hata altı çizgileri; rust-analyzer, pyright)
+- [x] **P2** LSP istemcisi (tanıma git, tamamlama, hata altı çizgileri; rust-analyzer, pyright; altı çizgi yerine kırmızı/amber zemin, gerçek sunucularla henüz denenmedi)
 - [x] **P2** Çoklu imleç ve sütun seçimi, kod katlama
-- [ ] **P3** tree-sitter tabanlı sözdizimi renklendirme (bugün kendi basit ayrıştırıcımız)
+- [x] **P3** tree-sitter tabanlı sözdizimi renklendirme (Rust ve Python; diğer diller eski ayrıştırıcıda)
 
 ### nanterm
 - [x] **P1** Kesirli ölçekte keskin çizim (`wp_fractional_scale` + viewporter; bugün 1× çizip büyütülüyor)
@@ -153,9 +153,9 @@ GDM/SDDM ile karşılaştırınca eksikler:
 - [x] **P3** Güvenlik duvarı (firewalld/ufw), paylaşım (dosya paylaşımı, uzak masaüstü)
 
 ### Yeni araçlar
-- [ ] **P2** Sistem izleyici: süreç ağacı, GPU kullanımı, disk/ağ geçmişi grafikleri (görev yöneticisinin büyüğü)
-- [ ] **P2** Disk aracı: bölümler, biçimlendirme, SMART durumu (UDisks2)
-- [ ] **P3** Arşiv yöneticisi arayüzü (bugün dosyalarda paketle/aç var), yazı tipi görüntüleyici
+- [x] **P2** Sistem izleyici: süreç ağacı, GPU kullanımı, disk/ağ geçmişi grafikleri (görev yöneticisinin büyüğü)
+- [x] **P2** Disk aracı: bölümler, biçimlendirme, SMART durumu (UDisks2)
+- [x] **P3** Arşiv yöneticisi arayüzü (bugün dosyalarda paketle/aç var), yazı tipi görüntüleyici
 
 ## 6. Kalite, güvenlik, dağıtım
 
