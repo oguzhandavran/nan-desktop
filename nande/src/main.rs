@@ -32,6 +32,7 @@ mod emoji;
 mod gamma;
 mod printers;
 mod theme;
+mod perf;
 mod tasks;
 mod tour;
 mod ipc;

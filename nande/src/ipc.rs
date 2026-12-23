@@ -103,6 +103,12 @@ impl Nan {
         match line {
             "" | "help" => HELP.trim().to_string(),
             "version" => env!("CARGO_PKG_VERSION").to_string(),
+            // frame times since the start or the last "perf reset" (tools/bench.py)
+            "perf" => pretty(crate::perf::report()),
+            "perf reset" => {
+                crate::perf::reset();
+                "ok".into()
+            }
             "workspaces" => pretty(self.ipc_workspaces()),
             "windows" => pretty(self.ipc_windows()),
             "outputs" => pretty(self.ipc_outputs()),
@@ -257,7 +263,7 @@ pub fn client(args: Vec<String>) -> ! {
 const HELP: &str = "
 nande msg <request>
 
-queries (JSON):  workspaces  windows  outputs  focused  version
+queries (JSON):  workspaces  windows  outputs  focused  version  perf [reset]
 actions:         any [[bind]] action from the config, for example
                  workspace 3 | move_to 2 | cycle_layout | terminal | launcher
                  lock | scratchpad | caffeine | focus_left | close | fullscreen

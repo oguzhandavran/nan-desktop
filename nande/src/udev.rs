@@ -555,6 +555,7 @@ fn render_all(b: &mut Backend, state: &mut Nan) {
             }
         }
         if !s.pending {
+            let started = std::time::Instant::now();
             s.layer.update(state, si);
             let show_overlay = s.overlay.update_overlay(state, si);
             // a color pick reads this frame: leave the cursor out of it
@@ -572,6 +573,7 @@ fn render_all(b: &mut Backend, state: &mut Nan) {
                 }
             };
             if queued {
+                crate::perf::frame(started.elapsed());
                 let fb = presentation_feedback(state, si, &s.output);
                 match s.compositor.queue_frame(Some(fb)) {
                     Ok(()) => s.pending = true,
