@@ -126,6 +126,15 @@ impl Nan {
                 self.center = Some(0);
             }
             Keysym::d => self.dnd = !self.dnd,
+            // 1..9: the selected notification's buttons, as a click on them
+            s if (Keysym::_1.raw()..=Keysym::_9.raw()).contains(&s.raw()) => {
+                let k = (s.raw() - Keysym::_1.raw()) as usize;
+                let Some(CenterRow::Item(id, _)) = rows.get(sel) else { return };
+                let Some(n) = self.history.iter().find(|x| x.id == *id).cloned() else { return };
+                let Some((key, _)) = n.actions.get(k).cloned() else { return };
+                self.center = None;
+                self.notification_action(&n, &key);
+            }
             _ => {}
         }
     }
@@ -163,6 +172,18 @@ impl Nan {
         }
     }
 
+    /// Run one of a notification's actions (a toast button, or 1..9 in the
+    /// notification center), then it goes.
+    pub fn notification_action(&mut self, n: &crate::notify::Notification, key: &str) {
+        if n.app == "nande" {
+            self.own_toast_action(key);
+        } else if let Some(conn) = &self.notify_conn {
+            notify::emit_action(conn, n.id, key);
+        }
+        self.drop_notification(n.id, Reason::Dismissed);
+    }
+
+    /// Click / enter on a notification: its default action, then the app comes forward.
     pub fn invoke_notification(&mut self, id: u32) {
         let n = self.history.iter().chain(self.notifications.iter()).find(|x| x.id == id).cloned();
         let Some(n) = n else { return };

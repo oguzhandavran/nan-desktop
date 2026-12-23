@@ -2956,7 +2956,7 @@ fn power_menu(g: &mut Grid, sel: usize, state: &Nan) {
 fn help(g: &mut Grid, state: &Nan) {
     let m = state.config.modkey.label();
     // a key written "!ctrl+..." is pressed without the mod key
-    let groups: [(&str, &[(&str, &str)]); 6] = [
+    let groups: [(&str, &[(&str, &str)]); 7] = [
         ("windows", &[
             ("enter", "terminal"), ("d", "launcher"), ("q", "close"), ("j / k", "focus"),
             ("arrows", "focus that way"), ("shift+arrows", "swap that way"),
@@ -2986,7 +2986,11 @@ fn help(g: &mut Grid, state: &Nan) {
         ]),
         ("session", &[
             ("esc", "lock"), ("shift+p", "power menu"), ("shift+c", "keep awake"), ("print", "screenshot"), ("!print", "screenshot area"), ("!shift+print", "screenshot window"),
-            ("shift+space", "keyboard layout"), ("ctrl+= / -", "zoom"), ("ctrl+k", "on-screen keyboard"), ("shift+r", "restart nande"), ("shift+e", "quit"),
+            ("shift+space", "keyboard layout"), ("shift+r", "restart nande"), ("shift+e", "quit"),
+        ]),
+        ("accessibility", &[
+            ("ctrl+= / -", "zoom"), ("ctrl+k", "on-screen keyboard"), ("ctrl+c", "color filter"),
+            ("ctrl+i", "invert colors"), ("ctrl+r", "speak panels"), ("F6", "keys to bar, drawers"),
         ]),
     ];
     let label = |k: &str| match k.strip_prefix('!') {
@@ -3302,6 +3306,11 @@ fn notification_center(g: &mut Grid, state: &Nan, sel: usize) {
                 g.text(right - 4, y, &format!("{:>4}", age_of(n)), on(DIM), bg, right + 1);
             }
         }
+    }
+    // the selected one's buttons, by number
+    if let Some(n) = state.history.iter().rev().nth(sel).filter(|n| !n.actions.is_empty()) {
+        let line: Vec<String> = n.actions.iter().take(9).enumerate().map(|(i, (_, label))| format!("{} {}", i + 1, crate::i18n::t(label))).collect();
+        g.text(left, r.y + r.h - 2, &line.join("   "), ACCENT, None, right);
     }
     let dnd = crate::i18n::t(if state.dnd { "d dnd off" } else { "d dnd on" });
     crate::ui::hint(g, r, &format!(" {}  {dnd}  esc ", crate::i18n::t("enter open  x delete  c clear")));

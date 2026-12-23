@@ -41,21 +41,7 @@ pub struct File {
     pub rule: Vec<Rule>,
     pub output: Vec<OutputConf>,
     pub night_light: NightLight,
-    pub accessibility: Accessibility,
-}
-
-/// `[accessibility]`: help for hands that find some keys hard.
-#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
-#[serde(default, deny_unknown_fields)]
-pub struct Accessibility {
-    /// A modifier pressed and let go alone holds for the next key.
-    pub sticky_keys: bool,
-    /// Milliseconds a key must be held before it counts; 0 is off.
-    pub slow_keys: u32,
-    /// Milliseconds after a key is let go in which pressing it again is ignored; 0 is off.
-    pub bounce_keys: u32,
-    /// The keypad moves the pointer and clicks.
-    pub mouse_keys: bool,
+    pub accessibility: crate::access::Accessibility,
 }
 
 /// `[night_light]`: warmer colours in the evening.
@@ -366,6 +352,7 @@ pub struct Config {
     pub keyboard: Keyboard,
     pub touchpad: Touchpad,
     pub night_light: NightLight,
+    pub accessibility: crate::access::Accessibility,
     pub idle: Idle,
     pub battery: Battery,
     pub autostart: Vec<String>,
@@ -373,7 +360,6 @@ pub struct Config {
     pub rules: Vec<Rule>,
     pub outputs: Vec<OutputConf>,
     pub general: General,
-    pub accessibility: Accessibility,
 }
 
 impl Config {
@@ -507,6 +493,7 @@ impl Config {
                 return Err(format!("night_light: '{t}' is not a time (use 20:00)"));
             }
         }
+        file.accessibility.check()?;
         for o in &file.output {
             if o.name.is_empty() {
                 return Err("[[output]] needs a name (eDP-1, HDMI-A-1, ...)".into());
@@ -556,13 +543,13 @@ impl Config {
             touchpad: file.touchpad.clone(),
             idle: file.idle.clone(),
             night_light: file.night_light.clone(),
+            accessibility: file.accessibility.clone(),
             battery: file.battery.clone(),
             autostart: file.autostart.clone(),
             binds,
             rules: file.rule.clone(),
             outputs: file.output.clone(),
             general: General { background, ..file.general.clone() },
-            accessibility: file.accessibility.clone(),
         })
     }
 
@@ -674,6 +661,14 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "focus_urgent" => Action::FocusUrgent,
         "workspace_back" => Action::WorkspaceBack,
         "night_light" => Action::NightLight,
+        // color_filter cycles; color_filter deuteranopia picks one
+        "color_filter" => Action::ColorFilter(match name.split_whitespace().nth(1) {
+            Some(k) => Some(crate::access::ColorBlind::parse(k)?),
+            None => None,
+        }),
+        "invert_colors" => Action::InvertColors,
+        "speech" => Action::Speech,
+        "focus_regions" => Action::FocusRegion,
         "switcher" => Action::Switcher(false),
         "record" => Action::Record,
         "font_bigger" => Action::FontZoom(1),

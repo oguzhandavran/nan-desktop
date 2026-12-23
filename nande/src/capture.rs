@@ -236,7 +236,7 @@ pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements
     let mut upright: Option<Vec<u8>> = None;
     let mut buffer_space: Option<Vec<u8>> = None;
     let mut failed = false;
-    let clear: Color32F = crate::theme::clear_color().into();
+    let clear: Color32F = state.filter.clear(crate::theme::clear_color()).into();
     for c in &mine {
         let tf = if matches!(c.target, Target::Save | Target::Pick | Target::Portal(_)) { Transform::Normal } else { out_tf };
         let slot = if tf == Transform::Normal { &mut upright } else { &mut buffer_space };

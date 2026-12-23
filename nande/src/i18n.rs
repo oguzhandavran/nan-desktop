@@ -66,6 +66,11 @@ pub fn set(code: &str) {
     *CODE.write().unwrap() = code.to_string();
 }
 
+/// The interface language's code ("tr", "en").
+pub fn code() -> String {
+    CODE.read().map(|c| c.clone()).unwrap_or_default()
+}
+
 /// The line in the interface language.
 pub fn t(en: &str) -> &str {
     TABLE.read().ok().and_then(|t| t.as_ref().and_then(|m| m.get(en).copied())).unwrap_or(en)

@@ -252,6 +252,26 @@ impl Nan {
                     self.files_press = Some((self.pointer_loc, vec![path]));
                 }
             }
+            other => self.drawer_activate(other),
+        }
+        true
+    }
+
+    /// What a click on a row does, files aside (they need the button).
+    pub fn drawer_activate(&mut self, hit: Hit) {
+        match hit {
+            Hit::Fold(s) => {
+                let i = s.index();
+                self.drawers.folded[i] = !self.drawers.folded[i];
+            }
+            Hit::Window(wsi, i) => {
+                if let Some(w) = self.workspaces.get(wsi).and_then(|ws| ws.windows.get(i)).cloned() {
+                    self.focus_window(&w);
+                }
+            }
+            Hit::File(path) => {
+                self.files = Some(crate::files::Files::showing(&path));
+            }
             Hit::Note(i) => {
                 if i < self.notes.list.len() {
                     self.notes.edit = Some(i);
@@ -270,7 +290,33 @@ impl Nan {
                 }
             }
         }
-        true
+    }
+
+    /// The rows of a drawer (0 left, 1 right) drawn this frame, top to bottom.
+    pub fn drawer_items(&self, side: usize) -> Vec<(CellRect, Hit)> {
+        let cols = self.screens.first().map_or(0, |s| s.cols);
+        let (l, _) = self.drawer_widths(0);
+        let mut v: Vec<(CellRect, Hit)> = self
+            .drawers
+            .hits
+            .borrow()
+            .iter()
+            .filter(|(r, _)| if side == 0 { r.x < l } else { r.x >= cols / 2 && r.x >= l })
+            .cloned()
+            .collect();
+        v.sort_by_key(|(r, _)| r.y);
+        v
+    }
+
+    /// Page up / down in the section of a drawer's row `item`.
+    pub fn drawer_scroll(&mut self, side: usize, item: usize, down: bool) {
+        let Some((r, _)) = self.drawer_items(side).get(item).cloned() else { return };
+        let sec = self.drawers.places.borrow().iter().find(|(p, _)| inside(p, r.x, r.y)).map(|p| p.1);
+        if let Some(sec) = sec {
+            let i = sec.index();
+            let d = &mut self.drawers;
+            d.scroll[i] = if down { d.scroll[i] + 5 } else { d.scroll[i].saturating_sub(5) };
+        }
     }
 
     /// While an edge is dragged: the drawer follows the pointer.

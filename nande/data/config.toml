@@ -81,6 +81,7 @@
 #   focus_left focus_right focus_up focus_down workspace_back night_light switcher
 #   record font_bigger font_smaller font_reset settings
 #   files tasks color_picker displays overview sticky
+#   color_filter invert_colors speech
 #
 # [[bind]]
 # keys = "mod+shift+b"
@@ -134,3 +135,11 @@
 # bounce_keys = 0               # ms after letting a key go in which it is not taken again; 0 off
 # mouse_keys = false            # keypad moves the pointer: 1-9 move, 5 click, + double click,
 #                               # 0 hold, . let go, / * - pick left, middle, right button
+# color_filter = "none"          # none, protanopia, deuteranopia, tritanopia (mod+ctrl+c)
+# filter_mode = "correct"        # correct (daltonize) or simulate
+# invert = false                 # invert all colors (mod+ctrl+i)
+# magnifier_follow = true        # the magnifier follows the keyboard focus and text cursor
+# osk_auto = false               # on-screen keyboard opens for text fields
+# speech = false                 # speak NaNDE's panels (mod+ctrl+r)
+# speech_command = "spd-say"
+# atspi = true                   # NaNDE's panels on the AT-SPI bus, for Orca

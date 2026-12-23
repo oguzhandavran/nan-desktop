@@ -34,6 +34,18 @@ pub enum Action {
     /// Take the compositor shortcuts back from a client that inhibited them.
     ReleaseShortcuts,
     NightLight,
+    /// Next colour-blind filter (None) or a given one.
+    ColorFilter(Option<crate::access::ColorBlind>),
+    /// Invert all colours on / off.
+    InvertColors,
+    /// Speaking the focused panel item on / off.
+    Speech,
+    /// A key while picking a color.
+    PickKey(Keysym),
+    /// mod+F6: keyboard focus to the bar, desktop folder, drawers, and back.
+    FocusRegion,
+    /// A key while one of those has the focus: keysym, shift, ctrl.
+    RegionKey(Keysym, bool, bool),
     /// alt+tab / alt+shift+tab
     Switcher(bool),
     Record,
@@ -146,7 +158,8 @@ pub enum Action {
     AppKey(Keysym, Option<char>),
     /// mod+y: a new sticky note.
     NewNote,
-    NoteKey(Keysym, Option<char>),
+    /// A key for the sticky note being written: keysym, text, ctrl, shift.
+    NoteKey(Keysym, Option<char>, bool, bool),
     Lock,
     /// A key typed on the lock screen (and whether ctrl is down: ctrl keys
     /// work the music player).
@@ -260,6 +273,9 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
             Keysym::minus | Keysym::KP_Subtract => Some(Action::Zoom(-1)),
             Keysym::_0 => Some(Action::Zoom(0)),
             Keysym::k => Some(Action::Osk),
+            Keysym::c => Some(Action::ColorFilter(None)),
+            Keysym::i => Some(Action::InvertColors),
+            Keysym::r => Some(Action::Speech),
             _ => None,
         };
     }
@@ -328,6 +344,7 @@ fn binding(modkey: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action>
         (false, Keysym::v) => Action::Net(2),
         (true, Keysym::p) | (true, Keysym::P) => Action::Power,
         (_, Keysym::F1) | (_, Keysym::slash) | (_, Keysym::question) => Action::Help,
+        (false, Keysym::F6) => Action::FocusRegion,
         (true, Keysym::r) | (true, Keysym::R) => Action::Restart,
         (false, Keysym::Left) => Action::Nudge(-2, 0, 0, 0),
         (false, Keysym::Right) => Action::Nudge(2, 0, 0, 0),
@@ -735,6 +752,10 @@ impl Nan {
                     if pressed && handle.modified_sym() == Keysym::Escape {
                         return FilterResult::Intercept(Action::ColorPicker);
                     }
+                    // arrows move the pointer a pixel, enter picks there
+                    if pressed {
+                        return FilterResult::Intercept(Action::PickKey(handle.modified_sym()));
+                    }
                     return FilterResult::Intercept(Action::Focus(0));
                 }
                 if state.shot_select.is_some() && state.lock.is_none() {
@@ -972,11 +993,21 @@ impl Nan {
                         FilterResult::Intercept(Action::Focus(0))
                     };
                 }
+                // the bar, desktop folder or a drawer has the keyboard (mod+F6):
+                // unbound keys walk it
+                if state.a11y.region.is_some() && bound.is_none() && !state.modal_open() {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::RegionKey(typed, mods.shift, mods.ctrl))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
                 // writing in a sticky note: keys go there (shortcuts still work)
                 if state.notes.edit.is_some() && bound.is_none() && !state.modal_open() {
                     let typed = handle.modified_sym();
                     return if pressed {
-                        FilterResult::Intercept(Action::NoteKey(typed, typed.key_char()))
+                        FilterResult::Intercept(Action::NoteKey(typed, typed.key_char(), mods.ctrl, mods.shift))
                     } else {
                         FilterResult::Intercept(Action::Focus(0))
                     };
@@ -1056,6 +1087,10 @@ impl Nan {
                 pos.x = pos.x.clamp(r.loc.x as f64, (r.loc.x + r.size.w - 1) as f64);
                 pos.y = pos.y.clamp(r.loc.y as f64, (r.loc.y + r.size.h - 1) as f64);
             }
+        }
+        // the pointer moved: the magnifier follows it again, not the keyboard
+        if pos != self.pointer_loc {
+            self.zoom_at = None;
         }
         self.pointer_loc = pos;
         if self.drag.is_some() {
@@ -1179,6 +1214,12 @@ impl Nan {
             Action::Workspace(i) => self.view(i),
             Action::ReleaseShortcuts => self.release_shortcuts(),
             Action::NightLight => self.toggle_night_light(),
+            Action::ColorFilter(kind) => self.color_filter(kind),
+            Action::InvertColors => self.invert_colors(),
+            Action::Speech => self.toggle_speech(),
+            Action::FocusRegion => self.focus_next_region(),
+            Action::PickKey(sym) => self.pick_key(sym),
+            Action::RegionKey(sym, shift, ctrl) => self.region_key(sym, shift, ctrl),
             Action::Displays => {
                 self.toggle_displays();
                 return;
@@ -1566,8 +1607,8 @@ impl Nan {
                 self.new_note();
                 return;
             }
-            Action::NoteKey(sym, ch) => {
-                self.note_key(sym, ch);
+            Action::NoteKey(sym, ch, ctrl, shift) => {
+                self.note_key(sym, ch, ctrl, shift);
                 return;
             }
             Action::KanbanKey(sym, ch) => {
@@ -2002,6 +2043,12 @@ impl Nan {
             .find(|(hs, x0, x1, _)| *hs == si && col >= *x0 && col < *x1)
             .map(|h| h.3);
         let Some(hit) = hit else { return false };
+        self.bar_activate(si, hit, col, button);
+        true
+    }
+
+    /// A bar item clicked (or entered from the keyboard).
+    pub fn bar_activate(&mut self, si: usize, hit: BarHit, col: i32, button: u32) {
         self.active = si;
         match hit {
             BarHit::Power => self.run(Action::Power),
@@ -2034,7 +2081,6 @@ impl Nan {
             }
         }
         self.relayout();
-        true
     }
 
     fn lock_key(&mut self, sym: Keysym, ch: Option<char>, ctrl: bool) {
@@ -2145,5 +2191,59 @@ impl Nan {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod keyboard_paths {
+    use super::*;
+    use crate::guard::Panel as P;
+
+    fn mods(logo: bool, ctrl: bool, shift: bool) -> ModifiersState {
+        ModifiersState { logo, ctrl, shift, ..Default::default() }
+    }
+
+    /// Every panel that has a key of its own opens from it (docs/KEYBOARD.md
+    /// lists the rest: the editor and viewer open from the file manager, the
+    /// tray menus and dropdowns from the bar with mod+F6).
+    #[test]
+    fn every_panel_opens_from_the_keyboard() {
+        let cases: &[(P, ModifiersState, Keysym)] = &[
+            (P::Launcher, mods(true, false, false), Keysym::d),
+            (P::Dashboard, mods(true, false, false), Keysym::a),
+            (P::Weather, mods(true, false, false), Keysym::w),
+            (P::Help, mods(true, false, false), Keysym::F1),
+            (P::Calendar, mods(true, false, false), Keysym::c),
+            (P::Reminders, mods(true, false, false), Keysym::r),
+            (P::Kanban, mods(true, false, true), Keysym::T),
+            (P::Clocks, mods(true, false, false), Keysym::z),
+            (P::Net, mods(true, false, false), Keysym::i),
+            (P::Center, mods(true, false, true), Keysym::N),
+            (P::Clipboard, mods(true, false, true), Keysym::V),
+            (P::Power, mods(true, false, true), Keysym::P),
+            (P::Files, mods(true, false, false), Keysym::e),
+            (P::Tasks, mods(false, true, true), Keysym::Escape),
+            (P::Displays, mods(true, false, false), Keysym::p),
+            (P::Overview, mods(true, false, false), Keysym::g),
+            (P::Settings, mods(true, false, false), Keysym::s),
+        ];
+        for (panel, m, sym) in cases {
+            let a = binding(ModKey::Super, m, *sym).unwrap_or_else(|| panic!("no key opens the {}", panel.name()));
+            assert_eq!(a.panel(), Some(*panel), "{sym:?} opens {a:?}, not the {}", panel.name());
+        }
+    }
+
+    /// The bar, desktop folder and drawers take the keyboard with mod+F6;
+    /// the accessibility keys are bound.
+    #[test]
+    fn desktop_regions_and_accessibility_keys() {
+        let m = mods(true, false, false);
+        assert!(matches!(binding(ModKey::Super, &m, Keysym::F6), Some(Action::FocusRegion)));
+        let mc = mods(true, true, false);
+        assert!(matches!(binding(ModKey::Super, &mc, Keysym::k), Some(Action::Osk)));
+        assert!(matches!(binding(ModKey::Super, &mc, Keysym::c), Some(Action::ColorFilter(None))));
+        assert!(matches!(binding(ModKey::Super, &mc, Keysym::i), Some(Action::InvertColors)));
+        assert!(matches!(binding(ModKey::Super, &mc, Keysym::r), Some(Action::Speech)));
+        assert!(matches!(binding(ModKey::Super, &mc, Keysym::equal), Some(Action::Zoom(1))));
     }
 }

@@ -37,6 +37,8 @@ render_elements! {
     ZSurface=RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     ZCropped=RescaleRenderElement<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
     ZMemory=RescaleRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>,
+    // colour filters (accessibility): any of the above through a shader
+    Filtered=crate::access::Filtered,
 }
 
 /// CPU-side ASCII layer, re-rasterized only where cells change.
@@ -80,6 +82,11 @@ impl GridLayer {
     /// The whole buffer: drawn stretched over `logical`.
     fn src(&self) -> Rectangle<f64, Logical> {
         Rectangle::from_size((self.size.0.max(1) as f64, self.size.1.max(1) as f64).into())
+    }
+
+    /// The grid drawn last.
+    pub fn grid(&self) -> Option<&Grid> {
+        self.prev.as_ref()
     }
 
     /// Force a full redraw (e.g. after a VT switch).
@@ -184,13 +191,18 @@ pub fn elements(
     overlay: Option<&GridLayer>,
     pointers: Option<&Pointers>,
 ) -> Vec<NanElement> {
-    let out = scene(state, si, renderer, layer, overlay, pointers);
+    let out = magnified(state, si, scene(state, si, renderer, layer, overlay, pointers));
+    crate::access::wrap(state.filter, renderer, out)
+}
+
+fn magnified(state: &Nan, si: usize, out: Vec<NanElement>) -> Vec<NanElement> {
     // the magnifier: everything scaled around the pointer, so what is under
     // the pointer stays under it and clicks land where they look
-    if state.zoom <= 1.0 || state.locked() || state.screen_at(state.pointer_loc) != Some(si) {
+    let center = state.zoom_center();
+    if state.zoom <= 1.0 || state.locked() || state.screen_at(center) != Some(si) {
         return out;
     }
-    let at: Point<i32, Physical> = (state.pointer_loc - state.screens[si].origin.to_f64()).to_physical(state.screens[si].scale).to_i32_round();
+    let at: Point<i32, Physical> = (center - state.screens[si].origin.to_f64()).to_physical(state.screens[si].scale).to_i32_round();
     let scale = Scale::from(state.zoom);
     out.into_iter()
         .map(|e| match e {

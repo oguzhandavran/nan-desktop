@@ -94,6 +94,8 @@ mod netmount;
 mod pam;
 mod notify;
 mod osk;
+mod access;
+mod keynav;
 mod overlay;
 mod tray;
 mod ui;
@@ -121,7 +123,6 @@ mod imagecopy;
 mod graph;
 mod tablet;
 mod vpointer;
-mod access;
 
 use std::time::Duration;
 

@@ -9,8 +9,7 @@
 
 use smithay::{
     delegate_data_control, delegate_ext_data_control, delegate_idle_inhibit, delegate_idle_notify,
-    delegate_input_method_manager, delegate_pointer_constraints, delegate_relative_pointer,
-    delegate_text_input_manager,
+    delegate_pointer_constraints, delegate_relative_pointer,
     desktop::PopupKind,
     input::pointer::PointerHandle,
     reexports::wayland_server::{protocol::wl_surface::WlSurface, DisplayHandle},
@@ -189,7 +188,56 @@ delegate_relative_pointer!(Nan);
 
 // ── input methods ──
 
-delegate_text_input_manager!(Nan);
+// text-input: Smithay's, watched on the way for the accessibility features
+// (the on-screen keyboard opens for a text field, the magnifier follows the caret)
+mod text_input_watch {
+    use smithay::reexports::wayland_protocols::wp::text_input::zv3::server::{
+        zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
+        zwp_text_input_v3::{self, ZwpTextInputV3},
+    };
+    use smithay::reexports::wayland_server::{backend::ClientId, Client, DataInit, Dispatch, DisplayHandle};
+    use smithay::wayland::text_input::{TextInputManagerState, TextInputUserData};
+
+    use crate::state::Nan;
+
+    smithay::reexports::wayland_server::delegate_global_dispatch!(Nan: [ZwpTextInputManagerV3: ()] => TextInputManagerState);
+
+    impl Dispatch<ZwpTextInputManagerV3, ()> for Nan {
+        fn request(
+            state: &mut Nan,
+            client: &Client,
+            resource: &ZwpTextInputManagerV3,
+            request: zwp_text_input_manager_v3::Request,
+            data: &(),
+            dh: &DisplayHandle,
+            data_init: &mut DataInit<'_, Nan>,
+        ) {
+            <TextInputManagerState as Dispatch<ZwpTextInputManagerV3, (), Nan>>::request(state, client, resource, request, data, dh, data_init);
+            // a text-input made while its window has the focus
+            state.text_input_sync();
+        }
+    }
+
+    impl Dispatch<ZwpTextInputV3, TextInputUserData> for Nan {
+        fn request(
+            state: &mut Nan,
+            client: &Client,
+            resource: &ZwpTextInputV3,
+            request: zwp_text_input_v3::Request,
+            data: &TextInputUserData,
+            dh: &DisplayHandle,
+            data_init: &mut DataInit<'_, Nan>,
+        ) {
+            state.text_input_request(resource, &request);
+            <TextInputManagerState as Dispatch<ZwpTextInputV3, TextInputUserData, Nan>>::request(state, client, resource, request, data, dh, data_init);
+        }
+
+        fn destroyed(state: &mut Nan, client: ClientId, resource: &ZwpTextInputV3, data: &TextInputUserData) {
+            <TextInputManagerState as Dispatch<ZwpTextInputV3, TextInputUserData, Nan>>::destroyed(state, client, resource, data);
+            state.text_input_gone(resource);
+        }
+    }
+}
 
 impl InputMethodHandler for Nan {
     fn new_popup(&mut self, surface: PopupSurface) {
@@ -209,7 +257,48 @@ impl InputMethodHandler for Nan {
             .unwrap_or_default()
     }
 }
-delegate_input_method_manager!(Nan);
+// Smithay's input-method manager, as delegate_input_method_manager! does,
+// except that NaNDE notes which clients make an input method: while one
+// runs, Smithay drives text-input itself (see access.rs).
+mod input_method_watch {
+    use smithay::reexports::wayland_protocols_misc::zwp_input_method_v2::server::{
+        zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2,
+        zwp_input_method_manager_v2::{self, ZwpInputMethodManagerV2},
+        zwp_input_method_v2::ZwpInputMethodV2,
+        zwp_input_popup_surface_v2::ZwpInputPopupSurfaceV2,
+    };
+    use smithay::reexports::wayland_server::{Client, DataInit, Dispatch, DisplayHandle};
+    use smithay::wayland::input_method::{
+        InputMethodKeyboardUserData, InputMethodManagerGlobalData, InputMethodManagerState, InputMethodPopupSurfaceUserData,
+        InputMethodUserData,
+    };
+
+    use crate::state::Nan;
+
+    smithay::reexports::wayland_server::delegate_global_dispatch!(Nan: [ZwpInputMethodManagerV2: InputMethodManagerGlobalData] => InputMethodManagerState);
+    smithay::reexports::wayland_server::delegate_dispatch!(Nan: [ZwpInputMethodV2: InputMethodUserData<Nan>] => InputMethodManagerState);
+    smithay::reexports::wayland_server::delegate_dispatch!(Nan: [ZwpInputMethodKeyboardGrabV2: InputMethodKeyboardUserData<Nan>] => InputMethodManagerState);
+    smithay::reexports::wayland_server::delegate_dispatch!(Nan: [ZwpInputPopupSurfaceV2: InputMethodPopupSurfaceUserData] => InputMethodManagerState);
+
+    impl Dispatch<ZwpInputMethodManagerV2, ()> for Nan {
+        fn request(
+            state: &mut Nan,
+            client: &Client,
+            resource: &ZwpInputMethodManagerV2,
+            request: zwp_input_method_manager_v2::Request,
+            data: &(),
+            dh: &DisplayHandle,
+            data_init: &mut DataInit<'_, Nan>,
+        ) {
+            if matches!(request, zwp_input_method_manager_v2::Request::GetInputMethod { .. }) {
+                crate::access::note_ime_client(client);
+            }
+            <InputMethodManagerState as Dispatch<ZwpInputMethodManagerV2, (), Nan>>::request(state, client, resource, request, data, dh, data_init);
+            // Smithay takes over text-input from here
+            state.text_input_sync();
+        }
+    }
+}
 smithay::delegate_cursor_shape!(Nan);
 
 use smithay::desktop::PopupManager;

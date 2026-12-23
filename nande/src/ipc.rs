@@ -176,6 +176,17 @@ impl Nan {
                 }
                 "ok".into()
             }
+            // a real key press, through the same path as the keyboard:
+            // "key Down", "key d alt", "key Return ctrl shift"
+            _ if line.starts_with("key ") => {
+                let mut it = line.split_whitespace().skip(1);
+                let name = it.next().unwrap_or_default();
+                let mods: Vec<&str> = it.collect();
+                match self.synthetic_key(name, &mods) {
+                    Ok(()) => "ok".into(),
+                    Err(e) => format!("error: {e}"),
+                }
+            }
             _ => match crate::config::parse_action(line) {
                 Some(action) => {
                     self.run(action);
@@ -184,6 +195,56 @@ impl Nan {
                 None => format!("error: unknown command '{line}' (nande msg help)"),
             },
         }
+    }
+
+    /// Press and release a key (with modifiers held) as the keyboard would.
+    pub fn synthetic_key(&mut self, name: &str, mods: &[&str]) -> Result<(), String> {
+        use smithay::backend::input::KeyState;
+        use smithay::input::keyboard::{xkb, Keycode};
+        let mut sym = xkb::keysym_from_name(name, xkb::KEYSYM_NO_FLAGS);
+        if sym.raw() == 0 {
+            sym = xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE);
+        }
+        if sym.raw() == 0 {
+            return Err(format!("unknown key '{name}'"));
+        }
+        let keyboard = self.seat.get_keyboard().ok_or("no keyboard")?;
+        // the key whose first level is this keysym (or its lower case: then shift)
+        let lower = xkb::keysym_from_name(&xkb::keysym_get_name(sym).to_lowercase(), xkb::KEYSYM_NO_FLAGS);
+        let found = keyboard.with_xkb_state(self, |ctx| {
+            let xkb = ctx.xkb().lock().unwrap();
+            let layout = xkb.active_layout();
+            let find = |want: xkb::Keysym| (8..=255u32).map(Keycode::new).find(|c| xkb.raw_syms_for_key_in_layout(*c, layout).first() == Some(&want));
+            find(sym).map(|c| (c, false)).or_else(|| (lower != sym).then(|| find(lower)).flatten().map(|c| (c, true)))
+        });
+        let (code, need_shift) = found.ok_or(format!("no key types '{name}' in this layout"))?;
+        let mut held: Vec<u32> = Vec::new();
+        for m in mods {
+            held.push(match *m {
+                "ctrl" => 37,
+                "shift" => 50,
+                "alt" => 64,
+                "super" | "logo" => 133,
+                "mod" => match self.config.modkey {
+                    crate::state::ModKey::Super => 133,
+                    crate::state::ModKey::Alt => 64,
+                },
+                other => return Err(format!("unknown modifier '{other}'")),
+            });
+        }
+        if need_shift && !held.contains(&50) {
+            held.push(50);
+        }
+        let t = self.start_time.elapsed().as_millis() as u32;
+        for m in &held {
+            self.key(Keycode::new(*m), KeyState::Pressed, t);
+        }
+        self.key(code, KeyState::Pressed, t);
+        self.key(code, KeyState::Released, t);
+        for m in held.iter().rev() {
+            self.key(Keycode::new(*m), KeyState::Released, t);
+        }
+        Ok(())
     }
 
     fn ipc_workspaces(&self) -> Value {
@@ -289,6 +350,7 @@ actions:         any [[bind]] action from the config, for example
                  files [path] | view <picture> | edit [file]
                  disks | archive <file> | font <file>
 keys:            press <keysym> [ctrl] [shift]   (the open picture, editor, files, clocks, kanban, reminders, tasks or tool panel)
+                 key <keysym> [ctrl] [shift] [alt] [super]   (a key as if typed)
 ";
 
 #[cfg(test)]

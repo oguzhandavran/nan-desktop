@@ -206,6 +206,15 @@ pub struct Nan {
     pub restart: bool,
     /// Screen magnifier factor (1.0 = off), around the pointer.
     pub zoom: f64,
+    /// Accessibility: where the magnifier looks when it follows the keyboard
+    /// (focus, text cursor) instead of the pointer; global logical pixels.
+    pub zoom_at: Option<Point<f64, Logical>>,
+    /// The colour filter the screen is drawn through.
+    pub filter: crate::access::Filter,
+    /// Something changed every pixel (a colour filter): repaint whole screens.
+    pub redraw_all: bool,
+    /// Screen reader, auto keyboard, focus tracking.
+    pub a11y: crate::access::State,
     /// Windows of a restored session still to appear.
     pub session_pending: Vec<crate::session::Pending>,
     pub wallpaper: Option<crate::wallpaper::Wallpaper>,
@@ -493,6 +502,10 @@ impl Nan {
             drag: None,
             restart: false,
             zoom: 1.0,
+            zoom_at: None,
+            filter: Default::default(),
+            redraw_all: false,
+            a11y: Default::default(),
             session_pending: Vec::new(),
             weather: Default::default(),
             weather_panel: false,
@@ -987,6 +1000,7 @@ impl Nan {
     }
 
     pub fn osd_text(&self, label: &str) {
+        crate::access::say(label);
         *self.osd.lock().unwrap() =
             Some(crate::media::Osd { label: label.to_string(), value: None, muted: false, at: std::time::Instant::now() });
     }
@@ -1118,7 +1132,11 @@ impl Nan {
                 }
                 match self.notifications.iter_mut().find(|x| x.id == n.id) {
                     Some(old) => *old = n,
-                    None => self.notifications.push(n),
+                    None => {
+                        // a new one is read out when speech is on
+                        crate::access::say(&format!("{}. {}", n.summary, n.body));
+                        self.notifications.push(n);
+                    }
                 }
             }
             notify::Msg::Close(id) => self.drop_notification(id, Reason::Closed),
