@@ -1,0 +1,12 @@
+[book]
+title = "NaN desktop manual"
+authors = ["nan-desktop contributors"]
+language = "en"
+src = "src"
+
+[build]
+build-dir = "../../target/manual"
+
+[output.html]
+default-theme = "ayu"
+preferred-dark-theme = "ayu"
