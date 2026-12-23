@@ -132,6 +132,7 @@ impl ClientDndGrabHandler for Nan {
     /// list at once, so a drop on the panel (which is no surface) can copy.
     fn started(&mut self, source: Option<WlDataSource>, _icon: Option<WlSurface>, _seat: Seat<Self>) {
         self.app_drag = None;
+        self.toplevel_drag_started(source.as_ref());
         let Some(src) = source.filter(|_| self.files.is_some()) else { return };
         let uris = with_source_metadata(&src, |m| m.mime_types.iter().any(|t| t == "text/uri-list")).unwrap_or(false);
         if !uris {
@@ -153,6 +154,7 @@ impl ClientDndGrabHandler for Nan {
     }
 
     fn dropped(&mut self, target: Option<WlSurface>, _validated: bool, _seat: Seat<Self>) {
+        self.toplevel_drag_ended();
         let Some(slot) = self.app_drag.take() else { return };
         if target.is_some() || !self.over_files_panel(self.pointer_loc) {
             return;

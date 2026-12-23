@@ -1032,12 +1032,16 @@ impl Nan {
             self.notes_motion();
         }
         self.drawer_motion();
+        self.toplevel_drag_motion();
         let pointer = self.seat.get_pointer().unwrap();
         // the file manager panel hides what is under it (and takes drops itself)
         let under = if self.ext_lock.is_some() {
             self.lock_surface_under(pos)
         } else if self.lock.is_some() || self.drag.is_some() || self.over_files_panel(pos) {
             None
+        } else if let Some((w, _)) = self.toplevel_drag_window() {
+            // a window carried by a drag is no drop target
+            self.surface_under_but(pos, &w)
         } else {
             self.surface_under(pos)
         };
