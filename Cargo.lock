@@ -1684,7 +1684,7 @@ dependencies = [
 
 [[package]]
 name = "nande"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -1717,7 +1717,7 @@ dependencies = [
 
 [[package]]
 name = "nandm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "ratatui",
@@ -1729,7 +1729,7 @@ dependencies = [
 
 [[package]]
 name = "nanterm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "alacritty_terminal",
  "fontdue",

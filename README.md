@@ -285,6 +285,12 @@ argument and print `label<TAB>detail<TAB>shell command` lines (250 ms each).
 - `~/` or `/`: browse files; tab goes into a folder, enter opens with `xdg-open`
 - `>htop`: run a shell command
 
+## nanterm drawing
+
+nanterm draws with the GPU (EGL and OpenGL ES 2) when it can and falls back to software drawing
+where EGL is missing; `renderer = "software"` in `~/.config/nanterm/config.toml` or
+`NANTERM_RENDERER=software` picks software anyway.
+
 ## Remote and multi-seat
 
 `nande --headless` runs NaNDE without a monitor; viewers connect over VNC through an ssh tunnel

@@ -6,10 +6,13 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 
 ## [Yayınlanmadı]
 
+## [0.3.0] - 2026-12-23
+
 İkinci aşamanın geri kalanı: yol haritasındaki fiziksel test dışındaki bütün maddeler bitti
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- nanterm ekran kartıyla çiziyor (EGL + OpenGL ES 2): harfler tek bir dokuda, kare birkaç toplu çizimde, resimler doku olarak; görüntü yazılımla çizilenle aynı. EGL yoksa yazılımla çizer; `renderer = "software"` veya `NANTERM_RENDERER=software` bunu zorlar. `NANTERM_FRAME_STATS=1` kare sürelerini yazar.
 - tools/clients.py Electron uygulamalarını da deniyor (küçük bir test uygulaması ve Obsidian); CI electron'u npm ile kuruyor.
 - tools/wlcs: nande'yi Wayland uyumluluk takımına (wlcs) bağlayan modül ve CI işi; pencere yerleştirme ile sahte fare/dokunmatik henüz yok.
 - `nande --headless`: monitörsüz oturum; sanal ekran GPU render düğümünde GLES ile çizilir, DRM yetkisi ve VT gerekmez.
@@ -180,6 +183,7 @@ bar, paneller, yerleşik uygulamaların ilk sürümleri (dosyalar, düzenleyici,
 resim görüntüleyici, ayarlar, görev yöneticisi), NaNDM giriş ekranı ve nanterm.
 Ayrıntı: [docs/ROADMAP-1.md](docs/ROADMAP-1.md).
 
-[Yayınlanmadı]: https://github.com/oguzhandavran/nan-desktop/compare/v0.2.0...HEAD
+[Yayınlanmadı]: https://github.com/oguzhandavran/nan-desktop/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/oguzhandavran/nan-desktop/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/oguzhandavran/nan-desktop/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/oguzhandavran/nan-desktop/releases/tag/v0.1.0

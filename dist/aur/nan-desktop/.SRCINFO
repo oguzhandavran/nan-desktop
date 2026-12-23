@@ -1,6 +1,6 @@
 pkgbase = nan-desktop
 	pkgdesc = NaN desktop: an ASCII Wayland desktop (NaNDE), its greetd login screen (NaNDM) and terminal (nanterm)
-	pkgver = 0.2.0
+	pkgver = 0.3.0
 	pkgrel = 1
 	url = https://github.com/oguzhandavran/nan-desktop
 	arch = x86_64
@@ -45,7 +45,7 @@ pkgbase = nan-desktop
 	conflicts = nan-desktop-git
 	backup = etc/nandm/config.toml
 	backup = etc/pam.d/nande
-	source = nan-desktop-0.2.0.tar.gz::https://github.com/oguzhandavran/nan-desktop/archive/v0.2.0.tar.gz
+	source = nan-desktop-0.3.0.tar.gz::https://github.com/oguzhandavran/nan-desktop/archive/v0.3.0.tar.gz
 	sha256sums = SKIP
 
 pkgname = nan-desktop

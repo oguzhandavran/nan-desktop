@@ -145,8 +145,8 @@ GDM/SDDM ile karşılaştırınca eksikler:
 ### nanterm
 - [x] **P1** Kesirli ölçekte keskin çizim (`wp_fractional_scale` + viewporter; bugün 1× çizip büyütülüyor)
 - [x] **P2** Kabuk entegrasyonu (OSC 133: komut sınırları, çıkış kodu, komuttan komuta atlama), OSC 52 pano
-- [ ] **P2** Bağlı harfler (ligatures) ve yazı tipi geri düşüşü (emoji, CJK), GPU ile çizim
-  — bağlı harfler, renkli emoji ve CJK geri düşüşü yapıldı; GPU ile çizim kaldı
+- [x] **P2** Bağlı harfler (ligatures) ve yazı tipi geri düşüşü (emoji, CJK), GPU ile çizim
+  — bağlı harfler, renkli emoji ve CJK geri düşüşü yapıldı; GPU ile çizim (EGL + GLES2, yazılım yedek) yapıldı
 - [x] **P3** Kitty grafik protokolünde dosyadan/paylaşılan bellekten aktarım ve animasyon
 
 ### Resim görüntüleyici
