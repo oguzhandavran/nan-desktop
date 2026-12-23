@@ -883,3 +883,8 @@
 "floating" = "flottante"
 "on every workspace" = "sur chaque espace"
 "a add  1-9 ws  0 none  f float  F full  s sticky  z size  t title  e app  d del  esc" = "a ajouter  1-9 espace  0 aucun  f flottant  F plein  s collant  z taille  t titre  e app  d suppr  esc"
+"whole screen" = "écran entier"
+"region (drag)" = "zone (glisser)"
+"focused window" = "fenêtre active"
+"microphone" = "micro"
+" enter start  a sound  esc " = " entrée démarrer  a son  esc "

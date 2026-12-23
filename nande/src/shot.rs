@@ -17,6 +17,8 @@ pub enum Kind {
 pub struct Select {
     pub screen: usize,
     pub start: Option<Point<f64, Logical>>,
+    /// choosing what to record, not a screenshot
+    pub record: bool,
 }
 
 impl Nan {
@@ -40,7 +42,7 @@ impl Nan {
                 }
             }
             Kind::Region => {
-                self.shot_select = Some(Select { screen: si, start: None });
+                self.shot_select = Some(Select { screen: si, start: None, record: false });
             }
         }
     }
@@ -62,7 +64,7 @@ impl Nan {
             sel.start = Some(self.pointer_loc);
             return true;
         }
-        let (si, start) = (sel.screen, sel.start);
+        let (si, start, record) = (sel.screen, sel.start, sel.record);
         self.shot_select = None;
         let Some(start) = start else { return true };
         let s = &self.screens[si];
@@ -76,6 +78,10 @@ impl Nan {
         } else {
             Rectangle::<i32, Physical>::new((x0, y0).into(), (x1 - x0, y1 - y0).into())
         };
+        if record {
+            self.record_area(si, Some(region));
+            return true;
+        }
         self.queue_shot(si, region);
         true
     }
@@ -86,6 +92,10 @@ impl Nan {
             Keysym::Escape => self.shot_select = None,
             Keysym::Return | Keysym::KP_Enter | Keysym::space => {
                 if let Some(sel) = self.shot_select.take() {
+                    if sel.record {
+                        self.record_area(sel.screen, None);
+                        return;
+                    }
                     let full = Rectangle::from_size(self.screens[sel.screen].size.into());
                     self.queue_shot(sel.screen, full);
                 }

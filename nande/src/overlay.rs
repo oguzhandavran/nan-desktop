@@ -107,6 +107,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
     if state.shot_select.as_ref().is_some_and(|s| s.screen == si) {
         shot_select(&mut g, state, si);
     }
+    if let (Some(sel), true) = (state.record_menu, si == state.active) {
+        record_menu(&mut g, state, sel);
+    }
     // files being dragged: their name beside the pointer
     if let (Some(label), Some(s)) = (state.drag_label(), state.screens.get(si)) {
         let p = state.pointer_loc - s.origin.to_f64();
@@ -1743,6 +1746,28 @@ fn overview(g: &mut Grid, state: &Nan, o: &crate::overview::Overview) {
 }
 
 // ── screenshot region selection ──
+
+/// What to record: screen, region, window; and the sound.
+fn record_menu(g: &mut Grid, state: &Nan, sel: usize) {
+    let t = crate::i18n::t;
+    let Some(r) = crate::ui::open(g, 44, crate::record::MENU.len() as i32 + 7, 30, 8, "screen recording", RED) else {
+        return;
+    };
+    let (left, right) = (r.x + 3, r.x + r.w - 3);
+    let audio = state.record_audio();
+    let sound = format!("{}: {}", t("sound"), t(match audio {
+        "mic" => "microphone",
+        "off" => "none",
+        _ => "desktop",
+    }));
+    let rows: Vec<String> = crate::record::MENU.iter().enumerate().map(|(i, m)| format!("{}  {}", i + 1, t(m))).chain([format!("a  {sound}")]).collect();
+    for (i, row) in rows.iter().enumerate() {
+        let y = r.y + 2 + i as i32 + (i == crate::record::MENU.len()) as i32;
+        let (fg, bg) = crate::ui::row(g, r, y, i == sel);
+        g.text(left, y, row, fg, bg, right);
+    }
+    crate::ui::hint(g, r, " enter start  a sound  esc ");
+}
 
 fn shot_select(g: &mut Grid, state: &Nan, si: usize) {
     match state.shot_rect_cells(si) {

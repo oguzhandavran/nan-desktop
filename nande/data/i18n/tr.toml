@@ -883,3 +883,8 @@
 "floating" = "yüzen"
 "on every workspace" = "her çalışma alanında"
 "a add  1-9 ws  0 none  f float  F full  s sticky  z size  t title  e app  d del  esc" = "a ekle  1-9 alan  0 yok  f yüzen  F tam  s yapışkan  z boyut  t başlık  e uygulama  d sil  esc"
+"whole screen" = "tüm ekran"
+"region (drag)" = "bölge (sürükle)"
+"focused window" = "odaktaki pencere"
+"microphone" = "mikrofon"
+" enter start  a sound  esc " = " enter başlat  a ses  esc "

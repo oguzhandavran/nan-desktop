@@ -883,3 +883,8 @@
 "floating" = "schwebend"
 "on every workspace" = "auf jeder Arbeitsfläche"
 "a add  1-9 ws  0 none  f float  F full  s sticky  z size  t title  e app  d del  esc" = "a neu  1-9 fläche  0 keine  f schwebend  F voll  s klebend  z größe  t titel  e app  d löschen  esc"
+"whole screen" = "ganzer Bildschirm"
+"region (drag)" = "Bereich (ziehen)"
+"focused window" = "fokussiertes Fenster"
+"microphone" = "Mikrofon"
+" enter start  a sound  esc " = " enter start  a ton  esc "

@@ -292,6 +292,8 @@ pub struct Nan {
     pub mru: Vec<Window>,
     pub switcher: Option<crate::switcher::Switcher>,
     pub recording: Option<crate::record::Recording>,
+    /// The "what to record" menu: the chosen row.
+    pub record_menu: Option<usize>,
     /// Polkit password dialogs, the first one is shown.
     pub polkit: Vec<crate::polkit::Dialog>,
     pub polkit_tx: Option<smithay::reexports::calloop::channel::Sender<crate::polkit::Event>>,
@@ -532,6 +534,7 @@ impl Nan {
             mru: Vec::new(),
             switcher: None,
             recording: None,
+            record_menu: None,
             polkit: Vec::new(),
             polkit_tx: None,
             dbus_inhibits: Default::default(),

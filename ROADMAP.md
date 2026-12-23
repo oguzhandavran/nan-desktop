@@ -104,7 +104,7 @@ istenen (EN 301 549, Section 508) kısmı:
 - [ ] **P2** Global arama (başlatıcıdan): dosya içerikleri (yerel dizin), ayarlar sayfaları, hesap makinesi
   ve birim çevirme, pencereler; eklenti arayüzü
 - [x] **P2** Pencere kuralları arayüzü (ayarlar içinden): uygulama → çalışma alanı, yüzen, boyut
-- [ ] **P2** Ekran kaydı arayüzü: bölge / pencere, ses (PipeWire), süre sayacı, bar göstergesi
+- [x] **P2** Ekran kaydı arayüzü: bölge / pencere, ses (PipeWire), süre sayacı, bar göstergesi
 - [ ] **P3** Pencere gruplama (sekmeli kaplar) ve kaydırmalı (scrolling) yerleşim seçeneği
 - [ ] **P3** Masaüstü widget'ları (saat, takvim, sistem durumu) arka plan katmanında
 

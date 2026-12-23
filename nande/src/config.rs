@@ -158,6 +158,8 @@ pub struct General {
     /// Matched against the app name, case ignored.
     pub notify_block: Vec<String>,
     pub notify_quiet: Vec<String>,
+    /// Sound in screen recordings: "desktop" (default), "mic" or "off".
+    pub record_audio: Option<String>,
     /// GTK and Qt apps in NaNDE's colours (adds an import to gtk.css).
     pub theme_apps: bool,
     /// Short character wipes on workspace switches (default on).

@@ -127,6 +127,8 @@ pub enum Action {
     Calendar,
     /// A key typed while the calendar is open.
     CalendarKey(Keysym, Option<char>),
+    /// A key in the "what to record" menu.
+    RecordKey(Keysym, Option<char>),
     /// A key while writing a reply to a notification.
     ReplyKey(Keysym, Option<char>),
     Reminders,
@@ -921,6 +923,14 @@ impl Nan {
                         FilterResult::Intercept(Action::Focus(0))
                     };
                 }
+                if state.record_menu.is_some() && !state.locked() && !matches!(bound, Some(Action::Record)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::RecordKey(typed, typed.key_char()))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
                 // writing a reply to a notification: every key goes there
                 if state.reply.is_some() && !state.locked() {
                     let typed = handle.modified_sym();
@@ -1224,6 +1234,10 @@ impl Nan {
             }
             Action::Record => {
                 self.toggle_recording();
+                return;
+            }
+            Action::RecordKey(sym, ch) => {
+                self.record_menu_key(sym, ch);
                 return;
             }
             Action::Switcher(back) => {

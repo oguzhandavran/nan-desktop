@@ -33,6 +33,7 @@
 # dnd_to = "07:00"
 # notify_block = ["spammy"]    # these apps' notifications are dropped
 # notify_quiet = ["updates"]   # these only go to the history, no toast
+# record_audio = "desktop"     # sound in screen recordings: desktop, mic or off
 # drawer_left = false          # the side drawers (mod+shift+a, mod+shift+d); they
 # drawer_right = false         # push the windows in
 # drawer_root = "~/notes"      # the left drawer's file tree (default home)
