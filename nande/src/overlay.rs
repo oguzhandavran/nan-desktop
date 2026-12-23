@@ -708,7 +708,9 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
     let past_end = |ln: usize| sels.iter().any(|&((r0, _), (r1, _))| ln >= r0 && ln < r1);
     let find = (!e.find.is_empty()).then(|| e.find.to_lowercase());
     let lang = crate::syntax::detect(&e.path, e.lines.first().map(String::as_str).unwrap_or(""));
-    let mut carry = lang.map(|l| crate::syntax::carry_at(l, &e.lines, view_top)).unwrap_or_default();
+    // Rust and Python: tree-sitter; the rest: the line scanner
+    let parsed = crate::treesit::cached(&e.path, &e.lines);
+    let mut carry = if parsed.is_some() { Default::default() } else { lang.map(|l| crate::syntax::carry_at(l, &e.lines, view_top)).unwrap_or_default() };
     // a display column of a line to (screen row within the line, x), if shown
     let place = |col: usize| -> Option<(usize, usize)> {
         if e.wrap {
@@ -737,13 +739,14 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
                 }
             }
         }
-        let kinds = match lang {
-            Some(l) => {
+        let kinds = match (&parsed, lang) {
+            (Some(t), _) => t.get(ln).cloned().unwrap_or_default(),
+            (None, Some(l)) => {
                 let (k, c) = crate::syntax::line(l, line, carry);
                 carry = c;
                 k
             }
-            None => Vec::new(),
+            (None, None) => Vec::new(),
         };
         // what the language server marks on this line
         let line_diags: Vec<&crate::editor::lsp::Diag> = e.diags.iter().filter(|d| d.line <= ln && d.end_line >= ln).collect();

@@ -35,6 +35,7 @@ mod theme;
 mod tasks;
 mod sysmon;
 mod tags;
+mod treesit;
 mod apps;
 mod disktool;
 mod archive;
