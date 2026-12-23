@@ -1,0 +1,16 @@
+{
+  "frame_ms_max": 65.004,
+  "frame_ms_mean": 10.826,
+  "frame_ms_p50": 8.81,
+  "frame_ms_p95": 26.111,
+  "frame_ms_p99": 46.235,
+  "frames": 508,
+  "idle_cpu_pct": 123.87,
+  "idle_rss_mb": 477.6,
+  "key_ms_p50": 7.197,
+  "latency_lost": 0,
+  "latency_ms_max": 40.279,
+  "latency_ms_p50": 23.95,
+  "latency_ms_p95": 34.249,
+  "rss_mb": 478.2
+}

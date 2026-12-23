@@ -1,0 +1,24 @@
+# The input latency probe for tools/bench.py: a Wayland client that presses
+# a key on itself through zwp_virtual_keyboard_v1, repaints when the key
+# arrives and reads the frame's presentation time (wp_presentation).
+[package]
+name = "nan-bench"
+version = "0.2.0"
+edition = "2021"
+description = "NaN desktop's key-to-screen latency probe (tools/bench.py)"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "nan-probe"
+path = "src/main.rs"
+
+[dependencies]
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+xkbcommon = "0.8"
+libc = "0.2"
+
+[lints]
+workspace = true

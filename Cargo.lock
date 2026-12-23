@@ -1453,6 +1453,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nan-bench"
+version = "0.2.0"
+dependencies = [
+ "libc",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-misc",
+ "xkbcommon 0.8.0",
+]
+
+[[package]]
 name = "nande"
 version = "0.2.0"
 dependencies = [
@@ -3000,6 +3011,7 @@ checksum = "6e9567599ef23e09b8dad6e429e5738d4509dfc46b3b21f32841a304d16b29c8"
 dependencies = [
  "bitflags 2.13.2",
  "wayland-backend",
+ "wayland-client",
  "wayland-protocols",
  "wayland-scanner",
  "wayland-server",

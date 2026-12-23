@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["nandm", "nande", "nanterm"]
+members = ["nandm", "nande", "nanterm", "tools/bench"]
 # cargo-fuzz targets: their own workspace (nightly), see fuzz/Cargo.toml
 exclude = ["fuzz"]
 
