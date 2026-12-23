@@ -199,6 +199,8 @@ pub struct General {
     pub drawer_width: Option<i32>,
     /// The file manager's find may look inside files ("text): off unless true.
     pub content_search: Option<bool>,
+    /// The editor talks to language servers (rust-analyzer, pyright) when installed; false turns it off.
+    pub lsp: Option<bool>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]

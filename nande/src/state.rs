@@ -269,6 +269,8 @@ pub struct Nan {
     pub editor: Option<crate::editor::Editor>,
     /// the other open files: tabs before the shown one, then after it
     pub editor_tabs: Vec<crate::editor::Editor>,
+    /// language servers for the editor's files
+    pub lsp: crate::editor::lsp::Servers,
     /// where the shown file sits among the tabs
     pub editor_pos: usize,
     /// The picture viewer, full screen over everything.
@@ -519,6 +521,7 @@ impl Nan {
             files: None,
             editor: None,
             editor_tabs: Vec::new(),
+            lsp: Default::default(),
             editor_pos: 0,
             image_view: None,
             tasks: None,

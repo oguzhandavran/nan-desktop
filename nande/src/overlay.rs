@@ -745,6 +745,11 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
             }
             None => Vec::new(),
         };
+        // what the language server marks on this line
+        let line_diags: Vec<&crate::editor::lsp::Diag> = e.diags.iter().filter(|d| d.line <= ln && d.end_line >= ln).collect();
+        if let Some(worst) = line_diags.iter().map(|d| d.severity).min().filter(|s| *s <= 2) {
+            g.put(tx + gutter - 1, y, '●', if worst == 1 { RED } else { ORANGE_C });
+        }
         // trailing blanks, shown when whitespace is
         let trail = line.trim_end_matches([' ', '\t']).chars().count();
         let mut d = 0usize;
@@ -772,6 +777,7 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
             };
             let selected = in_sel((ln, ci));
             let marked = marks.iter().any(|(a, b)| ci >= *a && ci < *b);
+            let flagged = line_diags.iter().filter(|d| d.covers(ln, ci)).map(|d| d.severity).min();
             for k in 0..w {
                 let ws = e.show_ws && (ch == ' ' || ch == '\t');
                 let glyph = match ch {
@@ -787,6 +793,9 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
                     put(g, d + k, glyph, BG, Some(crate::desktop::YELLOW));
                 } else if e.show_ws && ci >= trail {
                     put(g, d + k, glyph, BG, Some(RED));
+                } else if let Some(sev) = flagged.filter(|s| *s <= 2) {
+                    // errors and warnings: the text on a dark red or amber ground
+                    put(g, d + k, glyph, fg, Some(if sev == 1 { [0x5a, 0x14, 0x14] } else { [0x4a, 0x38, 0x08] }));
                 } else {
                     put(g, d + k, glyph, fg, None);
                 }
@@ -848,6 +857,24 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
     if let Some((cy, x)) = cursor_at.filter(|(cy, _)| *cy < bottom) {
         let under = g.at(x, cy);
         g.put_bg(x, cy, if under == '\0' { ' ' } else { under }, BG, ACCENT);
+        // the completion list under the cursor (above it near the bottom)
+        if let Some(c) = &e.completion {
+            let n = c.items.len().min(8) as i32;
+            let first = crate::ui::scroll(c.items.len(), n as usize, c.sel);
+            let w = c.items.iter().map(|i| i.0.chars().count() + if i.2.is_empty() { 0 } else { i.2.chars().count() + 2 }).max().unwrap_or(10).clamp(12, 60) as i32 + 2;
+            let px = x.min(right - w).max(r.x + 1);
+            let py = if cy + 1 + n < bottom { cy + 1 } else { (cy - n).max(top) };
+            for (k, item) in c.items.iter().enumerate().skip(first).take(n as usize) {
+                let yy = py + (k - first) as i32;
+                let sel = k == c.sel;
+                let (fg, bg) = if sel { (BG, ACCENT) } else { (FG, LINE_C) };
+                g.fill(CellRect::new(px, yy, w, 1), ' ', fg, bg);
+                let ex = g.text(px + 1, yy, &item.0, fg, Some(bg), px + w - 1);
+                if !item.2.is_empty() {
+                    g.text(ex + 2, yy, &item.2, if sel { BG } else { MID }, Some(bg), px + w - 1);
+                }
+            }
+        }
     }
 
     // the bottom line: a prompt, a message, or the keys
@@ -894,8 +921,13 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
             Some((m, bad)) => {
                 g.text(r.x + 3, by, crate::i18n::t(m), if *bad { RED } else { ACCENT }, None, right);
             }
+            // the cursor on a marked line: what the server says about it
+            None if e.diags.iter().any(|d| d.line == e.cur.0) => {
+                let d = e.diags.iter().filter(|d| d.line == e.cur.0).min_by_key(|d| d.severity).unwrap();
+                g.text(r.x + 3, by, &d.message, if d.severity == 1 { RED } else { ORANGE_C }, None, right);
+            }
             None => {
-                g.text(r.x + 3, by, crate::i18n::t("ctrl+s save  ctrl+z/y undo/redo  ctrl+f find  ctrl+h replace  ctrl+d next match  F9 fold  ctrl+g line  ctrl+o open  ctrl+r recent  esc close"), MID, None, right);
+                g.text(r.x + 3, by, crate::i18n::t("ctrl+s save  ctrl+z/y undo/redo  ctrl+f find  ctrl+h replace  ctrl+d next match  F9 fold  ctrl+g line  ctrl+o open  ctrl+r recent  ctrl+space complete  F12 definition  esc close"), MID, None, right);
             }
         },
     }
