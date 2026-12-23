@@ -2704,7 +2704,12 @@ fn osk(g: &mut Grid, o: &crate::osk::Osk) {
             for x in x0..x0 + w {
                 g.put_bg(x, y + 1, '▀', bg, BG);
             }
-            let label = if key.kind == Kind::Shift && o.caps { "caps".to_string() } else { crate::i18n::t(&o.label(key)).to_string() };
+            // only words are translated: a letter is what the key types ("h" is not the hour)
+            let label = match (key.kind == Kind::Shift && o.caps, o.label(key)) {
+                (true, _) => crate::i18n::t("caps").to_string(),
+                (false, l) if l.chars().count() > 1 => crate::i18n::t(&l).to_string(),
+                (false, l) => l,
+            };
             let lw = label.chars().count() as i32;
             g.text(x0 + ((w - lw) / 2).max(0), y, &label, fg, Some(bg), x0 + w);
             hits.push((CellRect::new(x0, y, w, 2), ri, i));
