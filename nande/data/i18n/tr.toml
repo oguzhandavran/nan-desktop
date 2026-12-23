@@ -1024,3 +1024,5 @@
 " enter finish  ← back " = " enter bitir  ← geri "
 "this removes {}'s files for good: type the login name to go on: " = "bu, {} hesabının dosyalarını kalıcı olarak siler: devam etmek için oturum adını yaz: "
 "the name did not match: nothing was deleted" = "ad eşleşmedi: hiçbir şey silinmedi"
+"temperature" = "sıcaklık"
+"month and system widgets" = "ay ve sistem widget'ları"

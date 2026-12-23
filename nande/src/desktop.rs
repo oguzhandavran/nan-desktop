@@ -554,7 +554,68 @@ fn clock_panel_rect(state: &Nan, cols: i32, rows: i32, left: i32) -> Option<Cell
 }
 
 /// `cols`: the room's right edge (the right drawer is past it).
+/// The widgets in the empty workspace's lower right corner: the month, and
+/// the system's state (cpu, memory, disk, battery, uptime). Only where they
+/// keep clear of the clock and the passage card.
+fn desk_widgets(g: &mut Grid, state: &Nan, left: i32, cols: i32) {
+    if state.config.general.desk_widgets == Some(false) {
+        return;
+    }
+    const W: i32 = 26;
+    let x = cols - W - 2;
+    let clear = clock_area(state, cols, g.rows, left).is_none_or(|a| x > a.x + a.w + 1);
+    if !clear || x <= left + 1 {
+        return;
+    }
+    let t = crate::i18n::t;
+    let s = &state.stats;
+    let gib = |b: u64| b as f64 / 1_073_741_824.0;
+    let mut lines: Vec<(String, String)> = vec![
+        (t("cpu").into(), format!("{:>3.0}%", s.cpu * 100.0)),
+        (t("memory").into(), format!("{:.1}/{:.0}G", gib(s.mem_used), gib(s.mem_total))),
+        (t("disk").into(), format!("{:.0}/{:.0}G", gib(s.disk_used), gib(s.disk_total))),
+    ];
+    if let Some((pct, st)) = &s.battery {
+        lines.push((t("battery").into(), format!("{pct}% {}", t(st.as_str()))));
+    }
+    if let Some(c) = s.temp_c {
+        lines.push((t("temperature").into(), format!("{c:.0}°C")));
+    }
+    lines.push((t("uptime").into(), format!("{}h {:02}m", s.uptime_s / 3600, s.uptime_s / 60 % 60)));
+    let sh = lines.len() as i32 + 2;
+    let month = crate::drawers::month(crate::clock::now().date_naive());
+    let mh = month.len() as i32 + 2;
+    let mut y = g.rows - 2 - sh;
+    if y < 3 {
+        return;
+    }
+    let r = CellRect::new(x, y, W, sh);
+    g.fill(r, ' ', FG, BG);
+    g.frame(r, Line::Single, LINE);
+    g.text(x + 2, y, &format!(" {} ", t("system")), SUBTLE, None, x + W - 2);
+    for (k, (label, value)) in lines.iter().enumerate() {
+        let ly = y + 1 + k as i32;
+        g.text(x + 2, ly, label, FAINT, None, x + W - 2);
+        let vx = x + W - 2 - value.chars().count() as i32;
+        g.text(vx, ly, value, TEXT, None, x + W - 1);
+    }
+    y -= mh + 1;
+    if y < 3 {
+        return;
+    }
+    let r = CellRect::new(x, y, W, mh);
+    g.fill(r, ' ', FG, BG);
+    g.frame(r, Line::Single, LINE);
+    for (k, row) in month.iter().enumerate() {
+        let mut cx = x + 3;
+        for (text, fg, bg) in row {
+            cx = g.text(cx, y + 1 + k as i32, text, *fg, *bg, x + W - 1);
+        }
+    }
+}
+
 fn empty_workspace(g: &mut Grid, state: &Nan, ws: usize, left: i32, cols: i32) {
+    desk_widgets(g, state, left, cols);
     if let (Some(r), Some(e)) = (daily_rect(state, cols, g.rows, left), daily_today(state)) {
         daily_card(g, r, e);
     }

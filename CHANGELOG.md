@@ -10,6 +10,7 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- Masaüstü widget'ları: boş çalışma alanının sağ alt köşesinde ay takvimi ve sistem durumu (işlemci, bellek, disk, pil, sıcaklık, çalışma süresi); saatle ve pasaj kartıyla çakışırsa gizlenir. Ayarlar → masaüstü, `desk_widgets`.
 - nanterm: bağlı harfler (`ligatures = false` ya da `NANTERM_LIGATURES=0` kapatır), renkli emoji, `font_fallback` listesi; kitty grafiklerinde dosyadan, geçici dosyadan ve paylaşılan bellekten aktarım, zlib, resim numaraları ve animasyon (`kitten icat` GIF oynatır).
 - NaNDE: ilk açılışta beş sayfalık tanıtım turu (`nande msg tour` yeniden açar); `nande msg perf` kare sürelerini verir; iç içe oturum saniyede 60 kareyle sınırlı.
 - Araçlar ve CI: `tools/bench.py` + `nan-probe` (kare süresi, tuştan ekrana gecikme, boşta CPU, bellek; temel değere göre), `tools/clients.py` (gerçek GTK, Qt, terminal, Firefox, XWayland istemcileri), cargo-llvm-cov kapsam raporu. Çevrim içi kılavuz: `docs/manual/` (mdBook).

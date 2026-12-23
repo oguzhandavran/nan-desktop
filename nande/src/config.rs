@@ -167,6 +167,8 @@ pub struct General {
     /// The clock panel on an empty desktop: open (default) or folded to one
     /// line; a click on it switches.
     pub desk_clock: Option<bool>,
+    /// The month and the system's state in the empty workspace's corner.
+    pub desk_widgets: Option<bool>,
     /// The day's passage from a book of daily readings, under the clock and
     /// in the calendar (default on when the book is there).
     pub daily: Option<bool>,

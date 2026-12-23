@@ -117,6 +117,7 @@ pub const ITEMS: &[Item] = &[
     it("desktop", "desktop folder", "general.desk", Kind::Choice(&["tree", "graph", "off"], 0), ""),
     it("desktop", "keep windows off it", "general.desk_pin", Kind::Bool(false), ""),
     it("desktop", "clock panel", "general.desk_clock", Kind::Bool(true), ""),
+    it("desktop", "month and system widgets", "general.desk_widgets", Kind::Bool(true), ""),
     it("desktop", "passage card", "general.daily_card", Kind::Bool(true), ""),
     it("desktop", "left drawer", "general.drawer_left", Kind::Bool(false), ""),
     it("desktop", "right drawer", "general.drawer_right", Kind::Bool(false), ""),

@@ -634,7 +634,7 @@ fn day_label(day: NaiveDate, today: NaiveDate) -> String {
 }
 
 /// The month of `today` as rows: its name, the weekdays, the weeks; today lit.
-fn month(today: NaiveDate) -> Vec<Vec<(String, Rgb, Option<Rgb>)>> {
+pub(crate) fn month(today: NaiveDate) -> Vec<Vec<(String, Rgb, Option<Rgb>)>> {
     let mut out = Vec::new();
     let Some(first) = today.with_day(1) else { return out };
     let title = crate::i18n::date(&first.format("%B %Y").to_string()).to_lowercase();

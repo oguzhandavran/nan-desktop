@@ -1024,3 +1024,5 @@
 " enter finish  ← back " = " enter terminar  ← atrás "
 "this removes {}'s files for good: type the login name to go on: " = "esto borra para siempre los archivos de {}: escribe el nombre de usuario para seguir: "
 "the name did not match: nothing was deleted" = "el nombre no coincide: no se borró nada"
+"temperature" = "temperatura"
+"month and system widgets" = "widgets de mes y sistema"
