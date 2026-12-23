@@ -1,5 +1,7 @@
 //! The task manager (ctrl+shift+escape): processes from /proc with their CPU
-//! and memory use, sorted and filtered, and a way to end one.
+//! and memory use, sorted and filtered, and a way to end one. Tab moves to
+//! the system monitor's other views: the process tree, the GPU, and disk and
+//! network history (see sysmon.rs).
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -11,6 +13,7 @@ use crate::state::Nan;
 #[derive(Clone, Debug)]
 pub struct Proc {
     pub pid: i32,
+    pub ppid: i32,
     pub name: String,
     pub cmd: String,
     pub user: String,
@@ -26,8 +29,31 @@ pub enum Sort {
     Name,
 }
 
+/// What the panel shows below the summary.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum View {
+    Procs,
+    Tree,
+    Gpu,
+    Io,
+}
+
+impl View {
+    pub const ALL: [View; 4] = [View::Procs, View::Tree, View::Gpu, View::Io];
+    pub fn label(self) -> &'static str {
+        match self {
+            View::Procs => "processes",
+            View::Tree => "tree",
+            View::Gpu => "gpu",
+            View::Io => "disk & network",
+        }
+    }
+}
+
 pub struct Tasks {
     pub procs: Vec<Proc>,
+    pub view: View,
+    pub monitor: crate::sysmon::Monitor,
     pub sel: usize,
     pub sort: Sort,
     pub filter: String,
@@ -99,6 +125,8 @@ impl Tasks {
         let my_uid = std::fs::metadata("/proc/self").map(|m| std::os::unix::fs::MetadataExt::uid(&m)).unwrap_or(0);
         let mut t = Tasks {
             procs: Vec::new(),
+            view: View::Procs,
+            monitor: crate::sysmon::Monitor::new(),
             sel: 0,
             sort: Sort::Cpu,
             filter: String::new(),
@@ -145,6 +173,7 @@ impl Tasks {
                 if rest.len() < 22 {
                     continue;
                 }
+                let ppid = rest[1].parse::<i32>().unwrap_or(0);
                 let ticks = rest[11].parse::<u64>().unwrap_or(0) + rest[12].parse::<u64>().unwrap_or(0);
                 let rss = rest[21].parse::<u64>().unwrap_or(0) * page;
                 let uid = std::fs::metadata(format!("/proc/{pid}")).map(|m| std::os::unix::fs::MetadataExt::uid(&m)).unwrap_or(0);
@@ -162,7 +191,7 @@ impl Tasks {
                     .filter(|c| !c.is_empty())
                     .unwrap_or_else(|| format!("[{name}]"));
                 let user = self.users.get(&uid).cloned().unwrap_or_else(|| uid.to_string());
-                procs.push(Proc { pid, name, cmd, user, cpu, mem: rss });
+                procs.push(Proc { pid, ppid, name, cmd, user, cpu, mem: rss });
             }
         }
         self.last = seen;
@@ -192,6 +221,7 @@ impl Tasks {
             }
         }
         self.procs = procs;
+        self.monitor.sample();
         self.resort();
         if let Some(pid) = keep {
             if let Some(i) = self.shown().iter().position(|p| p.pid == pid) {
@@ -213,18 +243,65 @@ impl Tasks {
         }
     }
 
-    /// The processes after the filter.
+    /// The processes after the filter (in tree order in the tree view).
     pub fn shown(&self) -> Vec<&Proc> {
-        let f = self.filter.to_lowercase();
-        self.procs
-            .iter()
-            .filter(|p| f.is_empty() || p.name.to_lowercase().contains(&f) || p.cmd.to_lowercase().contains(&f) || p.pid.to_string() == f)
-            .collect()
+        self.rows().into_iter().map(|r| r.0).collect()
     }
 
-    fn selected(&self) -> Option<Proc> {
+    /// The processes after the filter, each with its tree prefix ("" unless
+    /// the tree view is on). The GPU view lists those using the GPU.
+    pub fn rows(&self) -> Vec<(&Proc, String)> {
+        let f = self.filter.to_lowercase();
+        let list: Vec<&Proc> = self
+            .procs
+            .iter()
+            .filter(|p| f.is_empty() || p.name.to_lowercase().contains(&f) || p.cmd.to_lowercase().contains(&f) || p.pid.to_string() == f)
+            .filter(|p| self.view != View::Gpu || self.monitor.gpu_procs.contains_key(&p.pid))
+            .collect();
+        if self.view != View::Tree {
+            return list.into_iter().map(|p| (p, String::new())).collect();
+        }
+        tree(&list)
+    }
+
+    pub fn selected(&self) -> Option<Proc> {
         self.shown().get(self.sel).map(|p| (*p).clone())
     }
+}
+
+/// Processes in tree order (children under their parent, in the list's own
+/// order), each with its branch drawing. A process whose parent is not in
+/// the list is a root.
+pub fn tree<'a>(list: &[&'a Proc]) -> Vec<(&'a Proc, String)> {
+    let present: std::collections::HashSet<i32> = list.iter().map(|p| p.pid).collect();
+    let mut kids: HashMap<i32, Vec<&'a Proc>> = HashMap::new();
+    let mut roots = Vec::new();
+    for p in list {
+        if p.ppid != p.pid && present.contains(&p.ppid) {
+            kids.entry(p.ppid).or_default().push(p);
+        } else {
+            roots.push(*p);
+        }
+    }
+    let mut out = Vec::new();
+    // (process, prefix for its children, its own branch)
+    let mut stack: Vec<(&'a Proc, String, String)> = roots.into_iter().rev().map(|p| (p, String::new(), String::new())).collect();
+    while let Some((p, indent, branch)) = stack.pop() {
+        out.push((p, branch));
+        if out.len() > list.len() {
+            break; // a loop in the parents: cannot happen, but never spin
+        }
+        if let Some(ch) = kids.get(&p.pid) {
+            let n = ch.len();
+            for (i, c) in ch.iter().enumerate().rev() {
+                let last = i + 1 == n;
+                let branch = format!("{indent}{}", if last { "└─" } else { "├─" });
+                let below = format!("{indent}{}", if last { "  " } else { "│ " });
+                stack.push((c, below, branch));
+            }
+        }
+    }
+    out
 }
 
 impl Nan {
@@ -317,7 +394,19 @@ impl Nan {
         }
         let n = t.shown().len();
         let mv = |sel: usize, d: isize| (sel as isize + d).clamp(0, n.saturating_sub(1) as isize) as usize;
+        let view = |v: View, d: isize| {
+            let i = View::ALL.iter().position(|x| *x == v).unwrap_or(0) as isize;
+            View::ALL[(i + d).rem_euclid(View::ALL.len() as isize) as usize]
+        };
         match sym {
+            Keysym::Tab => {
+                t.view = view(t.view, 1);
+                t.sel = 0;
+            }
+            Keysym::ISO_Left_Tab => {
+                t.view = view(t.view, -1);
+                t.sel = 0;
+            }
             Keysym::Escape if !t.filter.is_empty() => t.filter.clear(),
             Keysym::Escape | Keysym::q => self.tasks = None,
             Keysym::Up | Keysym::k => t.sel = mv(t.sel, -1),
@@ -334,6 +423,14 @@ impl Nan {
             }
             _ => match ch {
                 Some('/') => t.typing = true,
+                Some(c @ '1'..='4') => {
+                    t.view = View::ALL[c as usize - '1' as usize];
+                    t.sel = 0;
+                }
+                Some('t') => {
+                    t.view = if t.view == View::Tree { View::Procs } else { View::Tree };
+                    t.sel = 0;
+                }
                 Some('c') => t.sort = Sort::Cpu,
                 Some('m') => t.sort = Sort::Mem,
                 Some('p') => t.sort = Sort::Pid,
@@ -360,5 +457,30 @@ impl Nan {
         if let Some(t) = self.tasks.as_mut() {
             t.resort();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(pid: i32, ppid: i32, name: &str) -> Proc {
+        Proc { pid, ppid, name: name.into(), cmd: name.into(), user: "u".into(), cpu: 0.0, mem: 0 }
+    }
+
+    #[test]
+    fn tree_order_and_branches() {
+        let all = [p(1, 0, "init"), p(5, 1, "shell"), p(9, 5, "vim"), p(7, 1, "daemon"), p(42, 3, "orphan")];
+        let list: Vec<&Proc> = all.iter().collect();
+        let rows = tree(&list);
+        let got: Vec<(i32, &str)> = rows.iter().map(|(p, b)| (p.pid, b.as_str())).collect();
+        assert_eq!(got, vec![(1, ""), (5, "├─"), (9, "│ └─"), (7, "└─"), (42, "")]);
+    }
+
+    #[test]
+    fn tree_survives_a_self_parent() {
+        let all = [p(1, 1, "a"), p(2, 1, "b")];
+        let list: Vec<&Proc> = all.iter().collect();
+        assert_eq!(tree(&list).len(), 2);
     }
 }

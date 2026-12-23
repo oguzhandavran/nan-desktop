@@ -11,6 +11,7 @@ use crate::grid::CellRect;
 use crate::state::Nan;
 
 mod fold;
+pub mod lsp;
 mod multi;
 pub use multi::Caret;
 
@@ -93,6 +94,10 @@ pub struct Editor {
     pub extra: Vec<Caret>,
     /// folded blocks: the line that stays and the last one hidden
     pub folds: Vec<(usize, usize)>,
+    /// what the language server says is wrong
+    pub diags: Vec<lsp::Diag>,
+    /// the completion list (ctrl+space)
+    pub completion: Option<lsp::Completion>,
 }
 
 /// Display width of the first `col` chars of a line (tabs to the next stop).
@@ -193,6 +198,8 @@ impl Editor {
             show_ws: false,
             extra: Vec::new(),
             folds: Vec::new(),
+            diags: Vec::new(),
+            completion: None,
         }
     }
 
@@ -489,6 +496,30 @@ impl Editor {
     }
 
     /// Move the cursor; shift keeps a selection going.
+    /// Put the cursor at (line, char column), clamped; no selection.
+    pub fn jump(&mut self, (r, c): Pos) {
+        let r = r.min(self.lines.len() - 1);
+        let c = c.min(len(&self.lines[r]));
+        self.extra.clear();
+        self.go((r, c), false, false);
+        self.reveal();
+    }
+
+    /// The word characters right before the cursor (what completion replaces).
+    pub fn word_before(&self) -> String {
+        let line = &self.lines[self.cur.0];
+        let before: Vec<char> = line.chars().take(self.cur.1).collect();
+        let start = before.iter().rposition(|c| !is_word(*c)).map_or(0, |i| i + 1);
+        before[start..].iter().collect()
+    }
+
+    /// Put a completion in: the word before the cursor becomes `text`.
+    pub fn complete_with(&mut self, text: &str) {
+        let n = self.word_before().chars().count();
+        self.anchor = Some((self.cur.0, self.cur.1 - n));
+        self.insert(text);
+    }
+
     fn go(&mut self, to: Pos, select: bool, keep_want: bool) {
         if select {
             self.anchor.get_or_insert(self.cur);
@@ -1314,6 +1345,58 @@ impl Nan {
                 return;
             }
         }
+        // the completion list takes the keys that pick from it
+        if let Some(c) = e.completion.as_mut() {
+            match sym {
+                Keysym::Up => {
+                    c.sel = c.sel.saturating_sub(1);
+                    return;
+                }
+                Keysym::Down => {
+                    c.sel = (c.sel + 1).min(c.items.len().saturating_sub(1));
+                    return;
+                }
+                Keysym::Return | Keysym::KP_Enter | Keysym::Tab => {
+                    let text = c.items.get(c.sel).map(|i| i.1.clone());
+                    e.completion = None;
+                    if let Some(t) = text {
+                        e.complete_with(&t);
+                        let (rows, cols) = (e.rows.get(), e.cols.get());
+                        e.follow(rows, cols);
+                    }
+                    return;
+                }
+                Keysym::Escape => {
+                    e.completion = None;
+                    return;
+                }
+                _ => {}
+            }
+        }
+        // ctrl+space: completion; F12: go to the definition
+        if e.prompt.is_none() && ((ctrl && sym == Keysym::space) || sym == Keysym::F12) {
+            let (path, line, col) = (e.path.clone(), e.cur.0, e.cur.1);
+            let utf16 = lsp::to_utf16(&e.lines[line], col);
+            let text = e.text();
+            let dirty = e.dirty;
+            let on = self.config.general.lsp != Some(false);
+            match self.lsp.for_file(&path).filter(|_| on) {
+                Some(c) => {
+                    c.sync(&path, &text, dirty);
+                    if sym == Keysym::F12 {
+                        c.definition(&path, line, utf16);
+                    } else {
+                        c.complete(&path, line, utf16);
+                    }
+                }
+                None => {
+                    if let Some(e) = self.editor.as_mut() {
+                        e.message = Some((crate::i18n::t("no language server for this file").into(), true));
+                    }
+                }
+            }
+            return;
+        }
         if !(ctrl && matches!(sym, Keysym::s)) {
             e.message = None;
         }
@@ -1325,6 +1408,22 @@ impl Nan {
             e.follow(rows, cols);
         }
         let open = e.open_request.take();
+        // typing on narrows the completion list; anything else closes it
+        if e.completion.is_some() {
+            let word = e.word_before();
+            let typing = ch.is_some_and(|c| c.is_alphanumeric() || c == '_') || sym == Keysym::BackSpace;
+            if typing && !word.is_empty() {
+                let c = e.completion.as_mut().unwrap();
+                let low = word.to_lowercase();
+                c.items.retain(|i| i.0.to_lowercase().starts_with(&low));
+                c.sel = 0;
+                if c.items.is_empty() {
+                    e.completion = None;
+                }
+            } else {
+                e.completion = None;
+            }
+        }
         if !keep {
             // closed on purpose: unsaved text was thrown away by choice
             if let Some(mut e) = self.editor.take() {
@@ -1368,6 +1467,74 @@ impl Nan {
     pub fn editor_tick(&mut self) {
         for e in self.editor.iter_mut().chain(self.editor_tabs.iter_mut()) {
             e.recovery_tick();
+        }
+        self.lsp_tick();
+    }
+
+    /// Keep the language servers up to date with the open files, and take
+    /// in what they sent: diagnostics, completions, definitions.
+    fn lsp_tick(&mut self) {
+        if self.config.general.lsp == Some(false) {
+            self.lsp.clients.clear();
+            return;
+        }
+        let open: Vec<PathBuf> = self.editor.iter().chain(self.editor_tabs.iter()).map(|e| e.path.clone()).collect();
+        // files closed in the editor; servers with nothing open end
+        for c in self.lsp.clients.iter_mut() {
+            let gone: Vec<PathBuf> = c.open_docs().into_iter().filter(|p| !open.contains(p)).collect();
+            for p in gone {
+                c.close(&p);
+                c.diags.remove(&p);
+            }
+        }
+        self.lsp.clients.retain(|c| c.has_docs() && !c.dead);
+        if open.is_empty() {
+            return;
+        }
+        let Self { editor, editor_tabs, lsp, .. } = self;
+        let mut answers = Vec::new();
+        for e in editor.iter_mut().chain(editor_tabs.iter_mut()) {
+            let Some(c) = lsp.for_file(&e.path) else { continue };
+            c.sync(&e.path, &e.text(), e.dirty);
+            c.pump();
+            e.diags = c.diagnostics(&e.path, &e.lines);
+            answers.append(&mut c.answers);
+        }
+        for a in answers {
+            match a {
+                lsp::Answer::Completion(p, items) => {
+                    let Some(e) = self.editor.as_mut().filter(|e| e.path == p) else { continue };
+                    let low = e.word_before().to_lowercase();
+                    let items: Vec<_> = items.into_iter().filter(|i| i.0.to_lowercase().starts_with(&low)).take(200).collect();
+                    e.completion = (!items.is_empty()).then_some(lsp::Completion { items, sel: 0 });
+                    if e.completion.is_none() {
+                        e.message = Some((crate::i18n::t("no completions here").into(), false));
+                    }
+                }
+                lsp::Answer::Definition(p, place) => {
+                    if self.editor.as_ref().is_none_or(|e| e.path != p) {
+                        continue;
+                    }
+                    match place {
+                        Some((file, line, utf16)) => {
+                            if file != p {
+                                self.open_editor(Some(file.clone()));
+                            }
+                            if let Some(e) = self.editor.as_mut().filter(|e| e.path == file || std::fs::canonicalize(&file).is_ok_and(|f| f == e.path)) {
+                                let col = e.lines.get(line).map(|l| lsp::from_utf16(l, utf16)).unwrap_or(0);
+                                e.jump((line, col));
+                                let (rows, cols) = (e.rows.get(), e.cols.get());
+                                e.follow(rows, cols);
+                            }
+                        }
+                        None => {
+                            if let Some(e) = self.editor.as_mut() {
+                                e.message = Some((crate::i18n::t("no definition found").into(), true));
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

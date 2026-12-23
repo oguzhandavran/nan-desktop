@@ -47,6 +47,8 @@ pub enum Input {
     SaveName,
     /// a save dialog: "replace it? y/n"
     Overwrite(PathBuf),
+    /// the tags of the marked files (or the selected one), space separated
+    Tags,
 }
 
 /// A text file read whole, shown in place of the folder (i).
@@ -373,6 +375,9 @@ pub fn places() -> Vec<(String, PathBuf)> {
     if recent_file().is_file() {
         out.push((RECENT.into(), home.clone()));
     }
+    if crate::tags::load().map.values().any(|t| t.iter().any(|x| x == crate::tags::STAR)) {
+        out.push((STARRED.into(), home.clone()));
+    }
     let trash = home.join(".local/share/Trash/files");
     if trash.is_dir() {
         out.push(("trash".into(), trash));
@@ -394,6 +399,8 @@ pub fn places() -> Vec<(String, PathBuf)> {
 
 /// The place that lists recently used files.
 pub const RECENT: &str = "recent";
+/// The place that lists starred files.
+pub const STARRED: &str = "starred";
 
 fn recent_file() -> PathBuf {
     let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/share"));
@@ -780,11 +787,26 @@ impl Files {
 
     /// The recently used files, as find results with whole paths.
     pub fn show_recent(&mut self) {
+        let n = recent_files(200).len();
+        self.show_list("recent files", recent_files(200), crate::i18n::tf("{} recent files   esc back", &[&n.to_string()]));
+    }
+
+    /// Files with a tag (`starred` for the stars), as find results with whole paths.
+    pub fn show_tagged(&mut self, tag: &str) {
+        let tag = tag.trim_start_matches('#').to_lowercase();
+        let paths = crate::tags::load().with(&tag);
+        let n = paths.len().to_string();
+        let msg = if tag == crate::tags::STAR { crate::i18n::tf("{} starred   esc back", &[&n]) } else { crate::i18n::tf("{} tagged #{}   esc back", &[&n, &tag]) };
+        self.show_list(&format!("#{tag}"), paths, msg);
+    }
+
+    /// Whole paths shown as find results under `label`, in the order given.
+    fn show_list(&mut self, label: &str, paths: Vec<PathBuf>, status: String) {
         self.find_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let from = self.selected().map(|e| e.name.clone()).unwrap_or_default();
         self.history.push((self.dir.clone(), from));
         self.dir = home();
-        let entries: Vec<Entry> = recent_files(200)
+        let entries: Vec<Entry> = paths
             .into_iter()
             .map(|p| {
                 let meta = std::fs::metadata(&p).ok();
@@ -797,15 +819,41 @@ impl Files {
                 }
             })
             .collect();
-        let n = entries.len();
         *self.found.lock().unwrap() = entries;
-        self.find = Some("recent files".into());
+        self.find = Some(label.into());
         self.sel = 0;
         self.filter.clear();
         self.marked.clear();
         self.reload();
-        // keep the newest-first order: reload sorted nothing, the list is as found
-        *self.status.lock().unwrap() = Some((crate::i18n::tf("{} recent files   esc back", &[&n.to_string()]), false));
+        // keep the given order: reload sorted nothing, the list is as found
+        *self.status.lock().unwrap() = Some((status, false));
+    }
+
+    /// Find files below the folder whose text holds `text` (content search,
+    /// on only with `content_search = true`): text files up to 2 MiB, on a
+    /// thread, nothing leaves the machine.
+    pub fn start_grep(&mut self, text: String) {
+        use std::sync::atomic::Ordering;
+        let gen = self.find_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        self.found.lock().unwrap().clear();
+        self.find = Some(format!("\"{text}"));
+        self.sel = 0;
+        self.filter.clear();
+        self.reload();
+        let (root, hidden) = (self.dir.clone(), self.hidden);
+        let (found, stale, status, gens) = (self.found.clone(), self.stale.clone(), self.status.clone(), self.find_gen.clone());
+        *status.lock().unwrap() = Some((crate::i18n::tf("looking inside files for '{}'..", &[&text]), false));
+        std::thread::spawn(move || {
+            let hits = grep(&root, &text, hidden, 500, || gens.load(Ordering::SeqCst) != gen, |rel, path| {
+                let meta = std::fs::metadata(path).ok();
+                found.lock().unwrap().push(Entry { name: rel, dir: false, link: false, size: meta.as_ref().map(|m| m.len()).unwrap_or(0), modified: meta.and_then(|m| m.modified().ok()) });
+                *stale.lock().unwrap() = true;
+            });
+            if gens.load(Ordering::SeqCst) == gen {
+                *status.lock().unwrap() = Some((crate::i18n::tf("{} files hold '{}'   esc back to the folder", &[&hits.to_string(), &text]), false));
+                *stale.lock().unwrap() = true;
+            }
+        });
     }
 
     /// Leave the find results for the plain folder.
@@ -1340,7 +1388,7 @@ fn compare(a: &Path, b: &Path) -> Result<Viewer, String> {
     Ok(Viewer { path: a.to_path_buf(), lines, top: 0, search: None, typing: false, hits: Vec::new() })
 }
 
-fn free_name(dir: &Path, name: &str) -> PathBuf {
+pub fn free_name(dir: &Path, name: &str) -> PathBuf {
     let first = dir.join(name);
     if !first.exists() {
         return first;
@@ -1379,13 +1427,71 @@ pub fn trash(path: &Path) -> std::io::Result<()> {
 
 const ARCHIVES: &[&str] = &[".tar.gz", ".tar.xz", ".tar.zst", ".tar.bz2", ".tgz", ".txz", ".tbz2", ".tar", ".zip", ".7z", ".rar", ".iso", ".cpio", ".jar", ".apk"];
 
+/// Walk `root` for text files holding `needle` (case folded); `hit` gets
+/// each one (path relative to root, whole path). Skips big and binary files,
+/// caches and VCS folders; stops at `max` hits or when `stop` says so.
+pub fn grep(root: &Path, needle: &str, hidden: bool, max: usize, stop: impl Fn() -> bool, mut hit: impl FnMut(String, &Path)) -> usize {
+    use std::io::Read;
+    const BIG: u64 = 2 * 1024 * 1024;
+    let needle = needle.to_lowercase();
+    if needle.is_empty() {
+        return 0;
+    }
+    let (mut hits, mut seen) = (0, 0usize);
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            if stop() {
+                return hits;
+            }
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !hidden && name.starts_with('.') {
+                continue;
+            }
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                if !matches!(name.as_str(), ".git" | "node_modules" | "target" | ".cache") {
+                    stack.push(e.path());
+                }
+                continue;
+            }
+            if !ft.is_file() || e.metadata().map_or(true, |m| m.len() > BIG) {
+                continue;
+            }
+            seen += 1;
+            let mut buf = Vec::new();
+            if std::fs::File::open(e.path()).and_then(|f| f.take(BIG).read_to_end(&mut buf)).is_err() {
+                continue;
+            }
+            // a NUL early on: not text
+            if buf[..buf.len().min(8192)].contains(&0) {
+                continue;
+            }
+            if String::from_utf8_lossy(&buf).to_lowercase().contains(&needle) {
+                let path = e.path();
+                let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().into_owned();
+                hit(rel, &path);
+                hits += 1;
+                if hits >= max {
+                    return hits;
+                }
+            }
+            if seen >= 200_000 {
+                return hits;
+            }
+        }
+    }
+    hits
+}
+
 /// The name without its archive ending, if it is an archive bsdtar reads.
 pub fn archive_stem(name: &str) -> Option<&str> {
     let lower = name.to_lowercase();
     ARCHIVES.iter().find(|e| lower.ends_with(*e) && lower.len() > e.len()).map(|e| &name[..name.len() - e.len()])
 }
 
-fn bsdtar(args: &[std::ffi::OsString]) -> Result<(), String> {
+pub fn bsdtar(args: &[std::ffi::OsString]) -> Result<(), String> {
     let out = std::process::Command::new("bsdtar")
         .args(args)
         .stdin(std::process::Stdio::null())
@@ -1761,8 +1867,32 @@ impl Nan {
                     match kind {
                         Input::Filter => {}
                         Input::Find => {
-                            if !text.is_empty() {
+                            // #tag: files with that tag; "text: files holding the text
+                            if text == "#" {
+                                let all = crate::tags::load().all();
+                                let list: Vec<String> = all.iter().map(|(t, n)| format!("#{t} ({n})")).collect();
+                                f.say(if list.is_empty() { crate::i18n::t("no tags yet: # on a file gives it some").to_string() } else { list.join("  ") }, false);
+                            } else if let Some(tag) = text.strip_prefix('#').filter(|t| !t.is_empty()) {
+                                f.show_tagged(tag);
+                            } else if let Some(words) = text.strip_prefix('"').map(|w| w.trim_end_matches('"')).filter(|w| !w.is_empty()) {
+                                if self.config.general.content_search == Some(true) {
+                                    f.start_grep(words.to_string());
+                                } else {
+                                    f.say(crate::i18n::t("looking inside files is off: content_search = true under [general] turns it on"), true);
+                                }
+                            } else if !text.is_empty() {
                                 f.start_find(text);
+                            }
+                        }
+                        Input::Tags => {
+                            let targets = f.targets();
+                            match crate::tags::set(&targets, &text) {
+                                Ok(()) => {
+                                    f.marked.clear();
+                                    let tags = crate::tags::clean(&text);
+                                    f.say(if tags.is_empty() { crate::i18n::tf("tags taken off {}", &[&targets.len().to_string()]) } else { crate::i18n::tf("{} tagged {}", &[&targets.len().to_string(), &tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" ")]) }, false);
+                                }
+                                Err(e) => f.say(crate::i18n::tf("tags: {}", &[&e.to_string()]), true),
                             }
                         }
                         Input::Rename => {
@@ -1771,6 +1901,7 @@ impl Nan {
                                 let to = p.parent().unwrap_or(&f.dir).join(&text);
                                 match std::fs::rename(&p, &to) {
                                     Ok(()) => {
+                                        crate::tags::rename(&p, &to);
                                         f.reload();
                                         f.select_name(&text);
                                     }
@@ -1961,6 +2092,8 @@ impl Nan {
                     if let Some((name, p)) = places.get(f.place) {
                         if name == RECENT {
                             f.show_recent();
+                        } else if name == STARRED {
+                            f.show_tagged(crate::tags::STAR);
                         } else {
                             f.go(p.clone());
                         }
@@ -2145,6 +2278,25 @@ impl Nan {
                     }
                 }
                 Some('n') | Some('N') => f.input = Some((Input::NewFolder, String::new())),
+                // star the marked files (or this one); a second time takes it off
+                Some('*') => {
+                    let t = f.targets();
+                    if !t.is_empty() {
+                        match crate::tags::toggle_star(&t) {
+                            Ok(on) => f.say(crate::i18n::tf(if on { "{} starred" } else { "{} no longer starred" }, &[&t.len().to_string()]), false),
+                            Err(e) => f.say(crate::i18n::tf("tags: {}", &[&e.to_string()]), true),
+                        }
+                        f.marked.clear();
+                    }
+                }
+                // tags: typed as words, "#" optional
+                Some('#') => {
+                    let t = f.targets();
+                    if let Some(first) = t.first() {
+                        let now = crate::tags::load().of(first).iter().filter(|x| *x != crate::tags::STAR).cloned().collect::<Vec<_>>().join(" ");
+                        f.input = Some((Input::Tags, now));
+                    }
+                }
                 // a terminal in this folder
                 Some('t') | Some('T') => {
                     let cmd = terminal_command(&self.config.terminal, &f.dir, None);
@@ -2238,6 +2390,19 @@ impl Nan {
                         self.open_image(&path);
                         return;
                     }
+                    // an archive: its folders, without extracting; a font: a sample
+                    if archive_stem(&e.name).is_some() || crate::fontview::is_font(&path) {
+                        let opened: Result<Box<dyn crate::apps::App>, String> = if crate::fontview::is_font(&path) {
+                            crate::fontview::FontView::open(path).map(|a| Box::new(a) as _)
+                        } else {
+                            crate::archive::Archive::open(path).map(|a| Box::new(a) as _)
+                        };
+                        match opened {
+                            Ok(a) => self.app = Some(a),
+                            Err(err) => f.say(err, true),
+                        }
+                        return;
+                    }
                     match Viewer::open(path) {
                         Ok(v) => f.viewer = Some(v),
                         Err(err) => f.say(err, true),
@@ -2284,6 +2449,22 @@ impl Nan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grep_finds_text_not_binaries() {
+        let d = std::env::temp_dir().join(format!("nande-grep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("sub/.git")).unwrap();
+        std::fs::write(d.join("sub/a.txt"), "Some Secret here").unwrap();
+        std::fs::write(d.join("b.bin"), b"secret\0\0").unwrap();
+        std::fs::write(d.join("sub/.git/c"), "secret").unwrap();
+        std::fs::write(d.join("other.txt"), "nothing").unwrap();
+        let mut got = Vec::new();
+        let n = grep(&d, "SECRET", true, 10, || false, |rel, _| got.push(rel));
+        assert_eq!((n, got), (1, vec!["sub/a.txt".to_string()]));
+        assert_eq!(grep(&d, "secret", true, 10, || true, |_, _| {}), 0, "stops when told");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn name_patterns() {

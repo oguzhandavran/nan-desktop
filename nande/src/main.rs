@@ -34,6 +34,13 @@ mod gamma;
 mod printers;
 mod theme;
 mod tasks;
+mod sysmon;
+mod tags;
+mod treesit;
+mod apps;
+mod disktool;
+mod archive;
+mod fontview;
 mod ipc;
 mod polkit;
 mod profiles;
@@ -535,6 +542,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             });
         }
         state.tasks_tick();
+        state.app_tick();
         state.printers_tick();
         state.displays_tick();
         TimeoutAction::ToDuration(Duration::from_millis(250))

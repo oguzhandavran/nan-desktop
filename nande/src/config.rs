@@ -199,6 +199,10 @@ pub struct General {
     pub drawer_root: Option<String>,
     /// The drawers' width in cells (default 32); dragging a drawer's edge sets it.
     pub drawer_width: Option<i32>,
+    /// The file manager's find may look inside files ("text): off unless true.
+    pub content_search: Option<bool>,
+    /// The editor talks to language servers (rust-analyzer, pyright) when installed; false turns it off.
+    pub lsp: Option<bool>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -688,6 +692,9 @@ pub fn parse_action(name: &str) -> Option<Action> {
         // edit [PATH]: the built-in editor; no path opens the notes file
         "edit" => Action::Edit(name.split_once(char::is_whitespace).map(|(_, p)| p.trim().to_string()).filter(|p| !p.is_empty())),
         "tasks" => Action::Tasks,
+        "disks" => Action::App("disks".into()),
+        // archive PATH / font PATH: browse an archive, look at a font
+        "archive" | "font" => Action::App(format!("{head} {}", name.split_once(char::is_whitespace).map(|(_, p)| p.trim()).filter(|p| !p.is_empty())?)),
         "color_picker" => Action::ColorPicker,
         "displays" => Action::Displays,
         "overview" => Action::Overview,

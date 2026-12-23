@@ -65,6 +65,9 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         if let Some(t) = &state.tasks {
             guard::draw(Panel::Tasks, || tasks_panel(&mut g, t));
         }
+        if let Some(a) = &state.app {
+            guard::draw(Panel::App, || a.draw(&mut g));
+        }
         if let Some(d) = &state.displays {
             guard::draw(Panel::Displays, || displays_panel(&mut g, d));
         }
@@ -268,7 +271,7 @@ fn displays_panel(g: &mut Grid, d: &crate::displays::Displays) {
 // ── tasks (ctrl+shift+escape) ──
 
 fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
-    use crate::tasks::Sort;
+    use crate::tasks::View;
     let w = (g.cols - 6).min(120);
     let h = (g.rows - 4).min(44);
     let Some(r) = crate::ui::open(g, w, h, 50, 12, "tasks", LINE_C) else {
@@ -309,50 +312,26 @@ fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
     spark(g, left + 5, half, &|s| s.0);
     spark(g, left + inner / 2 + 5, half, &|s| s.1);
     crate::ui::rule(g, r, r.y + 3);
-
-    // columns
-    let y0 = r.y + 4;
-    let col_pid = left;
-    let col_user = left + 8;
-    let col_cpu = left + 19;
-    let col_mem = left + 26;
-    let col_name = left + 35;
-    let head = |s: Sort, label: &str| -> (String, Rgb) { (label.to_string(), if t.sort == s { ACCENT } else { MID }) };
-    for (x, (label, color)) in [
-        (col_pid, head(Sort::Pid, "pid")),
-        (col_user, (crate::i18n::t("user").to_string(), MID)),
-        (col_cpu, head(Sort::Cpu, " cpu%")),
-        (col_mem, head(Sort::Mem, "    mem")),
-        (col_name, head(Sort::Name, "command")),
-    ] {
-        g.text(x, y0, &label, color, None, right);
+    // the views, on the rule: tab moves between them
+    let mut x = left;
+    for (i, v) in crate::tasks::View::ALL.iter().enumerate() {
+        let label = format!(" {} {} ", i + 1, crate::i18n::t(v.label()));
+        let on = *v == t.view;
+        x = g.text(x, r.y + 3, &label, if on { BG } else { MID }, on.then_some(ACCENT), right) + 1;
     }
-    let shown = t.shown();
-    let rows = (r.h - 8).max(1) as usize;
-    let first = t.sel.saturating_sub(rows.saturating_sub(1));
-    let mut hits = t.hits.borrow_mut();
-    hits.clear();
-    hits.push((r, usize::MAX));
-    for (i, p) in shown.iter().enumerate().skip(first).take(rows) {
-        let y = y0 + 1 + (i - first) as i32;
-        hits.push((CellRect::new(r.x + 1, y, r.w - 2, 1), i));
-        let sel = i == t.sel;
-        let bg = sel.then_some(FG);
-        if sel {
-            g.fill(CellRect::new(r.x + 2, y, r.w - 4, 1), ' ', BG, FG);
-        }
-        let fg = if sel { BG } else { FG };
-        let dim = if sel { BG } else { MID };
-        let hot = if sel { BG } else if p.cpu >= 50.0 { RED } else if p.cpu >= 10.0 { ORANGE_C } else { FG };
-        g.text(col_pid, y, &format!("{:>6}", p.pid), dim, bg, right);
-        g.text(col_user, y, &p.user, dim, bg, col_cpu - 1);
-        g.text(col_cpu, y, &format!("{:>5.1}", p.cpu), hot, bg, right);
-        g.text(col_mem, y, &format!("{:>7}", crate::files::human(p.mem)), fg, bg, right);
-        let x = g.text(col_name, y, &p.name, if sel { BG } else { ACCENT }, bg, right);
-        // the full command line, dimmed, when it says more than the name
-        if p.cmd != p.name {
-            g.text(x + 1, y, &p.cmd, dim, bg, right);
-        }
+
+    let mut y0 = r.y + 4;
+    let bottom = r.y + r.h - 3;
+    match t.view {
+        View::Gpu => y0 = gpu_view(g, t, left, inner, y0, right),
+        View::Io => y0 = io_view(g, t, left, inner, y0, bottom),
+        _ => {}
+    }
+    if y0 < bottom {
+        process_rows(g, t, r, left, y0, bottom, right);
+    } else {
+        t.hits.borrow_mut().clear();
+        t.hits.borrow_mut().push((r, usize::MAX));
     }
 
     // status line
@@ -370,10 +349,160 @@ fn tasks_panel(g: &mut Grid, t: &crate::tasks::Tasks) {
         }
     } else {
         let scope = crate::i18n::t(if t.mine_only { "mine" } else { "all users" });
-        let msg = t.status.clone().unwrap_or_else(|| crate::i18n::tf("{} processes, {}", &[&shown.len().to_string(), scope]));
+        let msg = t.status.clone().unwrap_or_else(|| crate::i18n::tf("{} processes, {}", &[&t.shown().len().to_string(), scope]));
         g.text(left, y, &msg, MID, None, right);
     }
-    crate::ui::hint(g, r, "x end  X kill  c/m/p/n sort  / filter  u mine/all  esc close");
+    crate::ui::hint(g, r, "tab view  t tree  x end  X kill  c/m/p/n sort  / filter  u mine/all  esc close");
+}
+
+/// The process list from `y0` (its header) to above `bottom`.
+fn process_rows(g: &mut Grid, t: &crate::tasks::Tasks, r: CellRect, left: i32, y0: i32, bottom: i32, right: i32) {
+    use crate::tasks::{Sort, View};
+    let col_pid = left;
+    let col_user = left + 8;
+    let col_cpu = left + 19;
+    let col_mem = left + 26;
+    let col_name = left + 35;
+    let gpu = t.view == View::Gpu;
+    let head = |s: Sort, label: &str| -> (String, Rgb) { (label.to_string(), if t.sort == s { ACCENT } else { MID }) };
+    for (x, (label, color)) in [
+        (col_pid, head(Sort::Pid, "pid")),
+        (col_user, (crate::i18n::t("user").to_string(), MID)),
+        (col_cpu, if gpu { (" gpu%".to_string(), MID) } else { head(Sort::Cpu, " cpu%") }),
+        (col_mem, head(Sort::Mem, "    mem")),
+        (col_name, head(Sort::Name, "command")),
+    ] {
+        g.text(x, y0, &label, color, None, right);
+    }
+    let shown = t.rows();
+    let rows = (bottom - y0 - 1).max(1) as usize;
+    let first = t.sel.saturating_sub(rows.saturating_sub(1));
+    let mut hits = t.hits.borrow_mut();
+    hits.clear();
+    hits.push((r, usize::MAX));
+    for (i, (p, branch)) in shown.iter().enumerate().skip(first).take(rows) {
+        let y = y0 + 1 + (i - first) as i32;
+        hits.push((CellRect::new(r.x + 1, y, r.w - 2, 1), i));
+        let sel = i == t.sel;
+        let bg = sel.then_some(FG);
+        if sel {
+            g.fill(CellRect::new(r.x + 2, y, r.w - 4, 1), ' ', BG, FG);
+        }
+        let fg = if sel { BG } else { FG };
+        let dim = if sel { BG } else { MID };
+        let use_pct = if gpu { t.monitor.gpu_procs.get(&p.pid).copied().unwrap_or(0.0) as f32 * 100.0 } else { p.cpu };
+        let hot = if sel { BG } else if use_pct >= 50.0 { RED } else if use_pct >= 10.0 { ORANGE_C } else { FG };
+        g.text(col_pid, y, &format!("{:>6}", p.pid), dim, bg, right);
+        g.text(col_user, y, &p.user, dim, bg, col_cpu - 1);
+        g.text(col_cpu, y, &format!("{:>5.1}", use_pct), hot, bg, right);
+        g.text(col_mem, y, &format!("{:>7}", crate::files::human(p.mem)), fg, bg, right);
+        let x = g.text(col_name, y, branch, if sel { BG } else { DIM_TEXT }, bg, right);
+        let x = g.text(x, y, &p.name, if sel { BG } else { ACCENT }, bg, right);
+        // the full command line, dimmed, when it says more than the name
+        if p.cmd != p.name {
+            g.text(x + 1, y, &p.cmd, dim, bg, right);
+        }
+    }
+}
+
+/// A filled area chart of `data` (oldest first, newest at the right edge),
+/// `h` rows tall, eight steps per row. Values are shares of `max`.
+fn chart(g: &mut Grid, x: i32, y: i32, w: i32, h: i32, data: &std::collections::VecDeque<f64>, max: f64, color: Rgb) {
+    const STEPS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    if w <= 0 || h <= 0 {
+        return;
+    }
+    for row in 0..h {
+        for col in 0..w {
+            g.put(x + col, y + row, if row == h - 1 { '·' } else { ' ' }, W_LINE);
+        }
+    }
+    let n = w as usize;
+    let skip = data.len().saturating_sub(n);
+    let pad = n.saturating_sub(data.len()) as i32;
+    for (i, v) in data.iter().skip(skip).enumerate() {
+        let eighths = ((v / max.max(1e-9)).clamp(0.0, 1.0) * (h * 8) as f64).round() as i32;
+        let cx = x + pad + i as i32;
+        for row in 0..h {
+            let from_bottom = h - 1 - row;
+            let fill = eighths - from_bottom * 8;
+            if fill >= 8 {
+                g.put(cx, y + row, '█', color);
+            } else if fill > 0 {
+                g.put(cx, y + row, STEPS[(fill - 1) as usize], color);
+            }
+        }
+    }
+}
+
+/// The GPU view: the card, its engines and their history. Returns where the
+/// process list (those using the GPU) starts.
+fn gpu_view(g: &mut Grid, t: &crate::tasks::Tasks, left: i32, inner: i32, y: i32, right: i32) -> i32 {
+    let m = &t.monitor;
+    let card = match &m.card {
+        Some((c, d)) => format!("{c}  {d}"),
+        None => crate::i18n::t("no GPU found").to_string(),
+    };
+    let mut x = g.text(left, y, &card, FG, None, right);
+    if let Some((cur, max)) = m.freq {
+        x = g.text(x + 3, y, &format!("{cur}/{max} MHz"), MID, None, right);
+    }
+    let now = m.gpu.back().copied().unwrap_or(0.0);
+    g.text(x + 3, y, &crate::i18n::tf("busy {}%", &[&format!("{:.0}", now * 100.0)]), ACCENT, None, right);
+    // one bar per engine, two to a row
+    let half = inner / 2;
+    let mut ey = y + 1;
+    if m.engines.is_empty() {
+        g.text(left, ey, crate::i18n::t("no GPU clients of ours to measure yet"), DIM_TEXT, None, right);
+        ey += 1;
+    }
+    for (i, (e, v)) in m.engines.iter().enumerate() {
+        let ex = left + (i as i32 % 2) * half;
+        let bar_w = (half - 22).max(4);
+        g.text(ex, ey, &format!("{e:<10}"), MID, None, ex + 10);
+        let on = (v * bar_w as f64).round() as i32;
+        for k in 0..bar_w {
+            g.put(ex + 11 + k, ey, if k < on { '|' } else { '·' }, if k < on { ACCENT } else { W_LINE });
+        }
+        g.text(ex + 12 + bar_w, ey, &format!("{:>3.0}%", v * 100.0), FG, None, right);
+        if i % 2 == 1 || i + 1 == m.engines.len() {
+            ey += 1;
+        }
+    }
+    chart(g, left, ey, inner, 5, &m.gpu, 1.0, ACCENT);
+    ey + 6
+}
+
+/// Disk and network throughput: two charts each, scaled to their peak.
+fn io_view(g: &mut Grid, t: &crate::tasks::Tasks, left: i32, inner: i32, y: i32, bottom: i32) -> i32 {
+    use crate::sysmon::rate;
+    let m = &t.monitor;
+    let right = left + inner;
+    let half = inner / 2 - 1;
+    let ch = ((bottom - y - 4) / 2).clamp(1, 8);
+    let peak = |d: &std::collections::VecDeque<f64>| d.iter().copied().fold(1024.0, f64::max);
+    let last = |d: &std::collections::VecDeque<f64>| d.back().copied().unwrap_or(0.0);
+    let block = |g: &mut Grid, y: i32, title: &str, names: &[String], a: (&str, &std::collections::VecDeque<f64>), b: (&str, &std::collections::VecDeque<f64>)| {
+        let x = g.text(left, y, crate::i18n::t(title), FG, None, right);
+        g.text(x + 2, y, &names.join(" "), DIM_TEXT, None, right);
+        for (k, (label, d)) in [a, b].into_iter().enumerate() {
+            let cx = left + k as i32 * (half + 2);
+            let top = peak(d);
+            let x = g.text(cx, y + 1, crate::i18n::t(label), MID, None, cx + half);
+            let x = g.text(x + 1, y + 1, &rate(last(d)), ACCENT, None, cx + half);
+            g.text(x + 2, y + 1, &crate::i18n::tf("peak {}", &[&rate(top)]), DIM_TEXT, None, cx + half);
+            chart(g, cx, y + 2, half, ch, d, top, if k == 0 { ACCENT } else { ORANGE_C });
+        }
+    };
+    block(g, y, "disk", &m.disks, ("read", &m.disk_read), ("write", &m.disk_write));
+    block(g, y + ch + 2, "network", &m.ifaces, ("received", &m.net_rx), ("sent", &m.net_tx));
+    // the process list goes on below when there is room for a few rows
+    let end = y + 2 * (ch + 2) + 1;
+    if bottom - end >= 4 {
+        end
+    } else {
+        bottom
+    }
 }
 
 // ── files (mod+e) ──
@@ -582,7 +711,9 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
     let past_end = |ln: usize| sels.iter().any(|&((r0, _), (r1, _))| ln >= r0 && ln < r1);
     let find = (!e.find.is_empty()).then(|| e.find.to_lowercase());
     let lang = crate::syntax::detect(&e.path, e.lines.first().map(String::as_str).unwrap_or(""));
-    let mut carry = lang.map(|l| crate::syntax::carry_at(l, &e.lines, view_top)).unwrap_or_default();
+    // Rust and Python: tree-sitter; the rest: the line scanner
+    let parsed = crate::treesit::cached(&e.path, &e.lines);
+    let mut carry = if parsed.is_some() { Default::default() } else { lang.map(|l| crate::syntax::carry_at(l, &e.lines, view_top)).unwrap_or_default() };
     // a display column of a line to (screen row within the line, x), if shown
     let place = |col: usize| -> Option<(usize, usize)> {
         if e.wrap {
@@ -611,14 +742,20 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
                 }
             }
         }
-        let kinds = match lang {
-            Some(l) => {
+        let kinds = match (&parsed, lang) {
+            (Some(t), _) => t.get(ln).cloned().unwrap_or_default(),
+            (None, Some(l)) => {
                 let (k, c) = crate::syntax::line(l, line, carry);
                 carry = c;
                 k
             }
-            None => Vec::new(),
+            (None, None) => Vec::new(),
         };
+        // what the language server marks on this line
+        let line_diags: Vec<&crate::editor::lsp::Diag> = e.diags.iter().filter(|d| d.line <= ln && d.end_line >= ln).collect();
+        if let Some(worst) = line_diags.iter().map(|d| d.severity).min().filter(|s| *s <= 2) {
+            g.put(tx + gutter - 1, y, '●', if worst == 1 { RED } else { ORANGE_C });
+        }
         // trailing blanks, shown when whitespace is
         let trail = line.trim_end_matches([' ', '\t']).chars().count();
         let mut d = 0usize;
@@ -646,6 +783,7 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
             };
             let selected = in_sel((ln, ci));
             let marked = marks.iter().any(|(a, b)| ci >= *a && ci < *b);
+            let flagged = line_diags.iter().filter(|d| d.covers(ln, ci)).map(|d| d.severity).min();
             for k in 0..w {
                 let ws = e.show_ws && (ch == ' ' || ch == '\t');
                 let glyph = match ch {
@@ -661,6 +799,9 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
                     put(g, d + k, glyph, BG, Some(crate::desktop::YELLOW));
                 } else if e.show_ws && ci >= trail {
                     put(g, d + k, glyph, BG, Some(RED));
+                } else if let Some(sev) = flagged.filter(|s| *s <= 2) {
+                    // errors and warnings: the text on a dark red or amber ground
+                    put(g, d + k, glyph, fg, Some(if sev == 1 { [0x5a, 0x14, 0x14] } else { [0x4a, 0x38, 0x08] }));
                 } else {
                     put(g, d + k, glyph, fg, None);
                 }
@@ -722,6 +863,24 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
     if let Some((cy, x)) = cursor_at.filter(|(cy, _)| *cy < bottom) {
         let under = g.at(x, cy);
         g.put_bg(x, cy, if under == '\0' { ' ' } else { under }, BG, ACCENT);
+        // the completion list under the cursor (above it near the bottom)
+        if let Some(c) = &e.completion {
+            let n = c.items.len().min(8) as i32;
+            let first = crate::ui::scroll(c.items.len(), n as usize, c.sel);
+            let w = c.items.iter().map(|i| i.0.chars().count() + if i.2.is_empty() { 0 } else { i.2.chars().count() + 2 }).max().unwrap_or(10).clamp(12, 60) as i32 + 2;
+            let px = x.min(right - w).max(r.x + 1);
+            let py = if cy + 1 + n < bottom { cy + 1 } else { (cy - n).max(top) };
+            for (k, item) in c.items.iter().enumerate().skip(first).take(n as usize) {
+                let yy = py + (k - first) as i32;
+                let sel = k == c.sel;
+                let (fg, bg) = if sel { (BG, ACCENT) } else { (FG, LINE_C) };
+                g.fill(CellRect::new(px, yy, w, 1), ' ', fg, bg);
+                let ex = g.text(px + 1, yy, &item.0, fg, Some(bg), px + w - 1);
+                if !item.2.is_empty() {
+                    g.text(ex + 2, yy, &item.2, if sel { BG } else { MID }, Some(bg), px + w - 1);
+                }
+            }
+        }
     }
 
     // the bottom line: a prompt, a message, or the keys
@@ -768,8 +927,13 @@ fn editor_panel(g: &mut Grid, e: &crate::editor::Editor, tabs: &(Vec<(String, bo
             Some((m, bad)) => {
                 g.text(r.x + 3, by, crate::i18n::t(m), if *bad { RED } else { ACCENT }, None, right);
             }
+            // the cursor on a marked line: what the server says about it
+            None if e.diags.iter().any(|d| d.line == e.cur.0) => {
+                let d = e.diags.iter().filter(|d| d.line == e.cur.0).min_by_key(|d| d.severity).unwrap();
+                g.text(r.x + 3, by, &d.message, if d.severity == 1 { RED } else { ORANGE_C }, None, right);
+            }
             None => {
-                g.text(r.x + 3, by, crate::i18n::t("ctrl+s save  ctrl+z/y undo/redo  ctrl+f find  ctrl+h replace  ctrl+d next match  F9 fold  ctrl+g line  ctrl+o open  ctrl+r recent  esc close"), MID, None, right);
+                g.text(r.x + 3, by, crate::i18n::t("ctrl+s save  ctrl+z/y undo/redo  ctrl+f find  ctrl+h replace  ctrl+d next match  F9 fold  ctrl+g line  ctrl+o open  ctrl+r recent  ctrl+space complete  F12 definition  esc close"), MID, None, right);
             }
         },
     }
@@ -935,7 +1099,8 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         hits.push((CellRect::new(r.x + 2, y, pw, 1), crate::files::Hit::Place(i)));
         let sel = f.pane == Pane::Places && i == f.place;
         let recent = f.find.as_deref() == Some("recent files");
-        let here = if name == crate::files::RECENT { recent } else { *path == f.dir && !recent };
+        let starred = f.find.as_deref() == Some("#starred");
+        let here = if name == crate::files::RECENT { recent } else if name == crate::files::STARRED { starred } else { *path == f.dir && !recent && !starred };
         let color = if sel { BG } else if here { ACCENT } else { MID };
         if sel {
             g.fill(CellRect::new(r.x + 2, y, pw, 1), ' ', BG, FG);
@@ -955,6 +1120,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         thumb_grid(g, f, CellRect::new(lx, top, lw, rows as i32), &mut hits);
     }
     let name_w = (lw - 22).max(8);
+    let tags = crate::tags::load();
     for (row, &ei) in f.shown.iter().skip(first).take(rows).enumerate() {
         let e = &f.entries[ei];
         let y = top + row as i32;
@@ -968,15 +1134,22 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
             g.fill(CellRect::new(lx, y, lw, 1), ' ', BG, b);
         }
         let fg = if sel && focus { BG } else if marked { ORANGE_C } else if e.dir { ACCENT } else { FG };
-        let mark = if marked { "*" } else { " " };
+        let full = f.dir.join(&e.name);
+        let tags = tags.of(&full);
+        let star = tags.iter().any(|t| t == crate::tags::STAR);
+        let mark = if marked { "*" } else if star { "★" } else { " " };
         // whole paths (recent files) read shorter from ~
         let shown_name = match e.name.strip_prefix(home.to_string_lossy().as_ref()) {
             Some(rest) if e.name.starts_with('/') => format!("~{rest}"),
             _ => e.name.clone(),
         };
         let name = if e.dir { format!("{mark}{shown_name}/") } else if e.link { format!("{mark}{shown_name}@") } else { format!("{mark}{shown_name}") };
-        g.text(lx, y, &name, fg, bg, lx + name_w);
+        let x = g.text(lx, y, &name, fg, bg, lx + name_w);
         let dim = if sel && focus { BG } else { MID };
+        let words: Vec<String> = tags.iter().filter(|t| *t != crate::tags::STAR).map(|t| format!("#{t}")).collect();
+        if !words.is_empty() {
+            g.text(x + 1, y, &words.join(" "), if sel && focus { BG } else { DIM_TEXT }, bg, lx + name_w);
+        }
         match &usage {
             Some((sizes, total)) => {
                 // disk usage: what it holds, and a bar of its share
@@ -1063,6 +1236,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
             Input::Password(uri) => crate::i18n::tf("password for {} (empty for key or guest): ", &[uri]),
             Input::SaveName => crate::i18n::t("save as: ").to_string(),
             Input::Overwrite(p) => crate::i18n::tf("replace {}? y/n ", &[&p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]),
+            Input::Tags => crate::i18n::tf("tags for {} (words, empty removes): ", &[&(if f.marked.is_empty() { 1 } else { f.marked.len() }).to_string()]),
         };
         let shown = if matches!(kind, Input::Password(_)) { "•".repeat(text.chars().count()) } else { text.clone() };
         let x = g.text(r.x + 3, y, &label, FG, None, right_edge);
@@ -1139,7 +1313,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     } else if f.dual {
         crate::ui::hint(g, r, "tab other pane  F5 copy across  F6 move across  space mark  enter open  ← up  z thumbnails  ctrl+d one pane  esc close");
     } else {
-        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename (marked: all)  = compare two  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  s sizes  . hidden  z thumbnails  ctrl+d two panes  t terminal  ctrl+t/w tabs  tab places");
+        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename (marked: all)  = compare two  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  * star  # tags  / filter  f find (#tag, \"text)  s sizes  . hidden  z thumbnails  ctrl+d two panes  t terminal  ctrl+t/w tabs  tab places");
     }
 }
 
