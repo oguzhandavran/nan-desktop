@@ -986,3 +986,5 @@
 "enter choose  esc cancel" = "Enter wählen  Esc abbrechen"
 "enter share  space mark  esc cancel" = "Enter teilen  Leertaste markieren  Esc abbrechen"
 "enter share  esc cancel" = "Enter teilen  Esc abbrechen"
+"{} wants keys that work everywhere" = "{} möchte Tasten, die überall funktionieren"
+"no key given" = "keine Taste angegeben"

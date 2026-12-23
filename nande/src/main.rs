@@ -12,6 +12,7 @@ mod brain;
 mod fingerprint;
 mod calc;
 mod units;
+mod portal2;
 mod clock;
 mod calendar;
 mod claude;

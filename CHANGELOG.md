@@ -10,6 +10,9 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- NaNDE artık kendi xdg-desktop-portal arka ucu: ekran paylaşımı (ScreenCast) PipeWire üzerinden ve NaNDE'nin kendi ekran/pencere seçicisiyle; ekran görüntüsü ve renk seçici (Screenshot), izin soruları (Access), görünüm ayarları (Settings: koyu tema, vurgu rengi) ve genel kısayollar (GlobalShortcuts: uygulama her yerde çalışan tuş ister, kullanıcı onaylar; NaNDE'nin kendi kısayolları önce gelir). xdg-desktop-portal-wlr yedek olarak kalıyor.
+- Tarayıcıda sekmeyi pencereden koparıp sürükleme (xdg-toplevel-drag-v1).
+- wp-color-management-v1: NaNDE ekranın sRGB olduğunu doğru bildiriyor (HDR çıkışı henüz yok).
 - Görev yöneticisi sistem izleyiciye dönüştü: tab ile süreçler, süreç ağacı, GPU (DRM fdinfo ve /sys/class/drm'den, root gerekmez; süreç başına GPU yüzdesi) ve disk/ağ geçmişi grafikleri.
 - Disk aracı (`nande msg disks`): sürücüler ve bölümler, SMART sağlığı (ATA ve NVMe), bağlama/ayırma, biçimlendirme. Biçimlendirme bağlı birimde reddedilir ve aygıt adının elle yazılmasını ister.
 - Arşiv tarayıcısı (zip/tar/7z içinde açmadan gezinme, seçilenleri çıkarma) ve yazı tipi görüntüleyici (örnek, enter ile kurulum); dosyalarda `i`.

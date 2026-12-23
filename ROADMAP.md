@@ -57,7 +57,7 @@ burada çalışmıyor" dediği yerler:
 - [x] **P1** `ext-session-lock-v1`: swaylock, hyprlock gibi dış kilit ekranları; kilit istemcisi
   açmadan çökerse oturum açılmaz, NaNDE'nin kendi PAM kilidi devralır; `locked` ancak tüm ekranlar
   boş çizildikten sonra gider
-- [ ] **P1** Kendi `xdg-desktop-portal` arka ucu (`nande-portal`): ekran paylaşımı PipeWire ile
+- [x] **P1** Kendi `xdg-desktop-portal` arka ucu (`nande-portal`): ekran paylaşımı PipeWire ile
   (pencere / ekran seçici NaNDE panelinde), ekran görüntüsü, renk seçici, `org.freedesktop.appearance`
   (koyu/açık tema, vurgu rengi), genel kısayollar (`GlobalShortcuts`). Bugün xdg-desktop-portal-wlr'a dayanıyoruz
 - [x] **P1** `ext-image-copy-capture-v1` + `ext-image-capture-source-v1` (screencopy'nin yerini alan
@@ -71,11 +71,15 @@ burada çalışmıyor" dediği yerler:
   (tarayıcıda yakınlaştırma), NaNDE'nin kendi hareketleriyle çakışmadan
 - [ ] **P2** `wp-color-management-v1` ve HDR: HDR ekranda HDR video/oyun, SDR içerik doğru parlaklıkta;
   ICC profili ile renk kalibrasyonu
+  — `wp-color-management-v1` yalnızca sRGB olarak duyuruluyor; HDR çıkış yolu yok (donanım ve smithay desteği gerekiyor)
 - [x] **P2** `wp-commit-timing-v1` ve `wp-fifo-v1`: oyun ve video için kare zamanlaması (Proton, mpv)
 - [ ] **P2** Gerçek tearing (async page flip) smithay desteği gelince; şu an yalnızca VRR açılıyor
+  — smithay 0.7.1'de async page flip yok, bekleniyor
 - [ ] **P2** Çoklu GPU: dizüstünde harici GPU'ya bağlı ekranlar (PRIME, kopyalayarak çizim), GPU çıkarma
-- [ ] **P3** `xdg-toplevel-drag-v1`: sekmeyi pencereden koparıp sürükleme (Firefox, Chromium)
+  — ikinci GPU'lu donanım gerektiriyor
+- [x] **P3** `xdg-toplevel-drag-v1`: sekmeyi pencereden koparıp sürükleme (Firefox, Chromium)
 - [ ] **P3** `ext-transient-seat-v1` (`wlr-virtual-pointer` yapıldı): uzak masaüstü (RustDesk, wayvnc) için
+  — smithay 0.7.1 + sistem libwayland yeni koltuğun global adını vermiyor; bekleniyor
 - [ ] **P3** XWayland: HiDPI'da bulanıklığı önleyen `xwayland-satellite` seçeneği, X11 sürükle-bırak köprüsü
 
 ## 2. Erişilebilirlik
@@ -83,6 +87,7 @@ burada çalışmıyor" dediği yerler:
 Endüstri standardı bir masaüstünün en büyük eksiği; GNOME ve KDE'nin yasal olarak da
 istenen (EN 301 549, Section 508) kısmı:
 
+  — xwayland-satellite 0.8 ölçeği kendisi yapıyor (Xft.dpi, keskin); X11 sürükle-bırak köprüsü satellite'ta yok
 - [ ] **P1** Ekran okuyucu (Orca): NaNDE'nin kendi panelleri (bar, başlatıcı, ayarlar, dosyalar...)
   AT-SPI2 üzerinden erişilebilir ağaç yayınlasın; odak değişimi, seçili satır, düğme adları okunsun
 - [ ] **P1** Klavyeyle tam kullanım denetimi: her panelin her işlevi fare olmadan erişilebilir mi

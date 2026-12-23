@@ -1010,6 +1010,20 @@ impl Nan {
                         FilterResult::Intercept(Action::Focus(0))
                     };
                 }
+                // keys an app was given through the GlobalShortcuts portal
+                if bound.is_none() && !state.locked() && !state.shortcuts_inhibited() {
+                    let given = crate::portal2::hits(mods, sym);
+                    if !given.is_empty() {
+                        if pressed {
+                            if let Some(conn) = state.xdg_conns.last() {
+                                for b in &given {
+                                    crate::portal2::activate(conn, b);
+                                }
+                            }
+                        }
+                        return FilterResult::Intercept(Action::Focus(0));
+                    }
+                }
                 match bound {
                     Some(a) if pressed => FilterResult::Intercept(a),
                     // swallow the release of a bound key too

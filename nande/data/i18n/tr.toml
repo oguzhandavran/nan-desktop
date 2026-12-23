@@ -986,3 +986,5 @@
 "enter choose  esc cancel" = "enter seç  esc iptal"
 "enter share  space mark  esc cancel" = "enter paylaş  boşluk işaretle  esc iptal"
 "enter share  esc cancel" = "enter paylaş  esc iptal"
+"{} wants keys that work everywhere" = "{} her yerde çalışan tuşlar istiyor"
+"no key given" = "tuş verilmedi"

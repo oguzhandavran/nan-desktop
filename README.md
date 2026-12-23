@@ -251,6 +251,12 @@ first install restart the portal once: `systemctl --user restart xdg-desktop-por
 Monitors: `[[output]]` in the config (mode, position, transform, enabled), or
 `wlr-randr` / `kanshi` at runtime.
 
+**Portal.** NaNDE answers xdg-desktop-portal itself: open/save dialogs (FileChooser), screen
+sharing over PipeWire with NaNDE's own screen/window picker (ScreenCast), screenshots and the
+colour picker (Screenshot), allow/deny questions (Access), dark preference and accent colour
+(Settings) and app shortcuts that work everywhere, after you allow them (GlobalShortcuts).
+xdg-desktop-portal and PipeWire need to be installed; building needs libpipewire headers and clang.
+
 ## Languages
 
 NaNDE speaks English, Turkish, German, Spanish and French. It follows `LANG`, or set

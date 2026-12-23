@@ -986,3 +986,5 @@
 "enter choose  esc cancel" = "entrée choisir  échap annuler"
 "enter share  space mark  esc cancel" = "entrée partager  espace cocher  échap annuler"
 "enter share  esc cancel" = "entrée partager  échap annuler"
+"{} wants keys that work everywhere" = "{} veut des touches qui marchent partout"
+"no key given" = "aucune touche donnée"

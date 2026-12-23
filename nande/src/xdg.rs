@@ -18,7 +18,7 @@ use smithay::reexports::calloop::channel::Sender;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 pub const PORTAL_NAME: &str = "org.freedesktop.impl.portal.desktop.nande";
-const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
+pub const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const FM_NAME: &str = "org.freedesktop.FileManager1";
 const FM_PATH: &str = "/org/freedesktop/FileManager1";
 
@@ -337,11 +337,14 @@ pub fn start(tx: Sender<Msg>) -> Vec<zbus::blocking::Connection> {
         Err(e) => tracing::warn!("{FM_NAME}: {e}"),
     }
     let (cast, shot, access) = crate::portal::interfaces(tx.clone());
+    let gs_tx = tx.clone();
     let portal = zbus::blocking::connection::Builder::session()
         .and_then(|b| b.serve_at(PORTAL_PATH, Chooser { tx }))
         .and_then(|b| b.serve_at(PORTAL_PATH, cast))
         .and_then(|b| b.serve_at(PORTAL_PATH, shot))
         .and_then(|b| b.serve_at(PORTAL_PATH, access))
+        .and_then(|b| b.serve_at(PORTAL_PATH, crate::portal2::Settings))
+        .and_then(|b| b.serve_at(PORTAL_PATH, crate::portal2::GlobalShortcuts::new(gs_tx)))
         .and_then(|b| b.build());
     match portal {
         Ok(c) => {
