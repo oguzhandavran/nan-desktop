@@ -1,6 +1,6 @@
 [package]
 name = "nande"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 description = "NaNDE - an ASCII-world Wayland desktop (compositor)"
 license = "MIT"

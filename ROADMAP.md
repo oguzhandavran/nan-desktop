@@ -72,15 +72,19 @@ burada çalışmıyor" dediği yerler:
 - [ ] **P2** `wp-color-management-v1` ve HDR: HDR ekranda HDR video/oyun, SDR içerik doğru parlaklıkta;
   ICC profili ile renk kalibrasyonu
   — `wp-color-management-v1` yalnızca sRGB olarak duyuruluyor; HDR çıkış yolu yok (donanım ve smithay desteği gerekiyor)
+  — kapsam dışı (kullanıcı kararı, 2026-12-23): donanım/smithay/güvenlik nedeniyle bekliyor
 - [x] **P2** `wp-commit-timing-v1` ve `wp-fifo-v1`: oyun ve video için kare zamanlaması (Proton, mpv)
 - [ ] **P2** Gerçek tearing (async page flip) smithay desteği gelince; şu an yalnızca VRR açılıyor
   — smithay 0.7.1'de async page flip yok, bekleniyor
+  — kapsam dışı (kullanıcı kararı, 2026-12-23): donanım/smithay/güvenlik nedeniyle bekliyor
 - [ ] **P2** Çoklu GPU: dizüstünde harici GPU'ya bağlı ekranlar (PRIME, kopyalayarak çizim), GPU çıkarma
   — ikinci GPU'lu donanım gerektiriyor
+  — kapsam dışı (kullanıcı kararı, 2026-12-23): donanım/smithay/güvenlik nedeniyle bekliyor
 - [x] **P3** `xdg-toplevel-drag-v1`: sekmeyi pencereden koparıp sürükleme (Firefox, Chromium)
-- [ ] **P3** `ext-transient-seat-v1` (`wlr-virtual-pointer` yapıldı): uzak masaüstü (RustDesk, wayvnc) için
+- [x] **P3** `ext-transient-seat-v1` (`wlr-virtual-pointer` yapıldı): uzak masaüstü (RustDesk, wayvnc) için
   — smithay 0.7.1 + sistem libwayland yeni koltuğun global adını vermiyor; bekleniyor
-- [ ] **P3** XWayland: HiDPI'da bulanıklığı önleyen `xwayland-satellite` seçeneği, X11 sürükle-bırak köprüsü
+  — yapıldı: koltuk başına sanal işaretçi ve klavye; uzak imleç çizilmiyor, dokunmatik yok
+- [x] **P3** XWayland: HiDPI'da bulanıklığı önleyen `xwayland-satellite` seçeneği, X11 sürükle-bırak köprüsü
 
 ## 2. Erişilebilirlik
 
@@ -88,6 +92,7 @@ Endüstri standardı bir masaüstünün en büyük eksiği; GNOME ve KDE'nin yas
 istenen (EN 301 549, Section 508) kısmı:
 
   — xwayland-satellite 0.8 ölçeği kendisi yapıyor (Xft.dpi, keskin); X11 sürükle-bırak köprüsü satellite'ta yok
+  — `general.xwayland` (satellite/off), denetlenen xwayland-satellite; X11↔Wayland sürükle-bırak ne smithay 0.7.1'de ne satellite'ta var (pano köprüleniyor)
 - [x] **P1** Ekran okuyucu (Orca): NaNDE'nin kendi panelleri (bar, başlatıcı, ayarlar, dosyalar...)
   AT-SPI2 üzerinden erişilebilir ağaç yayınlasın; odak değişimi, seçili satır, düğme adları okunsun
 - [x] **P1** Klavyeyle tam kullanım denetimi: her panelin her işlevi fare olmadan erişilebilir mi
@@ -124,6 +129,7 @@ GDM/SDDM ile karşılaştırınca eksikler:
 - [x] **P1** Girişte klavye düzeni ve dil seçimi; seçilen oturuma aktarılması
 - [x] **P2** Erişilebilirlik: yüksek karşıtlık, büyük yazı, ekran okuyucu ile giriş (speakup/espeakup)
 - [ ] **P2** Otomatik giriş ve misafir oturumu ayarı (NaNDE ayarlarından, polkit ile) — otomatik giriş yapıldı (`nandm --autologin`, ayarlar → hesap); misafir oturumu parolasız bir PAM kuralı gerektirdiği için yalnızca belgelendi (docs/nandm.md)
+  — kapsam dışı (kullanıcı kararı, 2026-12-23): donanım/smithay/güvenlik nedeniyle bekliyor
 - [x] **P2** Akıllı kart / YubiKey ile giriş (pam_pkcs11, pam_u2f)
 - [x] **P2** Plymouth'tan titremesiz geçiş, HiDPI konsolda yazı boyutu
 - [x] **P3** Çoklu koltuk (multi-seat, logind seat'leri) ve uzaktan giriş (XDMCP yerine RDP: gnome-remote-desktop benzeri)

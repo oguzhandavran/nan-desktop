@@ -4,7 +4,7 @@
 #   rpmbuild -ba dist/rpm/nan-desktop.spec   (sources in ~/rpmbuild/SOURCES)
 #   copr-cli build <project> nan-desktop-<version>-1.src.rpm
 Name:           nan-desktop
-Version:        0.3.0
+Version:        0.3.1
 Release:        1%{?dist}
 Summary:        ASCII Wayland desktop, greetd login screen and terminal
 License:        MIT
@@ -99,6 +99,9 @@ DESTDIR=%{buildroot} PREFIX=%{_prefix} SYSCONFDIR=%{_sysconfdir} NO_BUILD=1 \
 %config(noreplace) %{_sysconfdir}/nandm/config.toml
 
 %changelog
+* Wed Dec 23 2026 Oğuzhan Davran <42986734+oguzhandavran@users.noreply.github.com> - 0.3.1-1
+- ext-transient-seat-v1, general.xwayland option (see CHANGELOG.md)
+
 * Wed Dec 23 2026 Oğuzhan Davran <42986734+oguzhandavran@users.noreply.github.com> - 0.3.0-1
 - Third stage: notifications, window rules, portals, accessibility, headless VNC, GPU terminal (see CHANGELOG.md)
 

@@ -2,7 +2,7 @@
 # The release package. AUR: copy this directory, run updpkgsums and
 # makepkg --printsrcinfo > .SRCINFO after each tag.
 pkgname=nan-desktop
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=1
 pkgdesc="NaN desktop: an ASCII Wayland desktop (NaNDE), its greetd login screen (NaNDM) and terminal (nanterm)"
 arch=('x86_64' 'aarch64')

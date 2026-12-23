@@ -6,6 +6,13 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 
 ## [Yayınlanmadı]
 
+## [0.3.1] - 2026-12-23
+
+### Eklenenler
+- `ext-transient-seat-v1`: uzak masaüstü sunucuları her uzak kullanıcı için kendi koltuğunu (`transient-N`) açabiliyor; bu koltuktaki wlr sanal işaretçisi kendi konumuyla çalışıyor, ana imleç kımıldamıyor. Korumalı alandaki istemciler göremez. `nan-tseat` bunu oturum içinde sınar.
+- `general.xwayland` ayarı: `"satellite"` (varsayılan, HiDPI'da keskin X11 uygulamaları) veya `"off"`; ayarlar → ekran → x11 uygulamaları, çalışırken değiştirilebilir. xwayland-satellite çökünce artan beklemeyle yeniden başlatılıyor, çıkışta kapatılıyor.
+
+
 ## [0.3.0] - 2026-12-23
 
 İkinci aşamanın geri kalanı: yol haritasındaki fiziksel test dışındaki bütün maddeler bitti
@@ -183,7 +190,8 @@ bar, paneller, yerleşik uygulamaların ilk sürümleri (dosyalar, düzenleyici,
 resim görüntüleyici, ayarlar, görev yöneticisi), NaNDM giriş ekranı ve nanterm.
 Ayrıntı: [docs/ROADMAP-1.md](docs/ROADMAP-1.md).
 
-[Yayınlanmadı]: https://github.com/oguzhandavran/nan-desktop/compare/v0.3.0...HEAD
+[Yayınlanmadı]: https://github.com/oguzhandavran/nan-desktop/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/oguzhandavran/nan-desktop/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/oguzhandavran/nan-desktop/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/oguzhandavran/nan-desktop/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/oguzhandavran/nan-desktop/releases/tag/v0.1.0
