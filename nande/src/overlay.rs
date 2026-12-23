@@ -85,6 +85,8 @@ pub fn compose(state: &Nan, si: usize) -> Grid {
         }
         if let Some(d) = state.polkit.first() {
             polkit_dialog(&mut g, d);
+        } else if let Some(p) = state.portal.picks.first() {
+            portal_picker(&mut g, p);
         }
         if let Some(m) = &state.tray_menu {
             guard::draw(Panel::Tray, || tray_menu(&mut g, state, si, m));
@@ -1811,6 +1813,44 @@ fn polkit_dialog(g: &mut Grid, d: &crate::polkit::Dialog) {
         g.text(left, y + 3, e, RED, None, right);
     }
     crate::ui::hint(g, r, " enter confirm  esc cancel ");
+}
+
+// ── portal: share a screen or window, allow or deny ──
+
+fn portal_picker(g: &mut Grid, p: &crate::portal::Picker) {
+    let rows = p.items.len().min(12) as i32;
+    let text: Vec<String> = p.text.iter().flat_map(|t| wrap(t, 64, 4)).take(6).collect();
+    let top = text.len() as i32 + 3;
+    let Some(r) = crate::ui::open(g, 72, rows + top + 3, 40, 8, &p.title, crate::desktop::ORANGE) else {
+        return;
+    };
+    let (left, right) = (r.x + 3, r.x + r.w - 3);
+    for (i, l) in text.iter().enumerate() {
+        g.text(left, r.y + 2 + i as i32, l, MID, None, right);
+    }
+    let first = p.sel.saturating_sub(rows as usize - 1);
+    for (row, (i, (label, _))) in p.items.iter().enumerate().skip(first).take(rows as usize).enumerate() {
+        let y = r.y + top + row as i32;
+        let on = i == p.sel;
+        if on {
+            g.fill(CellRect::new(r.x + 1, y, r.w - 2, 1), ' ', BG, ACCENT);
+        }
+        let bg = on.then_some(ACCENT);
+        let mark = if !p.multiple {
+            ""
+        } else if p.marked.get(i).copied().unwrap_or(false) {
+            "[x] "
+        } else {
+            "[ ] "
+        };
+        g.text(left, y, &format!("{mark}{label}"), if on { BG } else { FG }, bg, right);
+    }
+    let hint = match (&p.then, p.multiple) {
+        (crate::portal::Then::Ask(_), _) => "enter choose  esc cancel",
+        (_, true) => "enter share  space mark  esc cancel",
+        _ => "enter share  esc cancel",
+    };
+    crate::ui::hint(g, r, hint);
 }
 
 // ── alt+tab ──

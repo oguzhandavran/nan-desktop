@@ -21,8 +21,8 @@
           };
           cargoLock.lockFile = ./Cargo.lock;
 
-          nativeBuildInputs = with pkgs; [ pkg-config makeWrapper ];
-          buildInputs = with pkgs; [ libinput libxkbcommon mesa libgbm libdrm seatd udev pam wayland libglvnd ];
+          nativeBuildInputs = with pkgs; [ pkg-config makeWrapper rustPlatform.bindgenHook ];
+          buildInputs = with pkgs; [ libinput libxkbcommon mesa libgbm libdrm seatd udev pam wayland libglvnd pipewire ];
 
           # the tests want fonts and a writable home; CI runs them outside Nix
           doCheck = false;

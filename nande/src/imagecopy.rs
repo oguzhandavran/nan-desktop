@@ -77,7 +77,7 @@ impl ImageCopy {
 impl Nan {
     /// A source's buffer size now, and for a window the scale it is drawn
     /// at; None when the source is gone.
-    fn source_size(&self, source: &Source) -> Option<(Size<i32, Physical>, f64)> {
+    pub fn source_size(&self, source: &Source) -> Option<(Size<i32, Physical>, f64)> {
         match source {
             Source::Output(o) => {
                 let si = self.screen_of(o)?;

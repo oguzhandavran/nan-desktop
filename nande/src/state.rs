@@ -325,6 +325,10 @@ pub struct Nan {
     pub shot_select: Option<crate::shot::Select>,
     /// Waiting for a click to read a pixel's color.
     pub color_pick: bool,
+    /// The ScreenCast / Screenshot portal: its pickers and streams.
+    pub portal: crate::portal::PortalState,
+    /// xdg-toplevel-drag: windows carried along by a drag (torn-off tabs).
+    pub toplevel_drags: crate::toplevel_drag::ToplevelDrags,
     #[allow(dead_code)]
     pub screencopy: crate::capture::ScreencopyState,
     pub protocols: crate::protocols::Protocols,
@@ -401,6 +405,8 @@ impl Nan {
         let protocols = crate::protocols::Protocols::new(&dh, event_loop.handle(), &primary_selection_state);
         let tablets = crate::tablet::Tablets::new(&dh);
         crate::vpointer::init(&dh);
+        crate::toplevel_drag::init(&dh);
+        crate::colormgmt::init(&dh);
         let activation_state = XdgActivationState::new::<Self>(&dh);
         let mut seat_state = SeatState::new();
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
@@ -560,6 +566,8 @@ impl Nan {
             captures: Default::default(),
             shot_select: None,
             color_pick: false,
+            portal: Default::default(),
+            toplevel_drags: Default::default(),
             screencopy,
             protocols,
             tablets,

@@ -114,6 +114,10 @@ impl Nan {
 
     pub fn color_picker(&mut self) {
         self.color_pick = !self.color_pick;
+        if !self.color_pick {
+            // a waiting PickColor is cancelled
+            self.portal.color = None;
+        }
     }
 
     /// The click while picking a color: read the pixel under the pointer.
@@ -148,6 +152,9 @@ impl Nan {
 /// The picked pixel (B,G,R,A): copy "#rrggbb" and say so.
 pub fn picked(state: &mut Nan, bgra: &[u8]) {
     let [b, g, r, ..] = bgra else { return };
+    if crate::portal::color_picked(state, *r, *g, *b) {
+        return;
+    }
     let hex = format!("#{r:02x}{g:02x}{b:02x}");
     if let Ok(mut c) = std::process::Command::new("wl-copy").arg(&hex).spawn() {
         std::thread::spawn(move || {

@@ -8,11 +8,12 @@ pkgdesc="NaN desktop: an ASCII Wayland desktop (NaNDE), its greetd login screen 
 arch=('x86_64' 'aarch64')
 url="https://github.com/oguzhandavran/nan-desktop"
 license=('MIT')
-depends=('gcc-libs' 'glibc' 'libinput' 'libxkbcommon' 'mesa' 'libglvnd' 'libdrm' 'seatd' 'systemd-libs' 'pam' 'wayland')
+depends=('gcc-libs' 'glibc' 'libinput' 'libxkbcommon' 'mesa' 'libglvnd' 'libdrm' 'seatd' 'systemd-libs' 'pam' 'wayland' 'libpipewire')
 optdepends=(
   'greetd: to use NaNDM as the login screen'
   'xwayland-satellite: X11 apps'
-  'xdg-desktop-portal-wlr: screen sharing and screenshots for apps'
+  'xdg-desktop-portal: screen sharing and screenshots for apps (NaNDE is the backend)'
+  'pipewire: screen sharing streams'
   'polkit: password prompts for admin actions (NaNDE is the agent)'
   'udisks2: USB disk mounting'
   'brightnessctl: brightness keys'
@@ -27,7 +28,7 @@ optdepends=(
   'kitty: the default terminal (nanterm is the fallback)'
 )
 backup=('etc/nandm/config.toml' 'etc/pam.d/nande')
-makedepends=('cargo')
+makedepends=('cargo' 'clang')
 provides=('nande' 'nandm' 'nanterm')
 conflicts=('nande' 'nandm' 'nanterm' 'nan-desktop-git')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")

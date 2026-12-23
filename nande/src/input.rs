@@ -38,6 +38,8 @@ pub enum Action {
     Switcher(bool),
     Record,
     PolkitKey(Keysym, Option<char>),
+    /// A key for the portal's screen picker.
+    PortalKey(Keysym),
     /// +1 bigger, -1 smaller, 0 back to the configured size
     FontZoom(i32),
     /// Screen magnifier: +1 closer, -1 back out, 0 off.
@@ -760,6 +762,15 @@ impl Nan {
                         FilterResult::Intercept(Action::Focus(0))
                     };
                 }
+                // the portal's screen picker takes every key
+                if !state.portal.picks.is_empty() && state.lock.is_none() {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::PortalKey(typed))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
                 // alt+tab: walk while alt is held, switch when it is let go
                 let tab = matches!(handle.modified_sym(), Keysym::Tab | Keysym::ISO_Left_Tab);
                 if state.switcher.is_some() {
@@ -1044,12 +1055,16 @@ impl Nan {
             self.notes_motion();
         }
         self.drawer_motion();
+        self.toplevel_drag_motion();
         let pointer = self.seat.get_pointer().unwrap();
         // the file manager panel hides what is under it (and takes drops itself)
         let under = if self.ext_lock.is_some() {
             self.lock_surface_under(pos)
         } else if self.lock.is_some() || self.drag.is_some() || self.over_files_panel(pos) {
             None
+        } else if let Some((w, _)) = self.toplevel_drag_window() {
+            // a window carried by a drag is no drop target
+            self.surface_under_but(pos, &w)
         } else {
             self.surface_under(pos)
         };
@@ -1251,6 +1266,10 @@ impl Nan {
             }
             Action::PolkitKey(sym, ch) => {
                 self.polkit_key(sym, ch);
+                return;
+            }
+            Action::PortalKey(sym) => {
+                self.portal_key(sym);
                 return;
             }
             Action::Record => {

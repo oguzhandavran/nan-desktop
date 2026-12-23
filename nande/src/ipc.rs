@@ -147,7 +147,9 @@ impl Nan {
                 if sym.raw() == 0 {
                     return format!("error: unknown key '{name}'");
                 }
-                if self.reply.is_some() {
+                if !self.portal.picks.is_empty() {
+                    self.portal_key(sym);
+                } else if self.reply.is_some() {
                     self.reply_key(sym, sym.key_char());
                 } else if self.center.is_some() {
                     self.center_key(sym);

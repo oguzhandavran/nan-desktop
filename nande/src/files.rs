@@ -1597,6 +1597,7 @@ impl Nan {
             return;
         }
         match m {
+            Msg::Portal(m) => self.portal_msg(m),
             Msg::Show(paths) => {
                 if let Some(p) = paths.first() {
                     self.files = Some(Files::showing(p));

@@ -17,7 +17,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libudev-dev libinput-dev \
             libgbm-dev libxkbcommon-dev libseat-dev libpam0g-dev libdrm-dev libdbus-1-dev \
-            libwayland-dev libarchive-tools \
+            libwayland-dev libarchive-tools libpipewire-0.3-dev libclang-dev \
             xvfb fonts-dejavu-core libegl1 libgl1-mesa-dri libwayland-server0 python3-pil \
             libwayland-client0 libwayland-egl1 libwayland-cursor0 libxcursor1 libxi6 libxrandr2 libx11-xcb1 libxkbcommon-x11-0
       # pinned so new clippy lints arrive with a deliberate bump, not a random push

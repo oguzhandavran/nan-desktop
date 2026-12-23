@@ -14,7 +14,9 @@ Build-Depends: debhelper-compat (= 13),
                libseat-dev,
                libpam0g-dev,
                libdrm-dev,
-               libwayland-dev
+               libwayland-dev,
+               libpipewire-0.3-dev,
+               libclang-dev
 Standards-Version: 4.7.0
 Homepage: https://github.com/oguzhandavran/nan-desktop
 Vcs-Git: https://github.com/oguzhandavran/nan-desktop.git
@@ -23,7 +25,7 @@ Vcs-Browser: https://github.com/oguzhandavran/nan-desktop
 Package: nan-desktop
 Architecture: linux-any
 Depends: ${shlibs:Depends}, ${misc:Depends}, libegl1, libgl1-mesa-dri
-Recommends: greetd, xwayland, xdg-desktop-portal-wlr, polkitd, udisks2, unzip
+Recommends: greetd, xwayland, xdg-desktop-portal, pipewire, polkitd, udisks2, unzip
 Suggests: brightnessctl, network-manager, bluez, pulseaudio-utils, wf-recorder,
           wl-clipboard, power-profiles-daemon, gnome-keyring, kitty
 Description: ASCII Wayland desktop, greetd login screen and terminal
