@@ -14,6 +14,9 @@ and the session is still alive. Clients that are not installed are skipped.
     tools/clients.py foot gtk4         only these
     tools/clients.py --list            what it knows
 
+Electron: the `electron` client runs tools/electron-app with $ELECTRON,
+`electron` or the newest electronNN on PATH (CI installs it with npm).
+
 Writes target/clients/report.json and the screenshots next to it. Exit 1
 when an installed client failed. X11 clients need xwayland-satellite. Needs a build (cargo build -p nande
 -p nanterm; --bin-dir for another) and Xvfb.
@@ -47,12 +50,49 @@ CLIENTS = {
     "qt-konsole": ("Qt 6", "konsole", "konsole"),
     "qt-kcalc": ("Qt", "kcalc", "kcalc"),
     "firefox": ("Firefox", "firefox", "firefox --no-remote --new-instance --profile PROFILE about:blank"),
+    # ELECTRON: $ELECTRON, `electron` or a versioned electronNN; APP: tools/electron-app
+    "electron": ("Electron", "ELECTRON", "ELECTRON --no-sandbox --ozone-platform=wayland APP"),
+    "obsidian": ("Electron", "obsidian", "obsidian --no-sandbox --ozone-platform=wayland"),
     "xeyes": ("XWayland", "xeyes", "xeyes"),
     "xterm": ("XWayland", "xterm", "xterm"),
 }
 
 # how long a client may take to show its window, seconds
-SLOW = {"firefox": 60, "qt-dolphin": 30, "thunar": 20}
+SLOW = {"firefox": 60, "qt-dolphin": 30, "thunar": 20, "electron": 40, "obsidian": 40}
+
+
+def electron() -> str | None:
+    """An Electron binary: $ELECTRON, then `electron`, then the newest electronNN on PATH."""
+    if os.environ.get("ELECTRON") and shutil.which(os.environ["ELECTRON"]):
+        return shutil.which(os.environ["ELECTRON"])
+    if shutil.which("electron"):
+        return shutil.which("electron")
+    for n in range(60, 20, -1):
+        if shutil.which(f"electron{n}"):
+            return shutil.which(f"electron{n}")
+    return None
+
+
+def which(prog: str) -> str | None:
+    return electron() if prog == "ELECTRON" else shutil.which(prog)
+
+
+def leftovers(run: Path) -> None:
+    """D-Bus activated services of the session (document portal, permission
+    store, gvfs) outlive it: stop the ones with our runtime dir, then
+    unmount what they left under it."""
+    mine = f"XDG_RUNTIME_DIR={run}".encode()
+    for env in Path("/proc").glob("[0-9]*/environ"):
+        try:
+            if mine in env.read_bytes().split(b"\0"):
+                os.kill(int(env.parent.name), 15)
+        except (OSError, ValueError):
+            pass
+    time.sleep(0.5)
+    for line in Path("/proc/mounts").read_text().splitlines():
+        point = line.split()[1]
+        if point.startswith(str(run) + "/") and shutil.which("fusermount3"):
+            subprocess.run(["fusermount3", "-uz", point], stderr=subprocess.DEVNULL)
 
 
 def main() -> int:
@@ -64,7 +104,7 @@ def main() -> int:
     a = ap.parse_args()
     if a.list:
         for name, (kit, prog, _) in CLIENTS.items():
-            print(f"{name:18} {kit:10} {'installed' if shutil.which(prog) else '-'}")
+            print(f"{name:18} {kit:10} {'installed' if which(prog) else '-'}")
         return 0
     unknown = [n for n in a.names if n not in CLIENTS]
     if unknown:
@@ -101,6 +141,10 @@ def main() -> int:
         "GDK_BACKEND": "wayland",
         "QT_QPA_PLATFORM": "wayland",
         "MOZ_ENABLE_WAYLAND": "1",
+        # no gvfs FUSE mount under the private runtime dir: it outlives the
+        # session's D-Bus and leaves a dead mount in /tmp
+        "GVFS_DISABLE_FUSE": "1",
+        "GIO_USE_VFS": "local",
     }
     cmd = [str(nande), "-c", f"env > {tmp / 'session.env'}"]
     if shutil.which("dbus-run-session"):
@@ -149,7 +193,7 @@ def main() -> int:
         for name in a.names or list(CLIENTS):
             kit, prog, line = CLIENTS[name]
             row = {"client": name, "toolkit": kit}
-            missing = None if shutil.which(prog) else "not installed"
+            missing = None if which(prog) else "not installed"
             if kit == "XWayland" and not shutil.which("xwayland-satellite"):
                 missing = "no xwayland-satellite"
             if missing:
@@ -158,6 +202,8 @@ def main() -> int:
                 print(f"{name:18} -  {missing}")
                 continue
             line = line.replace("PROFILE", str(tmp / "ff-profile"))
+            if prog == "ELECTRON":
+                line = line.replace("ELECTRON", electron()).replace("APP", str(ROOT / "tools" / "electron-app"))
             (tmp / "ff-profile").mkdir(exist_ok=True)
             before = len(windows())
             t0 = time.monotonic()
@@ -211,6 +257,7 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             proc.kill()
         xvfb.terminate()
+        leftovers(run)
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     failed = [r["client"] for r in report if r["result"].startswith("FAIL")]
     print(f"\nreport: {out / 'report.json'}")
