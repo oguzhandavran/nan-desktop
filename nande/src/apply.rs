@@ -169,6 +169,7 @@ impl Nan {
     pub fn sync_layout(&mut self) {
         let keyboard = self.seat.get_keyboard().unwrap();
         self.layout_idx = keyboard.with_xkb_state(self, |ctx| ctx.xkb().lock().unwrap().active_layout().0 as usize);
+        self.osk_names();
     }
 
     pub fn next_layout(&mut self) {

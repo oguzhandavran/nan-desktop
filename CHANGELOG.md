@@ -10,6 +10,7 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- Ekran klavyesi etkin klavye düzeninin harflerini gösteriyor (Türkçe düzende ç ş ğ ü ö ı; düzen değişince güncellenir).
 - Masaüstü widget'ları: boş çalışma alanının sağ alt köşesinde ay takvimi ve sistem durumu (işlemci, bellek, disk, pil, sıcaklık, çalışma süresi); saatle ve pasaj kartıyla çakışırsa gizlenir. Ayarlar → masaüstü, `desk_widgets`.
 - nanterm: bağlı harfler (`ligatures = false` ya da `NANTERM_LIGATURES=0` kapatır), renkli emoji, `font_fallback` listesi; kitty grafiklerinde dosyadan, geçici dosyadan ve paylaşılan bellekten aktarım, zlib, resim numaraları ve animasyon (`kitten icat` GIF oynatır).
 - NaNDE: ilk açılışta beş sayfalık tanıtım turu (`nande msg tour` yeniden açar); `nande msg perf` kare sürelerini verir; iç içe oturum saniyede 60 kareyle sınırlı.

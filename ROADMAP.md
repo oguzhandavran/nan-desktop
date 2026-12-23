@@ -111,7 +111,7 @@ istenen (EN 301 549, Section 508) kısmı:
   ve birim çevirme, pencereler; eklenti arayüzü
 - [x] **P2** Pencere kuralları arayüzü (ayarlar içinden): uygulama → çalışma alanı, yüzen, boyut
 - [x] **P2** Ekran kaydı arayüzü: bölge / pencere, ses (PipeWire), süre sayacı, bar göstergesi
-- [ ] **P3** Pencere gruplama (sekmeli kaplar) ve kaydırmalı (scrolling) yerleşim seçeneği
+- [x] **P3** Pencere gruplama (sekmeli kaplar) ve kaydırmalı (scrolling) yerleşim seçeneği — `scroll` yerleşimi ve monocle sekmeleri (mod+t: çalışma alanı sekmeli kap olur, sekmeye tıklamak öne getirir); çalışma alanı içinde ayrı alt gruplar yok
 - [x] **P3** Masaüstü widget'ları (saat, takvim, sistem durumu) arka plan katmanında
 
 ## 4. NaNDM (giriş yöneticisi)

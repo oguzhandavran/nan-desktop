@@ -2,7 +2,9 @@
 //! a keyboard drawn along the bottom of the screen for touch screens. Windows
 //! make room for it. A tap sends the key through the same path as a real
 //! keyboard, so the compositor's panels and shortcuts see it too. Shift, ctrl
-//! and alt latch for the next key; a second tap on shift locks it.
+//! and alt latch for the next key; a second tap on shift locks it. Keys show
+//! what the active keyboard layout types (ç ş ğ on a Turkish one), read from
+//! xkb for that layout.
 
 use smithay::backend::input::KeyState;
 use smithay::input::keyboard::Keycode;
@@ -132,11 +134,46 @@ pub struct Osk {
     pub lit: Option<(usize, usize, std::time::Instant)>,
     /// where each key was drawn: (rect, row, index)
     pub hits: std::cell::RefCell<Vec<(CellRect, usize, usize)>>,
+    /// evdev code → (plain, shifted) in the active layout
+    pub names: std::collections::HashMap<u32, (String, String)>,
+    /// the layout the names are for: (layouts, variants, active index)
+    pub names_for: (String, String, usize),
+}
+
+/// What each typing key gives in `layout`'s group `group`, plain and shifted.
+pub fn layout_names(layout: &str, variant: &str, group: usize) -> std::collections::HashMap<u32, (String, String)> {
+    use smithay::input::keyboard::xkb;
+    let mut out = std::collections::HashMap::new();
+    let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    let Some(keymap) = xkb::Keymap::new_from_names(&ctx, "", "", layout, variant, None, xkb::KEYMAP_COMPILE_NO_FLAGS) else { return out };
+    let shift = 1u32 << keymap.mod_get_index(xkb::MOD_NAME_SHIFT);
+    let mut state = xkb::State::new(&keymap);
+    for row in ROWS {
+        for key in row.iter() {
+            // only one-character keys: tab, arrows, space keep their words
+            if key.kind != Kind::Key || key.label.chars().count() != 1 || key.code == 14 {
+                continue;
+            }
+            let code = xkb::Keycode::new(key.code + 8);
+            state.update_mask(0, 0, 0, 0, 0, group as u32);
+            let plain = state.key_get_utf8(code);
+            state.update_mask(shift, 0, 0, 0, 0, group as u32);
+            let shifted = state.key_get_utf8(code);
+            let ok = |s: &str| !s.is_empty() && !s.chars().any(char::is_control);
+            if ok(&plain) {
+                out.insert(key.code, (plain.clone(), if ok(&shifted) { shifted } else { plain }));
+            }
+        }
+    }
+    out
 }
 
 impl Osk {
     /// What a key shows now.
     pub fn label(&self, key: &Key) -> String {
+        if let (Some((plain, shifted)), Kind::Key) = (self.names.get(&key.code), key.kind) {
+            return if self.shift || self.caps { shifted.clone() } else { plain.clone() };
+        }
         if !(self.shift || self.caps) || key.kind != Kind::Key {
             return key.label.to_string();
         }
@@ -209,7 +246,18 @@ impl Nan {
             Some(_) => None,
             None => Some(Osk { screen: self.active, ..Default::default() }),
         };
+        self.osk_names();
         self.relayout();
+    }
+
+    /// Read the key names again when the layout changed (cheap when not).
+    pub fn osk_names(&mut self) {
+        let want = (self.config.xkb_layout.clone(), self.config.xkb_variant.clone(), self.layout_idx);
+        let Some(o) = self.osk.as_mut() else { return };
+        if o.names_for != want || o.names.is_empty() {
+            o.names = layout_names(&want.0, &want.1, want.2);
+            o.names_for = want;
+        }
     }
 
     /// The keyboard under a point, as (row, index).
@@ -262,6 +310,19 @@ mod tests {
         for (i, r) in ROWS.iter().enumerate() {
             assert_eq!(r.iter().map(|k| k.w).sum::<i32>(), 60, "row {i}");
         }
+    }
+
+    #[test]
+    fn turkish_names() {
+        let names = layout_names("tr", "", 0);
+        if names.is_empty() {
+            return; // no xkb data here
+        }
+        assert_eq!(names[&39], ("ş".to_string(), "Ş".to_string()));
+        assert_eq!(names[&23], ("ı".to_string(), "I".to_string()));
+        let two = layout_names("us,tr", ",", 1);
+        assert_eq!(two[&26].0, "ğ");
+        assert_eq!(layout_names("us", "", 0)[&26].0, "[");
     }
 
     #[test]
