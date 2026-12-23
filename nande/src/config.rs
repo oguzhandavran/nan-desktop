@@ -197,6 +197,8 @@ pub struct General {
     pub drawer_root: Option<String>,
     /// The drawers' width in cells (default 32); dragging a drawer's edge sets it.
     pub drawer_width: Option<i32>,
+    /// The file manager's find may look inside files ("text): off unless true.
+    pub content_search: Option<bool>,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]

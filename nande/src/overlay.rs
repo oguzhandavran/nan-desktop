@@ -1061,7 +1061,8 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         hits.push((CellRect::new(r.x + 2, y, pw, 1), crate::files::Hit::Place(i)));
         let sel = f.pane == Pane::Places && i == f.place;
         let recent = f.find.as_deref() == Some("recent files");
-        let here = if name == crate::files::RECENT { recent } else { *path == f.dir && !recent };
+        let starred = f.find.as_deref() == Some("#starred");
+        let here = if name == crate::files::RECENT { recent } else if name == crate::files::STARRED { starred } else { *path == f.dir && !recent && !starred };
         let color = if sel { BG } else if here { ACCENT } else { MID };
         if sel {
             g.fill(CellRect::new(r.x + 2, y, pw, 1), ' ', BG, FG);
@@ -1081,6 +1082,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
         thumb_grid(g, f, CellRect::new(lx, top, lw, rows as i32), &mut hits);
     }
     let name_w = (lw - 22).max(8);
+    let tags = crate::tags::load();
     for (row, &ei) in f.shown.iter().skip(first).take(rows).enumerate() {
         let e = &f.entries[ei];
         let y = top + row as i32;
@@ -1094,15 +1096,22 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
             g.fill(CellRect::new(lx, y, lw, 1), ' ', BG, b);
         }
         let fg = if sel && focus { BG } else if marked { ORANGE_C } else if e.dir { ACCENT } else { FG };
-        let mark = if marked { "*" } else { " " };
+        let full = f.dir.join(&e.name);
+        let tags = tags.of(&full);
+        let star = tags.iter().any(|t| t == crate::tags::STAR);
+        let mark = if marked { "*" } else if star { "★" } else { " " };
         // whole paths (recent files) read shorter from ~
         let shown_name = match e.name.strip_prefix(home.to_string_lossy().as_ref()) {
             Some(rest) if e.name.starts_with('/') => format!("~{rest}"),
             _ => e.name.clone(),
         };
         let name = if e.dir { format!("{mark}{shown_name}/") } else if e.link { format!("{mark}{shown_name}@") } else { format!("{mark}{shown_name}") };
-        g.text(lx, y, &name, fg, bg, lx + name_w);
+        let x = g.text(lx, y, &name, fg, bg, lx + name_w);
         let dim = if sel && focus { BG } else { MID };
+        let words: Vec<String> = tags.iter().filter(|t| *t != crate::tags::STAR).map(|t| format!("#{t}")).collect();
+        if !words.is_empty() {
+            g.text(x + 1, y, &words.join(" "), if sel && focus { BG } else { DIM_TEXT }, bg, lx + name_w);
+        }
         match &usage {
             Some((sizes, total)) => {
                 // disk usage: what it holds, and a bar of its share
@@ -1189,6 +1198,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
             Input::Password(uri) => crate::i18n::tf("password for {} (empty for key or guest): ", &[uri]),
             Input::SaveName => crate::i18n::t("save as: ").to_string(),
             Input::Overwrite(p) => crate::i18n::tf("replace {}? y/n ", &[&p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()]),
+            Input::Tags => crate::i18n::tf("tags for {} (words, empty removes): ", &[&(if f.marked.is_empty() { 1 } else { f.marked.len() }).to_string()]),
         };
         let shown = if matches!(kind, Input::Password(_)) { "•".repeat(text.chars().count()) } else { text.clone() };
         let x = g.text(r.x + 3, y, &label, FG, None, right_edge);
@@ -1265,7 +1275,7 @@ fn files_panel(g: &mut Grid, f: &crate::files::Files) {
     } else if f.dual {
         crate::ui::hint(g, r, "tab other pane  F5 copy across  F6 move across  space mark  enter open  ← up  z thumbnails  ctrl+d one pane  esc close");
     } else {
-        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename (marked: all)  = compare two  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  / filter  f find  s sizes  . hidden  z thumbnails  ctrl+d two panes  t terminal  ctrl+t/w tabs  tab places");
+        crate::ui::hint(g, r, "enter open  ← up  space mark  c/x/v copy cut paste  Y copy path  d trash  r rename (marked: all)  = compare two  n folder  i view  P properties  e edit  E $EDITOR  o open with  a pack/extract  b bookmark  * star  # tags  / filter  f find (#tag, \"text)  s sizes  . hidden  z thumbnails  ctrl+d two panes  t terminal  ctrl+t/w tabs  tab places");
     }
 }
 

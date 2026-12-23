@@ -34,6 +34,7 @@ mod printers;
 mod theme;
 mod tasks;
 mod sysmon;
+mod tags;
 mod apps;
 mod disktool;
 mod archive;
