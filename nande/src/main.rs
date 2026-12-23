@@ -35,6 +35,8 @@ mod theme;
 mod tasks;
 mod ipc;
 mod polkit;
+mod portal;
+mod pwcast;
 mod profiles;
 mod record;
 mod mpris;

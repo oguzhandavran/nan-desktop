@@ -2,7 +2,8 @@
 //! files panel:
 //! - org.freedesktop.FileManager1: "show in folder" from browsers and apps;
 //! - org.freedesktop.impl.portal.FileChooser: the open / save dialogs apps
-//!   get through xdg-desktop-portal (nande.portal + nande-portals.conf).
+//!   get through xdg-desktop-portal (nande.portal + nande-portals.conf);
+//!   the ScreenCast, Screenshot and Access portals (portal.rs) share its name.
 //!
 //! zbus runs each on its own connection; requests reach the compositor over
 //! a calloop channel. A dialog's answer comes back through a [`Reply`]:
@@ -132,6 +133,8 @@ pub enum Msg {
     /// A file's properties box.
     Props(PathBuf),
     Pick(PickRequest, Reply),
+    /// ScreenCast / Screenshot / Access (portal.rs).
+    Portal(crate::portal::Msg),
 }
 
 /// file:///a%20b → /a b. Anything not file:// is left out.
@@ -333,7 +336,14 @@ pub fn start(tx: Sender<Msg>) -> Vec<zbus::blocking::Connection> {
         }
         Err(e) => tracing::warn!("{FM_NAME}: {e}"),
     }
-    match zbus::blocking::connection::Builder::session().and_then(|b| b.serve_at(PORTAL_PATH, Chooser { tx })).and_then(|b| b.build()) {
+    let (cast, shot, access) = crate::portal::interfaces(tx.clone());
+    let portal = zbus::blocking::connection::Builder::session()
+        .and_then(|b| b.serve_at(PORTAL_PATH, Chooser { tx }))
+        .and_then(|b| b.serve_at(PORTAL_PATH, cast))
+        .and_then(|b| b.serve_at(PORTAL_PATH, shot))
+        .and_then(|b| b.serve_at(PORTAL_PATH, access))
+        .and_then(|b| b.build());
+    match portal {
         Ok(c) => {
             crate::notify::claim(&c, PORTAL_NAME);
             conns.push(c);

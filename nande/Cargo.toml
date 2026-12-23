@@ -18,6 +18,7 @@ serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 toml_edit = "0.22"
 png = "0.18"
+pipewire = { version = "0.10", features = ["v0_3_34"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "pnm"] }
 
 [dependencies.smithay]

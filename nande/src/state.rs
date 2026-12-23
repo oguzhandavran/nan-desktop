@@ -318,6 +318,8 @@ pub struct Nan {
     pub shot_select: Option<crate::shot::Select>,
     /// Waiting for a click to read a pixel's color.
     pub color_pick: bool,
+    /// The ScreenCast / Screenshot portal: its pickers and streams.
+    pub portal: crate::portal::PortalState,
     #[allow(dead_code)]
     pub screencopy: crate::capture::ScreencopyState,
     pub protocols: crate::protocols::Protocols,
@@ -549,6 +551,7 @@ impl Nan {
             captures: Default::default(),
             shot_select: None,
             color_pick: false,
+            portal: Default::default(),
             screencopy,
             protocols,
             tablets,

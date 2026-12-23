@@ -1,6 +1,7 @@
 //! Reading the screen back: wlr-screencopy for clients (grim, OBS, screen
 //! sharing through xdg-desktop-portal-wlr), ext-image-copy-capture frames
-//! (see imagecopy.rs) and NaNDE's own screenshots.
+//! (see imagecopy.rs), NaNDE's own screenshots and the Screenshot portal
+//! (portal.rs; its ScreenCast streams read back here too).
 //!
 //! Requests are queued; the backend calls `process` while it draws an output,
 //! with the same render elements, and we render them once more into an
@@ -50,6 +51,8 @@ pub enum Target {
     Save,
     /// One pixel for the color picker.
     Pick,
+    /// The Screenshot portal's picture, upright.
+    Portal(crate::portal::Tx<crate::pwcast::Frame>),
 }
 
 pub struct Capture {
@@ -204,6 +207,7 @@ fn streams(t: &Target) -> bool {
 }
 
 pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements: &[NanElement]) {
+    crate::portal::frames(state, si, renderer, elements);
     if state.captures.queue.is_empty() && state.captures.windows.is_empty() {
         return;
     }
@@ -234,7 +238,7 @@ pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements
     let mut failed = false;
     let clear: Color32F = crate::theme::clear_color().into();
     for c in &mine {
-        let tf = if matches!(c.target, Target::Save | Target::Pick) { Transform::Normal } else { out_tf };
+        let tf = if matches!(c.target, Target::Save | Target::Pick | Target::Portal(_)) { Transform::Normal } else { out_tf };
         let slot = if tf == Transform::Normal { &mut upright } else { &mut buffer_space };
         if slot.is_none() {
             match read_elements(renderer, elements, (w, h).into(), tf, state.screens[si].scale, clear, true) {
@@ -251,13 +255,13 @@ pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements
             match c.target {
                 Target::Client { frame, .. } => frame.failed(),
                 Target::Ext { frame, .. } => frame.failed(FailureReason::Unknown),
-                Target::Save | Target::Pick => {}
+                Target::Save | Target::Pick | Target::Portal(_) => {}
             }
         }
         return;
     }
     for c in mine {
-        let tf = if matches!(c.target, Target::Save | Target::Pick) { Transform::Normal } else { out_tf };
+        let tf = if matches!(c.target, Target::Save | Target::Pick | Target::Portal(_)) { Transform::Normal } else { out_tf };
         let pixels = if tf == Transform::Normal { upright.as_ref() } else { buffer_space.as_ref() };
         let Some(pixels) = pixels else { continue };
         let crop = crop(pixels, w, c.region);
@@ -278,6 +282,7 @@ pub fn process(state: &mut Nan, si: usize, renderer: &mut GlesRenderer, elements
             Target::Ext { frame, buffer } => ext_ready(&frame, &buffer, &crop, out_tf, cw, ch),
             Target::Save => crate::shot::save(state, crop, cw, ch),
             Target::Pick => crate::shot::picked(state, &crop),
+            Target::Portal(tx) => tx.send(crate::pwcast::Frame { w: cw, h: ch, data: crop }),
         }
     }
 }
@@ -344,7 +349,7 @@ fn ext_ready(frame: &ExtImageCopyCaptureFrameV1, buffer: &WlBuffer, pixels: &[u8
 }
 
 /// Top-down rows of B,G,R,A bytes (Argb8888 little endian).
-fn read_elements<E: RenderElement<GlesRenderer>>(
+pub fn read_elements<E: RenderElement<GlesRenderer>>(
     renderer: &mut GlesRenderer,
     elements: &[E],
     size: Size<i32, Physical>,

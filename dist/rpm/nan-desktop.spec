@@ -22,6 +22,8 @@ BuildRequires:  pkgconfig(xkbcommon)
 BuildRequires:  pkgconfig(libseat)
 BuildRequires:  pkgconfig(libdrm)
 BuildRequires:  pkgconfig(wayland-server)
+BuildRequires:  pkgconfig(libpipewire-0.3)
+BuildRequires:  clang-devel
 BuildRequires:  pam-devel
 BuildRequires:  systemd-rpm-macros
 
@@ -29,7 +31,8 @@ Requires:       mesa-libEGL
 Requires:       mesa-dri-drivers
 Recommends:     greetd
 Recommends:     xwayland-satellite
-Recommends:     xdg-desktop-portal-wlr
+Recommends:     xdg-desktop-portal
+Recommends:     pipewire
 Recommends:     polkit
 Recommends:     udisks2
 Recommends:     unzip

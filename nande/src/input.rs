@@ -38,6 +38,8 @@ pub enum Action {
     Switcher(bool),
     Record,
     PolkitKey(Keysym, Option<char>),
+    /// A key for the portal's screen picker.
+    PortalKey(Keysym),
     /// +1 bigger, -1 smaller, 0 back to the configured size
     FontZoom(i32),
     /// Screen magnifier: +1 closer, -1 back out, 0 off.
@@ -753,6 +755,15 @@ impl Nan {
                         FilterResult::Intercept(Action::Focus(0))
                     };
                 }
+                // the portal's screen picker takes every key
+                if !state.portal.picks.is_empty() && state.lock.is_none() {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::PortalKey(typed))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
                 // alt+tab: walk while alt is held, switch when it is let go
                 let tab = matches!(handle.modified_sym(), Keysym::Tab | Keysym::ISO_Left_Tab);
                 if state.switcher.is_some() {
@@ -1220,6 +1231,10 @@ impl Nan {
             }
             Action::PolkitKey(sym, ch) => {
                 self.polkit_key(sym, ch);
+                return;
+            }
+            Action::PortalKey(sym) => {
+                self.portal_key(sym);
                 return;
             }
             Action::Record => {

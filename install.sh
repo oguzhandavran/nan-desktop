@@ -82,8 +82,10 @@ for f in nande/data/applications/*.desktop; do
     put 644 "$f" "$PREFIX/share/applications/$(basename "$f")"
 done
 
-# screen sharing / screenshots through xdg-desktop-portal-wlr, and open /
-# save dialogs in NaNDE's files panel (FileChooser portal)
+# NaNDE as the xdg-desktop-portal backend: open / save dialogs in the files
+# panel (FileChooser), screen sharing over PipeWire and screenshots with
+# NaNDE's own picker (ScreenCast, Screenshot, Access); xdg-desktop-portal-wlr
+# stays the fallback
 put 644 dist/nande-portals.conf "$PORTALS_DIR/nande-portals.conf"
 put 644 dist/nande.portal "$PORTALS_DIR/portals/nande.portal"
 
