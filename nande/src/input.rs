@@ -1996,3 +1996,57 @@ impl Nan {
         }
     }
 }
+
+#[cfg(test)]
+mod keyboard_paths {
+    use super::*;
+    use crate::guard::Panel as P;
+
+    fn mods(logo: bool, ctrl: bool, shift: bool) -> ModifiersState {
+        ModifiersState { logo, ctrl, shift, ..Default::default() }
+    }
+
+    /// Every panel that has a key of its own opens from it (docs/KEYBOARD.md
+    /// lists the rest: the editor and viewer open from the file manager, the
+    /// tray menus and dropdowns from the bar with mod+F6).
+    #[test]
+    fn every_panel_opens_from_the_keyboard() {
+        let cases: &[(P, ModifiersState, Keysym)] = &[
+            (P::Launcher, mods(true, false, false), Keysym::d),
+            (P::Dashboard, mods(true, false, false), Keysym::a),
+            (P::Weather, mods(true, false, false), Keysym::w),
+            (P::Help, mods(true, false, false), Keysym::F1),
+            (P::Calendar, mods(true, false, false), Keysym::c),
+            (P::Reminders, mods(true, false, false), Keysym::r),
+            (P::Kanban, mods(true, false, true), Keysym::T),
+            (P::Clocks, mods(true, false, false), Keysym::z),
+            (P::Net, mods(true, false, false), Keysym::i),
+            (P::Center, mods(true, false, true), Keysym::N),
+            (P::Clipboard, mods(true, false, true), Keysym::V),
+            (P::Power, mods(true, false, true), Keysym::P),
+            (P::Files, mods(true, false, false), Keysym::e),
+            (P::Tasks, mods(false, true, true), Keysym::Escape),
+            (P::Displays, mods(true, false, false), Keysym::p),
+            (P::Overview, mods(true, false, false), Keysym::g),
+            (P::Settings, mods(true, false, false), Keysym::s),
+        ];
+        for (panel, m, sym) in cases {
+            let a = binding(ModKey::Super, m, *sym).unwrap_or_else(|| panic!("no key opens the {}", panel.name()));
+            assert_eq!(a.panel(), Some(*panel), "{sym:?} opens {a:?}, not the {}", panel.name());
+        }
+    }
+
+    /// The bar, desktop folder and drawers take the keyboard with mod+F6;
+    /// the accessibility keys are bound.
+    #[test]
+    fn desktop_regions_and_accessibility_keys() {
+        let m = mods(true, false, false);
+        assert!(matches!(binding(ModKey::Super, &m, Keysym::F6), Some(Action::FocusRegion)));
+        let mc = mods(true, true, false);
+        assert!(matches!(binding(ModKey::Super, &mc, Keysym::k), Some(Action::Osk)));
+        assert!(matches!(binding(ModKey::Super, &mc, Keysym::c), Some(Action::ColorFilter(None))));
+        assert!(matches!(binding(ModKey::Super, &mc, Keysym::i), Some(Action::InvertColors)));
+        assert!(matches!(binding(ModKey::Super, &mc, Keysym::r), Some(Action::Speech)));
+        assert!(matches!(binding(ModKey::Super, &mc, Keysym::equal), Some(Action::Zoom(1))));
+    }
+}
