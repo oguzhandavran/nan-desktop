@@ -204,7 +204,7 @@ pub fn model(objs: &Objects) -> Model {
                 };
                 let k = u(n, "SmartTemperature");
                 let note = if warn.is_empty() { s(n, "SmartSelftestStatus") } else { warn.join(", ") };
-                Some((Smart { ok: warn.is_empty(), temp_c: (k > 0).then(|| k as f64 - 273.15), hours: n.get("SmartPowerOnHours").map(|_| u(n, "SmartPowerOnHours")), note }, NVME))
+                Some((Smart { ok: warn.is_empty(), temp_c: (k > 0).then_some(k as f64 - 273.15), hours: n.get("SmartPowerOnHours").map(|_| u(n, "SmartPowerOnHours")), note }, NVME))
             } else {
                 None
             };
