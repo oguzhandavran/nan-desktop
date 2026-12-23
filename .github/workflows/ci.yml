@@ -56,7 +56,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libudev-dev libinput-dev \
             libgbm-dev libxkbcommon-dev libseat-dev libpam0g-dev libdrm-dev libdbus-1-dev \
-            libwayland-dev xvfb fonts-dejavu-core libegl1 libgl1-mesa-dri libwayland-server0 \
+            libwayland-dev libpipewire-0.3-dev libclang-dev xvfb fonts-dejavu-core libegl1 libgl1-mesa-dri libwayland-server0 \
             libwayland-client0 libwayland-egl1 libwayland-cursor0 libxcursor1 libxi6 libxrandr2 libx11-xcb1 libxkbcommon-x11-0 \
             xkb-data
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -83,7 +83,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libudev-dev libinput-dev \
             libgbm-dev libxkbcommon-dev libseat-dev libpam0g-dev libdrm-dev libdbus-1-dev \
-            libwayland-dev fonts-dejavu-core
+            libwayland-dev libpipewire-0.3-dev libclang-dev fonts-dejavu-core
       - uses: dtolnay/rust-toolchain@1.97.0
         with:
           components: llvm-tools-preview
@@ -100,7 +100,7 @@ jobs:
           name: coverage
           path: target/lcov.info
 
-  # real clients (GTK 3/4, Qt, terminals) open, draw and close in a nested
+  # real clients (GTK 3/4, Qt, Electron, terminals) open, draw and close in a nested
   # session (tools/clients.py); X11 ones only where xwayland-satellite exists
   clients:
     runs-on: ubuntu-24.04
@@ -111,13 +111,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libudev-dev libinput-dev \
             libgbm-dev libxkbcommon-dev libseat-dev libpam0g-dev libdrm-dev libdbus-1-dev \
-            libwayland-dev xvfb fonts-dejavu-core libegl1 libgl1-mesa-dri libwayland-server0 \
+            libwayland-dev libpipewire-0.3-dev libclang-dev xvfb fonts-dejavu-core libegl1 libgl1-mesa-dri libwayland-server0 \
             libwayland-client0 libwayland-egl1 libwayland-cursor0 libxcursor1 libxi6 libxrandr2 libx11-xcb1 libxkbcommon-x11-0 \
             dbus grim foot alacritty kitty gtk-4-examples gtk-3-examples zenity qt6-wayland kcalc x11-apps
       - uses: dtolnay/rust-toolchain@1.97.0
       - uses: Swatinem/rust-cache@v2
       - name: build
         run: cargo build -p nande -p nanterm
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: electron
+        run: |
+          npm install --prefix "$RUNNER_TEMP/electron" --no-save --no-audit --no-fund electron
+          echo "ELECTRON=$RUNNER_TEMP/electron/node_modules/.bin/electron" >> "$GITHUB_ENV"
+          sudo apt-get install -y --no-install-recommends libnss3 libatk-bridge2.0-0t64 libcups2t64 libgtk-3-0t64 libasound2t64 libgbm1
       - name: clients
         run: python3 tools/clients.py
       - name: screenshots and report
@@ -126,3 +134,50 @@ jobs:
         with:
           name: clients
           path: target/clients/
+
+  # the Wayland conformance suite (wlcs) against nande through tools/wlcs:
+  # every test starts nande nested on its own Xvfb. That module cannot place
+  # windows or fake pointer/touch input yet, so tests that need them fail;
+  # the job stays green and keeps the results (wlcs.xml) to compare runs
+  wlcs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: system libraries and wlcs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libudev-dev libinput-dev \
+            libgbm-dev libxkbcommon-dev libseat-dev libpam0g-dev libdrm-dev libdbus-1-dev \
+            libwayland-dev libpipewire-0.3-dev libclang-dev xvfb dbus fonts-dejavu-core \
+            libegl1 libgl1-mesa-dri libwayland-server0 libwayland-client0 libwayland-egl1 \
+            libxcursor1 libxi6 libxrandr2 libx11-xcb1 libxkbcommon-x11-0 wlcs
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - name: build
+        run: cargo build -p nande -p nande-wlcs
+      - name: wlcs
+        continue-on-error: true
+        run: |
+          mkdir -p target/wlcs
+          /usr/lib/x86_64-linux-gnu/wlcs/wlcs "$PWD/target/debug/libnande_wlcs.so" \
+            --gtest_output=xml:target/wlcs/wlcs.xml 2>&1 | tee target/wlcs/wlcs.log | tail -n 200
+      - name: summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          try:
+              r = ET.parse("target/wlcs/wlcs.xml").getroot()
+          except (OSError, ET.ParseError) as e:
+              print(f"no results: {e}")
+          else:
+              a = r.attrib
+              print(f"tests {a.get('tests')}  failures {a.get('failures')}  disabled {a.get('disabled')}  skipped {a.get('skipped', '?')}")
+          PY
+      - name: results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wlcs
+          path: target/wlcs/

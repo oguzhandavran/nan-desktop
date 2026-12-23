@@ -1709,6 +1709,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nande-wlcs"
+version = "0.2.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "nandm"
 version = "0.2.0"
 dependencies = [
