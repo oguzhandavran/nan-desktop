@@ -30,6 +30,32 @@ cross the wire, inside ssh.
   session's xkb layout (Turkish `ı`, `ğ`, `ş` included); the pointer is
   drawn into the picture.
 
+## A seat for each remote user (ext-transient-seat-v1)
+
+A remote desktop server can ask for a seat of its own with
+`ext_transient_seat_manager_v1.create`. NaNDE adds a `wl_seat` global named
+`transient-N` (keyboard with the configured xkb layout, and a pointer),
+answers `ready` with its registry name, and removes the seat and its global
+when the client destroys the transient seat object (or disconnects).
+wlr-virtual-pointer and virtual-keyboard objects made on that `wl_seat`
+drive it, not the main seat:
+
+- The transient pointer has its own position. Apps get `wl_pointer` events
+  on the transient seat; the main cursor does not move. It is not drawn, and
+  NaNDE's own panels (bar, launcher, file manager) only answer the main
+  pointer.
+- A click focuses the window (or layer surface) under the transient pointer,
+  as a local click does.
+- The transient keyboard's focus follows the main seat's focused window, so
+  after a remote click the keys go to that window on both seats.
+- While NaNDE's lock screen is up the transient pointer reaches nothing; the
+  surface of a lock client (ext-session-lock) gets it.
+- Sandboxed clients (security-context) do not see the manager.
+
+`tools/bench` builds `nan-tseat`, which checks all of this in a session: it
+asks for a seat, drives a virtual pointer and keyboard on it and checks the
+events reach its window on the transient seat and not on the main one.
+
 ## Security
 
 - **Never on the network.** There is no TCP listener at all, not even on
@@ -105,6 +131,7 @@ the network" (what XDMCP did) is deliberately not offered.
 
     nande --headless --size 800x500 &           # inside another session
     grim -o HEADLESS-1 shot.png                  # with that WAYLAND_DISPLAY
+    nan-tseat                                    # transient seat check (tools/bench)
 
 `NANDE_HEADLESS_UNLOCKED=1` skips the lock for tests, and only for an
 instance started from inside another session (nested); a unit or login

@@ -2,11 +2,14 @@
 //! RustDesk) move and click the pointer. Their events take the same path as
 //! a real mouse's, so NaNDE's panels, the lock screen and pointer locks all
 //! treat them alike. Sandboxed clients do not get the global.
+//! A pointer made on a transient seat (ext-transient-seat-v1, see tseat.rs)
+//! drives that seat's own pointer instead.
 
 use std::sync::Mutex;
 
 use smithay::{
     backend::input::{AxisSource, ButtonState},
+    input::Seat,
     output::Output,
     reexports::{
         wayland_protocols_wlr::virtual_pointer::v1::server::{
@@ -14,7 +17,7 @@ use smithay::{
             zwlr_virtual_pointer_v1::{self, ZwlrVirtualPointerV1},
         },
         wayland_server::{
-            protocol::wl_pointer,
+            protocol::{wl_pointer, wl_seat::WlSeat},
             Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, WEnum,
         },
     },
@@ -32,6 +35,8 @@ pub fn init(dh: &DisplayHandle) {
 /// onto it) and the scrolling gathered until the next frame.
 pub struct Pointer {
     output: Option<Output>,
+    /// A transient seat the pointer was made on; None for the main seat.
+    seat: Option<Seat<Nan>>,
     scroll: Mutex<Option<Scroll>>,
 }
 
@@ -55,7 +60,7 @@ impl GlobalDispatch<ZwlrVirtualPointerManagerV1, ()> for Nan {
 
 impl Dispatch<ZwlrVirtualPointerManagerV1, ()> for Nan {
     fn request(
-        _state: &mut Nan,
+        state: &mut Nan,
         _client: &Client,
         _resource: &ZwlrVirtualPointerManagerV1,
         request: zwlr_virtual_pointer_manager_v1::Request,
@@ -65,19 +70,27 @@ impl Dispatch<ZwlrVirtualPointerManagerV1, ()> for Nan {
     ) {
         use zwlr_virtual_pointer_manager_v1::Request;
         match request {
-            Request::CreateVirtualPointer { id, .. } => {
-                tracing::info!("virtual pointer created");
-                init.init(id, Pointer { output: None, scroll: Mutex::new(None) });
+            Request::CreateVirtualPointer { seat, id } => {
+                let seat = transient(state, seat.as_ref());
+                tracing::info!("virtual pointer created (seat {:?})", seat.as_ref().map(|s| s.name().to_string()));
+                init.init(id, Pointer { output: None, seat, scroll: Mutex::new(None) });
             }
-            Request::CreateVirtualPointerWithOutput { output, id, .. } => {
+            Request::CreateVirtualPointerWithOutput { seat, output, id } => {
+                let seat = transient(state, seat.as_ref());
                 let output = output.as_ref().and_then(Output::from_resource);
                 tracing::info!("virtual pointer created on {:?}", output.as_ref().map(|o| o.name()));
-                init.init(id, Pointer { output, scroll: Mutex::new(None) });
+                init.init(id, Pointer { output, seat, scroll: Mutex::new(None) });
             }
             Request::Destroy => {}
             _ => {}
         }
     }
+}
+
+/// The transient seat behind a wl_seat; the main seat and unknown seats give None.
+fn transient(state: &Nan, seat: Option<&WlSeat>) -> Option<Seat<Nan>> {
+    let seat = Seat::<Nan>::from_resource(seat?)?;
+    state.is_transient(&seat).then_some(seat)
 }
 
 fn button_state(s: WEnum<wl_pointer::ButtonState>) -> ButtonState {
@@ -141,6 +154,25 @@ impl Dispatch<ZwlrVirtualPointerV1, Pointer> for Nan {
         // input from a remote desktop counts as activity, like a real mouse
         state.activity();
         let mut scroll = data.scroll.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(seat) = &data.seat {
+            match request {
+                Request::Frame => {
+                    if let Some(s) = scroll.take() {
+                        drop(scroll);
+                        state.transient_axis(seat, s);
+                    }
+                }
+                other => {
+                    // scrolling gathers until the frame, like the main seat's
+                    if gather(&mut scroll, &other) {
+                        return;
+                    }
+                    drop(scroll);
+                    transient_request(state, seat, data.output.as_ref(), other);
+                }
+            }
+            return;
+        }
         match request {
             Request::Motion { time, dx, dy } => {
                 let d = Point::from((dx, dy));
@@ -184,6 +216,55 @@ impl Dispatch<ZwlrVirtualPointerV1, Pointer> for Nan {
             Request::Destroy => {}
             _ => {}
         }
+    }
+}
+
+/// Scrolling requests add to the frame's scroll; true when it was one.
+fn gather(scroll: &mut Option<Scroll>, request: &zwlr_virtual_pointer_v1::Request) -> bool {
+    use zwlr_virtual_pointer_v1::Request;
+    match *request {
+        Request::Axis { time, axis, value } => {
+            if let Some(i) = axis_index(axis) {
+                scroll.get_or_insert_with(|| Scroll::new(time, AxisSource::Wheel)).amount[i] += value;
+            }
+        }
+        Request::AxisDiscrete { time, axis, value, discrete } => {
+            if let Some(i) = axis_index(axis) {
+                let s = scroll.get_or_insert_with(|| Scroll::new(time, AxisSource::Wheel));
+                s.amount[i] += value;
+                s.v120[i] = Some(s.v120[i].unwrap_or(0.0) + discrete as f64 * 120.0);
+            }
+        }
+        Request::AxisSource { axis_source: src } => {
+            scroll.get_or_insert_with(|| Scroll::new(0, AxisSource::Wheel)).source = axis_source(src);
+        }
+        Request::AxisStop { time, axis } => {
+            if let Some(i) = axis_index(axis) {
+                scroll.get_or_insert_with(|| Scroll::new(time, AxisSource::Finger)).stop[i] = true;
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// Motion and buttons of a pointer on a transient seat.
+fn transient_request(state: &mut Nan, seat: &Seat<Nan>, output: Option<&Output>, request: zwlr_virtual_pointer_v1::Request) {
+    use zwlr_virtual_pointer_v1::Request;
+    match request {
+        Request::Motion { time, dx, dy } => {
+            if let Some(at) = state.transient_loc(seat) {
+                state.transient_motion(seat, at + Point::from((dx, dy)), time);
+            }
+        }
+        Request::MotionAbsolute { time, x, y, x_extent, y_extent } => {
+            let area = state.virtual_area(output);
+            if let Some(pos) = area.and_then(|a| absolute(a, x, y, x_extent, y_extent)) {
+                state.transient_motion(seat, pos, time);
+            }
+        }
+        Request::Button { time, button, state: s } => state.transient_button(seat, button, button_state(s), time),
+        _ => {}
     }
 }
 
