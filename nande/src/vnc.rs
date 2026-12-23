@@ -75,12 +75,48 @@ pub fn socket_path(display: &str) -> Option<PathBuf> {
     Some(Path::new(&dir).join(format!("{display}-vnc.sock")))
 }
 
+/// A listening socket systemd passed us (nande-vnc.socket): the first of
+/// LISTEN_FDS when LISTEN_PID is us. The variables are cleared so the
+/// programs NaNDE starts do not take it for theirs.
+pub fn inherited() -> Option<UnixListener> {
+    use std::os::fd::FromRawFd;
+    let pid = std::env::var("LISTEN_PID").ok()?;
+    let fds = std::env::var("LISTEN_FDS").ok()?;
+    std::env::remove_var("LISTEN_PID");
+    std::env::remove_var("LISTEN_FDS");
+    std::env::remove_var("LISTEN_FDNAMES");
+    if !activated(&pid, &fds, std::process::id()) {
+        return None;
+    }
+    // SAFETY: systemd hands fd 3 to us alone (LISTEN_PID is our pid) and
+    // nothing else in the process has taken it
+    let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(3) };
+    use smithay::reexports::rustix::net::sockopt::socket_type;
+    match socket_type(&fd) {
+        Ok(smithay::reexports::rustix::net::SocketType::STREAM) => Some(UnixListener::from(fd)),
+        _ => {
+            tracing::warn!("vnc: the passed fd 3 is not a stream socket");
+            std::mem::forget(fd);
+            None
+        }
+    }
+}
+
+/// LISTEN_PID names this process and LISTEN_FDS passes at least one.
+pub fn activated(pid: &str, fds: &str, me: u32) -> bool {
+    pid.parse::<u32>().ok() == Some(me) && fds.parse::<u32>().is_ok_and(|n| n >= 1)
+}
+
 /// Bind the socket (0600) and accept viewers on a thread.
 pub fn serve<F>(path: &Path, shared: Arc<Shared>, send: F) -> io::Result<()>
 where
     F: Fn(Event) + Send + Sync + 'static,
 {
     use std::os::unix::fs::PermissionsExt;
+    if let Some(listener) = inherited() {
+        tracing::info!("vnc: socket from systemd");
+        return accept(listener, shared, send);
+    }
     if path.exists() {
         // a socket nobody answers on is left over from a crash
         if UnixStream::connect(path).is_ok() {
@@ -94,6 +130,13 @@ where
     unsafe { libc_umask(old) };
     let listener = listener?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    accept(listener, shared, send)
+}
+
+fn accept<F>(listener: UnixListener, shared: Arc<Shared>, send: F) -> io::Result<()>
+where
+    F: Fn(Event) + Send + Sync + 'static,
+{
     let send = Arc::new(send);
     std::thread::Builder::new().name("vnc".into()).spawn(move || {
         let mut next = 0usize;
@@ -108,8 +151,11 @@ where
             let _ = std::thread::Builder::new().name(format!("vnc-{id}")).spawn(move || {
                 shared.viewers.fetch_add(1, Ordering::SeqCst);
                 send(Event::Connected { client: id });
-                if let Err(e) = viewer(stream, id, &shared, &*send) {
-                    tracing::info!("vnc viewer {id}: {e}");
+                match viewer(stream, id, &shared, &*send) {
+                    // the viewer closed the connection
+                    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {}
+                    Err(e) => tracing::info!("vnc viewer {id}: {e}"),
+                    Ok(()) => {}
                 }
                 shared.viewers.fetch_sub(1, Ordering::SeqCst);
                 send(Event::Disconnected { client: id });
@@ -477,6 +523,15 @@ impl Buttons {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn socket_activation_is_ours_only() {
+        assert!(activated("42", "1", 42));
+        assert!(activated("42", "2", 42));
+        assert!(!activated("41", "1", 42));
+        assert!(!activated("42", "0", 42));
+        assert!(!activated("", "1", 42));
+    }
 
     #[test]
     fn versions() {

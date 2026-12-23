@@ -360,7 +360,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // then start nande-session.target, which pulls in graphical-session.target
         // and whatever user units want it (bars, applets); a system without
         // systemd still gets the D-Bus part
-        state.spawn(&["sh".into(), "-c".into(), session::SESSION_START.into()]);
+        // a headless session leaves the user manager's environment and
+        // targets alone: a session on the local screen may be using them
+        if headless.is_none() {
+            state.spawn(&["sh".into(), "-c".into(), session::SESSION_START.into()]);
+        }
         // under systemd (nande.service, Type=notify): up and serving
         session::notify("READY=1");
     }
