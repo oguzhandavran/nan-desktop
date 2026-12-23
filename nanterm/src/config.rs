@@ -12,6 +12,7 @@
 //! shell = "/usr/bin/fish"
 //! restore_tabs = false     # reopen the last window's tabs and folders
 //! clipboard_read = false   # let programs read the clipboard (OSC 52)
+//! renderer = "gpu"         # "software": no EGL/OpenGL ES (NANTERM_RENDERER wins)
 //!
 //! [colors]                 # "#rrggbb"
 //! foreground = "#e8f0ea"
@@ -39,6 +40,7 @@ pub struct Config {
     pub shell: Option<String>,
     pub restore_tabs: bool,
     pub clipboard_read: bool,
+    pub renderer: Option<String>,
     pub colors: Colors,
     pub keys: Keys,
 }
@@ -154,5 +156,6 @@ mod tests {
         assert!(parse("").unwrap().keys.font_size);
         let c = parse("ligatures = false\nfont_fallback = [\"~/a.ttf\"]\n").unwrap();
         assert_eq!((c.ligatures, c.font_fallback.len()), (Some(false), 1));
+        assert_eq!(parse("renderer = \"software\"\n").unwrap().renderer.as_deref(), Some("software"));
     }
 }

@@ -6,6 +6,7 @@ mod config;
 mod font;
 #[cfg(any(test, fuzzing))]
 mod fuzz;
+mod gpu;
 mod graphics;
 mod keys;
 mod panes;
@@ -347,6 +348,11 @@ struct App {
     restore: bool,
     /// a moving kitty picture was on screen at the last draw
     animating: std::cell::Cell<bool>,
+    /// drawing with EGL/GLES 2; None draws in software into `pixels`
+    gpu: Option<gpu::Gpu>,
+    /// NANTERM_FRAME_STATS: frames drawn, their total and longest time,
+    /// and the total of the painting part (after the grid is read)
+    stats: Option<(u32, Duration, Duration, Duration)>,
 }
 
 struct Search {
@@ -645,7 +651,13 @@ impl App {
         let pad = self.pad();
         self.cols = (((self.width - 2 * pad) / self.font.cell_w).max(2)) as usize;
         self.lines = (((self.height - 2 * pad) / self.font.cell_h).max(1)) as usize;
-        self.pixels = vec![pal().bg; (self.width * self.height) as usize];
+        match &mut self.gpu {
+            Some(g) => {
+                g.resize(self.width, self.height);
+                self.pixels = Vec::new();
+            }
+            None => self.pixels = vec![pal().bg; (self.width * self.height) as usize],
+        }
         self.buffer = None;
         self.relayout();
         self.dirty = true;
@@ -657,6 +669,9 @@ impl App {
             Ok(f) => {
                 self.font = f;
                 self.font_px = px;
+                if let Some(g) = &mut self.gpu {
+                    g.clear_atlas();
+                }
                 self.resize(self.logical.0, self.logical.1);
             }
             Err(e) => eprintln!("nanterm: {e}"),
@@ -1134,6 +1149,8 @@ impl App {
             return;
         }
         self.dirty = false;
+        let started = Instant::now();
+        let mut paint = Duration::ZERO;
         graphics::set_cell(self.font.cell_w, self.font.cell_h);
         self.animating.set(false);
         let mut looks = self.looks();
@@ -1165,14 +1182,18 @@ impl App {
             if lig(&looks) || (!full && lig(&self.shown)) {
                 todo = (0..self.cols).collect();
             }
-            for &col in &todo {
-                self.paint_cell(col, row, looks[row * self.cols + col]);
-            }
-            for &col in &todo {
-                let l = looks[row * self.cols + col];
-                if l.lig >= 2 {
-                    self.paint_ligature(col, row, l);
+            if self.gpu.is_none() {
+                let t = Instant::now();
+                for &col in &todo {
+                    self.paint_cell(col, row, looks[row * self.cols + col]);
                 }
+                for &col in &todo {
+                    let l = looks[row * self.cols + col];
+                    if l.lig >= 2 {
+                        self.paint_ligature(col, row, l);
+                    }
+                }
+                paint += t.elapsed();
             }
             rows_changed.push(row);
         }
@@ -1180,7 +1201,25 @@ impl App {
         if rows_changed.is_empty() && !full {
             return;
         }
+        if self.gpu.is_some() {
+            let looks = std::mem::take(&mut self.shown);
+            let t = Instant::now();
+            let ok = self.draw_gpu(&looks);
+            paint += t.elapsed();
+            self.shown = looks;
+            if ok {
+                self.frame_pending = true;
+                self.count_frame(started, paint);
+                return;
+            }
+            // the GPU failed: software from now on
+            self.gpu = None;
+            self.resize(self.logical.0, self.logical.1);
+            self.shown.clear();
+            return self.draw();
+        }
 
+        let t = Instant::now();
         let (w, h) = (self.width, self.height);
         let pad = self.pad();
         let stride = w * 4;
@@ -1208,6 +1247,193 @@ impl App {
         buffer.attach_to(surface).expect("attach");
         self.window.commit();
         self.frame_pending = true;
+        paint += t.elapsed();
+        self.count_frame(started, paint);
+    }
+
+    /// NANTERM_FRAME_STATS: every 120 frames, how long drawing took.
+    fn count_frame(&mut self, started: Instant, painting: Duration) {
+        let Some((n, total, max, paint)) = &mut self.stats else { return };
+        let took = started.elapsed();
+        *paint += painting;
+        *n += 1;
+        *total += took;
+        *max = (*max).max(took);
+        if *n % 120 == 0 {
+            self.print_stats();
+        }
+    }
+
+    fn print_stats(&self) {
+        let Some((n, total, max, paint)) = self.stats else { return };
+        let kind = if self.gpu.is_some() { "gpu" } else { "software" };
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0 / n.max(1) as f64;
+        eprintln!(
+            "nanterm: {kind} {}x{} frames {n} avg {:.3} ms (painting {:.3} ms) max {:.3} ms",
+            self.width,
+            self.height,
+            ms(total),
+            ms(paint),
+            max.as_secs_f64() * 1000.0
+        );
+    }
+
+    /// The whole window with the GPU: backgrounds, glyphs, pictures, then
+    /// lines, cursors and ligatures, as paint_cell and paint_ligature draw
+    /// them. False when the frame could not be shown.
+    fn draw_gpu(&mut self, looks: &[Look]) -> bool {
+        use gpu::{GlyphKey, Px};
+        let Some(mut g) = self.gpu.take() else { return false };
+        let (cw, ch) = (self.font.cell_w, self.font.cell_h);
+        let pad = self.pad();
+        let (width, height) = (self.width, self.height);
+        let screen = Px { x: 0, y: 0, w: width, h: height };
+        let bg = pal().bg;
+        g.begin(bg);
+        let (mut bgs, mut fgs) = (Vec::new(), Vec::new());
+        let mut pics: HashMap<(u32, u16), Vec<(Px, Px)>> = HashMap::new();
+        let cell_at = |col: usize, row: usize, wide: bool| {
+            let w = if wide { cw * 2 } else { cw };
+            Px { x: pad + col as i32 * cw, y: pad + row as i32 * ch, w, h: ch }.clip_to(screen)
+        };
+        for row in 0..self.lines {
+            for col in 0..self.cols {
+                let l = looks[row * self.cols + col];
+                if l.bg == u32::MAX {
+                    continue;
+                }
+                let (x0, y0) = (pad + col as i32 * cw, pad + row as i32 * ch);
+                let Some(cell) = cell_at(col, row, l.deco & 4 != 0) else { continue };
+                // the screen was cleared to the default background
+                if l.bg != bg {
+                    g.rect(&mut bgs, cell, l.bg);
+                }
+                if l.c != ' ' && l.c != '\0' && l.lig == font::LIG_NONE {
+                    let key = GlyphKey::Char(l.c);
+                    let placed = match g.cached(key) {
+                        Some(p) => p,
+                        None => match self.font.glyph(l.c) {
+                            None => None,
+                            Some(gl) => match g.glyph(key, gl) {
+                                Ok(p) => p,
+                                Err(()) => {
+                                    // the atlas is full: show what uses it, start it again
+                                    g.draw(&bgs);
+                                    g.draw(&fgs);
+                                    bgs.clear();
+                                    fgs.clear();
+                                    g.clear_atlas();
+                                    g.glyph(key, gl).ok().flatten()
+                                }
+                            },
+                        },
+                    };
+                    if let Some(p) = placed {
+                        g.glyph_quad(&mut fgs, p, x0, y0, cell, l.fg);
+                    }
+                }
+                if l.img != 0 {
+                    let (prow, pcol) = ((l.img >> 16 & 0xffff) as i32, (l.img & 0xffff) as i32);
+                    let src = Px { x: pcol * cw, y: prow * ch, w: cw, h: ch };
+                    pics.entry(((l.img >> 32) as u32, l.frame)).or_default().push((Px { x: x0, y: y0, w: cw, h: ch }, src));
+                }
+            }
+        }
+        g.draw(&bgs);
+        g.draw(&fgs);
+        for ((id, frame), pieces) in pics {
+            let Some(img) = graphics::get(id) else { continue };
+            let bounds = Px { x: 0, y: 0, w: img.w as i32, h: img.h as i32 };
+            let cut: Vec<(Px, Px)> = pieces
+                .into_iter()
+                .filter_map(|(dst, src)| {
+                    let s = src.clip_to(bounds)?;
+                    let d = Px { x: dst.x, y: dst.y, w: s.w, h: s.h }.clip_to(screen)?;
+                    Some((d, Px { x: s.x + d.x - dst.x, y: s.y + d.y - dst.y, w: d.w, h: d.h }))
+                })
+                .collect();
+            g.picture(&img, frame as usize, &cut);
+        }
+        let mut lines = Vec::new();
+        let base = (self.font.baseline + 2).min(ch - 1);
+        let thick = (cw / 8).max(1);
+        let cursor = pal().cursor;
+        for row in 0..self.lines {
+            for col in 0..self.cols {
+                let l = looks[row * self.cols + col];
+                if l.bg == u32::MAX || l.deco & !4 == 0 {
+                    continue;
+                }
+                let (x0, y0) = (pad + col as i32 * cw, pad + row as i32 * ch);
+                let w = if l.deco & 4 != 0 { cw * 2 } else { cw };
+                let mut put = |r: Px, c: u32| {
+                    if let Some(r) = r.clip_to(screen) {
+                        g.rect(&mut lines, r, c);
+                    }
+                };
+                if l.deco & 1 != 0 {
+                    put(Px { x: x0, y: y0 + base, w, h: 1 }, l.fg);
+                }
+                if l.deco & 2 != 0 {
+                    put(Px { x: x0, y: y0 + ch / 2, w, h: 1 }, l.fg);
+                }
+                if l.deco & 8 != 0 {
+                    put(Px { x: x0, y: y0, w: thick, h: ch }, cursor);
+                }
+                if l.deco & 16 != 0 {
+                    put(Px { x: x0, y: y0 + ch - thick, w, h: thick }, cursor);
+                }
+                if l.deco & 32 != 0 {
+                    put(Px { x: x0, y: y0, w, h: 1 }, cursor);
+                    put(Px { x: x0, y: y0 + ch - 1, w, h: 1 }, cursor);
+                    put(Px { x: x0, y: y0, w: 1, h: ch }, cursor);
+                    put(Px { x: x0 + w - 1, y: y0, w: 1, h: ch }, cursor);
+                }
+            }
+            // ligatures over the row, reaching into the cells beside them
+            for col in 0..self.cols {
+                let l = looks[row * self.cols + col];
+                if l.lig < 2 {
+                    continue;
+                }
+                let (x0, y0) = (pad + col as i32 * cw, pad + row as i32 * ch);
+                let gid = (l.lig - 2) as u16;
+                let key = GlyphKey::Id(gid);
+                let placed = match g.cached(key) {
+                    Some(p) => p,
+                    None => match self.font.glyph_id(gid) {
+                        None => None,
+                        Some(gl) => match g.glyph(key, gl) {
+                            Ok(p) => p,
+                            Err(()) => {
+                                g.draw(&lines);
+                                lines.clear();
+                                g.clear_atlas();
+                                g.glyph(key, gl).ok().flatten()
+                            }
+                        },
+                    },
+                };
+                let clip = Px { x: pad, y: y0, w: width - 2 * pad, h: ch };
+                if let Some(p) = placed {
+                    g.glyph_quad(&mut lines, p, x0, y0, clip, l.fg);
+                }
+            }
+        }
+        g.draw(&lines);
+        let surface = self.window.wl_surface();
+        surface.frame(&self.qh, surface.clone());
+        let shown = match g.finish() {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("nanterm: {e}; drawing in software");
+                false
+            }
+        };
+        if shown {
+            self.gpu = Some(g);
+        }
+        shown
     }
 
     fn request_redraw(&mut self) {
@@ -2026,10 +2252,11 @@ fn usage() -> ! {
          \x20      ctrl+shift+arrows focus      ctrl+shift+alt+arrows move the divider\n\
          \x20      ctrl+shift+w close the pane\n\n\
          config: ~/.config/nanterm/config.toml (font, font_size, font_fallback,\n\
-         \x20       ligatures, history, shell,\n\
+         \x20       ligatures, history, shell, renderer = \"software\",\n\
          \x20       restore_tabs, [colors], [keys] tabs/panes/font_size = false)\n\
          env:   NANTERM_FONT, NANTERM_FONT_SIZE (else NANDE_FONT, NANDE_FONT_SIZE),\n\
-         \x20      NANTERM_LIGATURES=0",
+         \x20      NANTERM_LIGATURES=0, NANTERM_RENDERER=software,\n\
+         \x20      NANTERM_FRAME_STATS=1 (drawing times on stderr)",
         env!("CARGO_PKG_VERSION")
     );
     std::process::exit(0)
@@ -2065,6 +2292,29 @@ fn parse_args() -> Args {
         }
     }
     args
+}
+
+/// The GPU renderer, unless software is asked for or EGL is not there.
+fn start_gpu(conn: &Connection, surface: &wl_surface::WlSurface) -> Option<gpu::Gpu> {
+    use smithay_client_toolkit::reexports::client::Proxy as _;
+    let env = std::env::var("NANTERM_RENDERER").ok();
+    if !gpu::wanted(env.as_deref(), config::get().renderer.as_deref()) {
+        return None;
+    }
+    let display = conn.backend().display_ptr() as *mut std::ffi::c_void;
+    let surface = surface.id().as_ptr() as *mut std::ffi::c_void;
+    match gpu::Gpu::new(display, surface, 1, 1) {
+        Ok(g) => {
+            if std::env::var_os("NANTERM_FRAME_STATS").is_some() {
+                eprintln!("nanterm: drawing with {}", g.renderer);
+            }
+            Some(g)
+        }
+        Err(e) => {
+            eprintln!("nanterm: no GPU drawing ({e}); drawing in software");
+            None
+        }
+    }
 }
 
 fn main() {
@@ -2108,6 +2358,7 @@ fn main() {
     window.set_app_id(args.app_id.clone());
     window.set_min_size(Some((120, 60)));
     window.commit();
+    let gpu = start_gpu(&conn, window.wl_surface());
 
     // the first shell starts when the window has its size
     let (tx, rx) = channel::<(usize, TermEvent)>();
@@ -2181,6 +2432,8 @@ fn main() {
         confirm: None,
         restore,
         animating: std::cell::Cell::new(false),
+        gpu,
+        stats: std::env::var_os("NANTERM_FRAME_STATS").map(|_| (0, Duration::ZERO, Duration::ZERO, Duration::ZERO)),
     };
     let _ = &app.compositor;
 
@@ -2194,6 +2447,7 @@ fn main() {
             app.request_redraw();
         }
     }
+    app.print_stats();
     for p in app.panes.values() {
         if let Some(pty) = &p.pty {
             let _ = pty.send(Msg::Shutdown);

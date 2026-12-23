@@ -1726,6 +1726,7 @@ version = "0.2.0"
 dependencies = [
  "alacritty_terminal",
  "fontdue",
+ "libloading",
  "miniz_oxide 0.8.9",
  "png 0.17.16",
  "polling",
@@ -1733,6 +1734,7 @@ dependencies = [
  "serde",
  "smithay-client-toolkit",
  "toml 0.8.23",
+ "wayland-backend",
 ]
 
 [[package]]
