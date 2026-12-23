@@ -126,7 +126,8 @@ GDM/SDDM ile karşılaştırınca eksikler:
 - [ ] **P2** Otomatik giriş ve misafir oturumu ayarı (NaNDE ayarlarından, polkit ile) — otomatik giriş yapıldı (`nandm --autologin`, ayarlar → hesap); misafir oturumu parolasız bir PAM kuralı gerektirdiği için yalnızca belgelendi (docs/nandm.md)
 - [x] **P2** Akıllı kart / YubiKey ile giriş (pam_pkcs11, pam_u2f)
 - [x] **P2** Plymouth'tan titremesiz geçiş, HiDPI konsolda yazı boyutu
-- [ ] **P3** Çoklu koltuk (multi-seat, logind seat'leri) ve uzaktan giriş (XDMCP yerine RDP: gnome-remote-desktop benzeri)
+- [x] **P3** Çoklu koltuk (multi-seat, logind seat'leri) ve uzaktan giriş (XDMCP yerine RDP: gnome-remote-desktop benzeri)
+  — koltuk ayrımı ve `nande --headless` + VNC (yalnızca Unix soketi, ssh tüneli, kilitli başlar); RDP yerine VNC, ikinci koltuk donanımda denenmedi
 
 ## 5. Araçlar ve yerleşik uygulamalar
 

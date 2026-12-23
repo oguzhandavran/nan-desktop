@@ -10,6 +10,9 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- `nande --headless`: monitörsüz oturum; sanal ekran GPU render düğümünde GLES ile çizilir, DRM yetkisi ve VT gerekmez.
+- Dahili VNC sunucusu: yalnızca 0600 izinli Unix soketi (TCP yok), ssh tüneliyle erişilir; oturum kilitli başlar, son izleyici çıkınca yeniden kilitlenir. `nande-vnc.socket` + `nande-headless.service` ilk bağlantıda oturumu başlatır (docs/REMOTE.md).
+- Çoklu koltuk: NaNDE yalnızca kendi logind koltuğunun aygıtlarını kullanır; `NANDE_DRM_DEVICE` koltuğa göre denetlenir, wl_seat adı `XDG_SEAT`'ten gelir. İkinci koltuk için greetd/PAM/systemd örnekleri (docs/MULTISEAT.md).
 - Ekran klavyesi: bir harfe basılı tutunca (450 ms) aksanlı biçimleri üstünde bir şeritte açılır (a → à á â ä ã å æ, s → ş ß, i → ı î ï í …); parmağı birinin üstünde bırakmak ya da ona dokunmak onu yazar. Düzende olmayan harfler de yazılır (geçici tuş eşlemiyle; GTK ve Qt'de denendi). Betikler için `nande msg osk_down <etiket>` / `osk_up [etiket]`.
 - Ekran klavyesi etkin klavye düzeninin harflerini gösteriyor (Türkçe düzende ç ş ğ ü ö ı; düzen değişince güncellenir).
 - Masaüstü widget'ları: boş çalışma alanının sağ alt köşesinde ay takvimi ve sistem durumu (işlemci, bellek, disk, pil, sıcaklık, çalışma süresi); saatle ve pasaj kartıyla çakışırsa gizlenir. Ayarlar → masaüstü, `desk_widgets`.

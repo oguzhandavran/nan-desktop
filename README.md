@@ -285,6 +285,14 @@ argument and print `label<TAB>detail<TAB>shell command` lines (250 ms each).
 - `~/` or `/`: browse files; tab goes into a folder, enter opens with `xdg-open`
 - `>htop`: run a shell command
 
+## Remote and multi-seat
+
+`nande --headless` runs NaNDE without a monitor; viewers connect over VNC through an ssh tunnel
+to a private Unix socket (no network listener), and the session starts locked
+(`systemctl --user enable --now nande-vnc.socket`, see docs/REMOTE.md). On a machine with several
+logind seats each NaNDE session keeps to its own seat's GPU and input devices; greetd samples for
+a second seat are in dist/ (docs/MULTISEAT.md).
+
 ## Manual and tests
 
 The user manual is in `docs/manual` (`mdbook serve docs/manual`). The first session shows a short
