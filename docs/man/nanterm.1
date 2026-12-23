@@ -85,6 +85,14 @@ Font and size; otherwise \fBNANDE_FONT\fR and \fBNANDE_FONT_SIZE\fR.
 .B NANTERM_LIGATURES
 \fB0\fR turns ligatures off (over \fBligatures\fR in the file).
 .TP
+.B NANTERM_RENDERER
+\fBsoftware\fR draws without the GPU (over \fBrenderer\fR in the file).
+By default nanterm draws with EGL and OpenGL ES 2, and in software when
+they are not there.
+.TP
+.B NANTERM_FRAME_STATS
+Set: print how long frames take to draw, on stderr.
+.TP
 .B NANDE_PALETTE
 Set by \fBnande\fR to the current theme's colors.
 .SH FILES
@@ -92,7 +100,8 @@ Set by \fBnande\fR to the current theme's colors.
 .I $XDG_CONFIG_HOME/nanterm/config.toml
 Optional (usually \fI~/.config/nanterm/config.toml\fR): \fBfont\fR, \fBfont_size\fR,
 \fBfont_fallback\fR (font files tried before fontconfig), \fBligatures\fR (true),
-\fBhistory\fR (scrollback lines), \fBshell\fR, \fBrestore_tabs\fR, \fB[colors]\fR
+\fBhistory\fR (scrollback lines), \fBshell\fR, \fBrestore_tabs\fR,
+\fBrenderer\fR ("software" for no GPU), \fB[colors]\fR
 (\fBforeground\fR, \fBbackground\fR, \fBcursor\fR, \fBselection\fR as #rrggbb,
 \fBpalette\fR as sixteen of them) and \fB[keys]\fR (\fBtabs\fR, \fBpanes\fR,
 \fBfont_size\fR: false hands those shortcuts to the program). Unknown keys are an error.
