@@ -10,6 +10,9 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- nanterm: bağlı harfler (`ligatures = false` ya da `NANTERM_LIGATURES=0` kapatır), renkli emoji, `font_fallback` listesi; kitty grafiklerinde dosyadan, geçici dosyadan ve paylaşılan bellekten aktarım, zlib, resim numaraları ve animasyon (`kitten icat` GIF oynatır).
+- NaNDE: ilk açılışta beş sayfalık tanıtım turu (`nande msg tour` yeniden açar); `nande msg perf` kare sürelerini verir; iç içe oturum saniyede 60 kareyle sınırlı.
+- Araçlar ve CI: `tools/bench.py` + `nan-probe` (kare süresi, tuştan ekrana gecikme, boşta CPU, bellek; temel değere göre), `tools/clients.py` (gerçek GTK, Qt, terminal, Firefox, XWayland istemcileri), cargo-llvm-cov kapsam raporu. Çevrim içi kılavuz: `docs/manual/` (mdBook).
 - Renk körlüğü filtreleri (protanopi, döteranopi, tritanopi; düzeltme veya benzetim) ve renkleri ters çevirme, tüm ekrana: mod+ctrl+c / mod+ctrl+i, ayarlar > erişilebilirlik, `[accessibility]`.
 - Büyüteç klavye odağını, metin imlecini (text-input-v3) ve panellerde seçili satırı takip eder; ekran klavyesi bir metin alanına odaklanınca kendiliğinden açılır (`osk_auto`).
 - Ekran okuyucu: NaNDE panellerinin odaktaki öğesi speech-dispatcher ile okunur (mod+ctrl+r, `speech`); paneller AT-SPI üzerinden Orca'ya yayınlanır (accesskit).
@@ -131,6 +134,7 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 - **Bar:** bekleyen güncellemeler. **Yapılandırma:** adı değişen ayarlar uyarıyla çalışmaya devam eder.
 
 ### Değişenler
+- Ayarlar > diğer kullanıcılar: bir kullanıcıyı ev klasörüyle birlikte silmek ("all") artık hesabın oturum adının da yazılmasını istiyor; ad eşleşmezse hiçbir şey silinmez.
 - Klavye girdisi tek bir yoldan geçer (`Nan::key`); ekran klavyesi de panelleri ve kısayolları
   gerçek klavye gibi kullanır.
 - Ekran görüntüsü ve screencopy ölçekli ekranlarda fiziksel çözünürlükte alınır.

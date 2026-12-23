@@ -145,7 +145,8 @@ GDM/SDDM ile karşılaştırınca eksikler:
 - [x] **P1** Kesirli ölçekte keskin çizim (`wp_fractional_scale` + viewporter; bugün 1× çizip büyütülüyor)
 - [x] **P2** Kabuk entegrasyonu (OSC 133: komut sınırları, çıkış kodu, komuttan komuta atlama), OSC 52 pano
 - [ ] **P2** Bağlı harfler (ligatures) ve yazı tipi geri düşüşü (emoji, CJK), GPU ile çizim
-- [ ] **P3** Kitty grafik protokolünde dosyadan/paylaşılan bellekten aktarım ve animasyon
+  — bağlı harfler, renkli emoji ve CJK geri düşüşü yapıldı; GPU ile çizim kaldı
+- [x] **P3** Kitty grafik protokolünde dosyadan/paylaşılan bellekten aktarım ve animasyon
 
 ### Resim görüntüleyici
 - [x] **P2** WebP, AVIF, HEIC, SVG, RAW biçimleri; EXIF yönü ve bilgileri
@@ -169,13 +170,14 @@ GDM/SDDM ile karşılaştırınca eksikler:
   CI'da her biri için derleme
 - [x] **P1** İmzalı sürümler: imzalı git etiketleri, sürüm notları CHANGELOG'dan otomatik, ikili dosyalar
   için sağlama toplamları
-- [ ] **P1** Performans ölçümleri CI'da: kare süresi, girdi gecikmesi (tuştan ekrana), boşta CPU,
+- [x] **P1** Performans ölçümleri CI'da: kare süresi, girdi gecikmesi (tuştan ekrana), boşta CPU,
   bellek; eşik aşılınca CI kırmızı
 - [x] **P1** Güvenlik incelemesi: `unsafe` blokların denetimi, IPC soketi izinleri, polkit eylemleri,
   dışarıdan gelen veri ayrıştırıcıları için fuzz testleri (yapılandırma, .desktop, sixel/kitty, uri-list)
-- [ ] **P2** Kullanıcı belgeleri: man sayfaları (`nande(1)`, `nande.toml(5)`, `nandm(8)`, `nanterm(1)`),
+- [x] **P2** Kullanıcı belgeleri: man sayfaları (`nande(1)`, `nande.toml(5)`, `nandm(8)`, `nanterm(1)`),
   çevrim içi kılavuz, ilk açılışta tanıtım turu
 - [x] **P2** Çeviri altyapısı: gettext/PO ya da Fluent, Weblate gibi bir platform, en az 5 dil
 - [ ] **P2** Kod kapsamı raporu ve entegrasyon testleri: gerçek istemcilerle (GTK, Qt, Electron, Firefox,
   XWayland) protokol testleri, `wlcs` (Wayland conformance suite)
+  — kapsam (cargo-llvm-cov) ve gerçek istemci testleri (GTK, Qt, terminaller, Firefox, XWayland) CI'da; Electron ve wlcs kaldı
 - [x] **P3** Çökme raporlama: geri izleme ve sistem bilgisiyle yerel rapor, isteğe bağlı gönderim

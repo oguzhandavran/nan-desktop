@@ -285,6 +285,13 @@ argument and print `label<TAB>detail<TAB>shell command` lines (250 ms each).
 - `~/` or `/`: browse files; tab goes into a folder, enter opens with `xdg-open`
 - `>htop`: run a shell command
 
+## Manual and tests
+
+The user manual is in `docs/manual` (`mdbook serve docs/manual`). The first session shows a short
+tour (`nande msg tour` shows it again). `tools/bench.py` measures frame time, key-to-screen
+latency, idle CPU and memory in a nested session; `tools/clients.py` opens real GTK, Qt, terminal,
+Firefox and X11 programs in one; CI runs both plus a coverage report.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Third-party notices in [THIRD_PARTY.md](THIRD_PARTY.md).
