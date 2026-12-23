@@ -84,6 +84,11 @@ impl GridLayer {
         Rectangle::from_size((self.size.0.max(1) as f64, self.size.1.max(1) as f64).into())
     }
 
+    /// The grid drawn last.
+    pub fn grid(&self) -> Option<&Grid> {
+        self.prev.as_ref()
+    }
+
     /// Force a full redraw (e.g. after a VT switch).
     pub fn invalidate(&mut self) {
         self.prev = None;

@@ -952,6 +952,7 @@ impl Nan {
     }
 
     pub fn osd_text(&self, label: &str) {
+        crate::access::say(label);
         *self.osd.lock().unwrap() =
             Some(crate::media::Osd { label: label.to_string(), value: None, muted: false, at: std::time::Instant::now() });
     }
@@ -1075,7 +1076,11 @@ impl Nan {
                 }
                 match self.notifications.iter_mut().find(|x| x.id == n.id) {
                     Some(old) => *old = n,
-                    None => self.notifications.push(n),
+                    None => {
+                        // a new one is read out when speech is on
+                        crate::access::say(&format!("{}. {}", n.summary, n.body));
+                        self.notifications.push(n);
+                    }
                 }
             }
             notify::Msg::Close(id) => self.drop_notification(id, Reason::Closed),

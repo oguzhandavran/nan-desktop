@@ -412,13 +412,9 @@ impl RenderElement<GlesRenderer> for Filtered {
 /// Runtime accessibility state that is not configuration.
 #[derive(Default)]
 pub struct State {
-    /// Speech on (starts from the config, mod+ctrl+r flips it).
-    pub speech: bool,
     /// What was last spoken: (panel, item), so a frame that changes nothing
     /// says nothing.
     pub spoken: Option<(String, String)>,
-    /// The speech thread's queue (started on first use).
-    speaker: Option<std::sync::mpsc::Sender<(String, String)>>,
     /// The on-screen keyboard was opened by a text field (so it also closes
     /// with it); a keyboard opened by hand stays.
     pub osk_auto_opened: bool,
@@ -456,8 +452,8 @@ impl crate::state::Nan {
         if old.is_none_or(|o| o.accessibility.filter() != a.filter()) {
             self.set_filter(a.filter());
         }
-        if old.is_none_or(|o| o.accessibility.speech != a.speech) {
-            self.access.speech = a.speech;
+        if old.is_none_or(|o| o.accessibility.speech != a.speech || o.accessibility.speech_command != a.speech_command) {
+            set_speech(a.speech, &a.speech_command);
         }
     }
 
@@ -480,7 +476,6 @@ impl crate::state::Nan {
         }
         let label = f.label();
         self.osd_text(&label);
-        self.say_now(&label);
     }
 
     /// mod+ctrl+i: invert all colours; kept in config.toml.
@@ -493,46 +488,215 @@ impl crate::state::Nan {
         }
         let label = f.label();
         self.osd_text(&label);
-        self.say_now(&label);
     }
 
     /// mod+ctrl+r: speak NaNDE's panels on / off (for this session; the
     /// setting is accessibility.speech).
     pub fn toggle_speech(&mut self) {
-        self.access.speech = !self.access.speech;
+        let on = !speech_on();
+        set_speech(on, &self.config.accessibility.speech_command);
         self.access.spoken = None;
-        let label = crate::i18n::t(if self.access.speech { "speech on" } else { "speech off" });
+        let label = crate::i18n::t(if on { "speech on" } else { "speech off" });
         self.osd_text(label);
-        // said either way, so turning it off is heard too
-        self.speak(label, true);
-    }
-
-    /// Speak a line now if speech is on (OSD messages and the like).
-    pub fn say_now(&mut self, text: &str) {
-        if self.access.speech {
-            self.speak(text, false);
-        }
-    }
-
-    /// Hand a line to the speech thread; it cuts off what is still being said.
-    pub fn speak(&mut self, text: &str, force: bool) {
-        if !(self.access.speech || force) || text.trim().is_empty() {
-            return;
-        }
-        let cmd = self.config.accessibility.speech_command.clone();
-        if self.access.speaker.is_none() {
-            let (tx, rx) = std::sync::mpsc::channel::<(String, String)>();
-            let spawned = std::thread::Builder::new().name("speech".into()).spawn(move || speech_thread(rx));
-            if spawned.is_ok() {
-                self.access.speaker = Some(tx);
-            }
-        }
-        if let Some(tx) = &self.access.speaker {
-            let _ = tx.send((cmd, text.trim().to_string()));
+        if !on {
+            // said either way, so turning it off is heard too
+            speak(label);
         }
     }
 }
 
+// ── speech ──
+
+static SPEECH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SPEECH_COMMAND: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static SPEAKER: std::sync::Mutex<Option<std::sync::mpsc::Sender<(String, String)>>> = std::sync::Mutex::new(None);
+
+pub fn speech_on() -> bool {
+    SPEECH.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_speech(on: bool, command: &str) {
+    SPEECH.store(on, std::sync::atomic::Ordering::Relaxed);
+    *SPEECH_COMMAND.lock().unwrap() = command.to_string();
+}
+
+/// Speak a line if speech is on.
+pub fn say(text: &str) {
+    if speech_on() {
+        speak(text);
+    }
+}
+
+/// Hand a line to the speech thread; it cuts off what is still being said.
+pub fn speak(text: &str) {
+    let text = clean(text);
+    if text.is_empty() {
+        return;
+    }
+    let mut cmd = SPEECH_COMMAND.lock().unwrap().clone();
+    if cmd.trim().is_empty() {
+        cmd = "spd-say".into();
+    }
+    let mut speaker = SPEAKER.lock().unwrap();
+    if speaker.is_none() {
+        let (tx, rx) = std::sync::mpsc::channel::<(String, String)>();
+        if std::thread::Builder::new().name("speech".into()).spawn(move || speech_thread(rx)).is_ok() {
+            *speaker = Some(tx);
+        }
+    }
+    if let Some(tx) = speaker.as_ref() {
+        let _ = tx.send((cmd, text));
+    }
+}
+
+/// Text as it should be read: frame and marker glyphs out, check boxes as
+/// words, runs of spaces as one.
+pub fn clean(text: &str) -> String {
+    let t = crate::i18n::t;
+    let text = text
+        .replace("[x]", &format!(" {} ", t("checked")))
+        .replace("[ ]", &format!(" {} ", t("not checked")))
+        .replace("< ", " ")
+        .replace(" >", " ");
+    let kept: String = text
+        .chars()
+        .map(|c| match c {
+            // box drawing, blocks, arrows used as markers
+            '\u{2500}'..='\u{259f}' | '▸' | '▾' | '►' | '●' | '○' | '·' | '›' | '»' => ' ',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect();
+    let mut out = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    // a leading "> " marks the selection in some lists
+    if let Some(rest) = out.strip_prefix("> ") {
+        out = rest.to_string();
+    }
+    out
+}
+
+// ── what NaNDE's own panels have in focus ──
+
+/// The focused row of a composed panel grid: the widest run of inverted
+/// cells (dark text on a light or coloured bar), as every NaNDE list draws
+/// its selection. Its cells and its text.
+pub fn focused_row(g: &crate::grid::Grid) -> Option<(crate::grid::CellRect, String)> {
+    let bg = crate::desktop::BG;
+    let mut best: Option<(crate::grid::CellRect, String)> = None;
+    for y in 0..g.rows {
+        let mut x = 0;
+        while x < g.cols {
+            let inverted = |x: i32| {
+                let c = &g.cells[(y * g.cols + x) as usize];
+                !c.clear && c.bg != bg && (c.fg == bg || c.ch == ' ')
+            };
+            if !inverted(x) {
+                x += 1;
+                continue;
+            }
+            let start = x;
+            while x < g.cols && inverted(x) {
+                x += 1;
+            }
+            let w = x - start;
+            let text: String = (start..x).map(|cx| g.cells[(y * g.cols + cx) as usize].ch).collect();
+            if w >= 4 && !text.trim().is_empty() && best.as_ref().is_none_or(|(r, _)| w > r.w) {
+                best = Some((crate::grid::CellRect::new(start, y, w, 1), text));
+            }
+        }
+    }
+    best
+}
+
+impl crate::state::Nan {
+    /// The panel that takes the keys now, in the order the keyboard asks them.
+    pub fn open_panel(&self) -> Option<crate::guard::Panel> {
+        use crate::guard::Panel as P;
+        Some(if self.launcher.is_some() {
+            P::Launcher
+        } else if self.switcher.is_some() {
+            P::Switcher
+        } else if self.overview.is_some() {
+            P::Overview
+        } else if self.displays.is_some() {
+            P::Displays
+        } else if self.tasks.is_some() {
+            P::Tasks
+        } else if self.image_view.is_some() {
+            P::ImageView
+        } else if self.editor.is_some() {
+            P::Editor
+        } else if self.files.is_some() {
+            P::Files
+        } else if self.settings.is_some() {
+            P::Settings
+        } else if self.power.is_some() {
+            P::Power
+        } else if self.net_panel.is_some() {
+            P::Net
+        } else if self.center.is_some() {
+            P::Center
+        } else if self.clip_panel.is_some() {
+            P::Clipboard
+        } else if self.drop.is_some() {
+            P::Drop
+        } else if self.tray_menu.is_some() {
+            P::Tray
+        } else if self.clock_panel.is_some() {
+            P::Clocks
+        } else if self.kanban.is_some() {
+            P::Kanban
+        } else if self.reminders.is_some() {
+            P::Reminders
+        } else if self.calendar.is_some() {
+            P::Calendar
+        } else if self.dashboard {
+            P::Dashboard
+        } else if self.weather_panel {
+            P::Weather
+        } else if self.help {
+            P::Help
+        } else {
+            return None;
+        })
+    }
+
+    /// After screen `si`'s overlay was composed: say what came into focus,
+    /// and let the magnifier follow it.
+    pub fn observe_panels(&mut self, si: usize, overlay: Option<&crate::grid::Grid>) {
+        if si != self.active {
+            return;
+        }
+        let Some(panel) = self.open_panel() else {
+            self.access.spoken = None;
+            return;
+        };
+        // the editor's inverted cells are its cursor and selection, not a row
+        let row = if panel == crate::guard::Panel::Editor { None } else { overlay.and_then(focused_row) };
+        let name = crate::i18n::t(panel.name()).to_string();
+        let item = row.as_ref().map(|(_, t)| clean(t)).unwrap_or_default();
+        let now = (name.clone(), item.clone());
+        if self.access.spoken.as_ref() == Some(&now) {
+            return;
+        }
+        let new_panel = self.access.spoken.as_ref().is_none_or(|(p, _)| *p != name);
+        self.access.spoken = Some(now);
+        if speech_on() {
+            let line = if new_panel && !item.is_empty() { format!("{name}. {item}") } else if new_panel { name } else { item };
+            speak(&line);
+        }
+        if let Some((r, _)) = row {
+            if self.zoom > 1.0 && self.config.accessibility.magnifier_follow {
+                let s = &self.screens[si];
+                let (cw, ch) = (self.cell_w as f64, self.cell_h as f64);
+                // the start of the row's text, where reading begins
+                let x = s.origin.x as f64 + (r.x as f64 + (r.w as f64).min(12.0)) * cw;
+                let y = s.origin.y as f64 + (r.y as f64 + 0.5) * ch;
+                self.zoom_at = Some((x, y).into());
+            }
+        }
+    }
+}
 
 // ── text fields: the on-screen keyboard opens for them, the magnifier follows the caret ──
 
@@ -783,6 +947,29 @@ mod tests {
         let f = Filter { kind: ColorBlind::Protanopia, simulate: false, invert: false };
         let red = f.apply([1.0, 0.0, 0.0]);
         assert!(red[2] > 0.3, "{red:?}");
+    }
+
+    #[test]
+    fn the_selected_row_is_found_and_read() {
+        use crate::grid::{CellRect, Grid};
+        let mut g = Grid::transparent(60, 20);
+        let r = crate::ui::open(&mut g, 40, 10, 20, 5, "power", crate::desktop::FG).unwrap();
+        let (fg, bg) = crate::ui::row(&mut g, r, r.y + 3, true);
+        g.text(r.x + 3, r.y + 3, "> lock   [l]", fg, bg, r.x + r.w - 2);
+        g.text(r.x + 3, r.y + 2, "log out", crate::desktop::FG, None, r.x + r.w - 2);
+        let (cells, text) = focused_row(&g).expect("a selected row");
+        assert_eq!(cells, CellRect::new(r.x + 1, r.y + 3, r.w - 2, 1));
+        assert_eq!(clean(&text), "lock [l]");
+        // nothing selected: nothing found
+        let mut g = Grid::transparent(60, 20);
+        crate::ui::open(&mut g, 40, 10, 20, 5, "power", crate::desktop::FG).unwrap();
+        assert!(focused_row(&g).is_none());
+    }
+
+    #[test]
+    fn clean_reads_check_boxes_and_drops_frames() {
+        assert_eq!(clean("│ invert colors      [x] on │"), "invert colors checked on");
+        assert_eq!(clean("theme   < nan >"), "theme nan");
     }
 
     #[test]

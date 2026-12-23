@@ -559,6 +559,7 @@ fn render_all(b: &mut Backend, state: &mut Nan) {
         if !s.pending {
             s.layer.update(state, si);
             let show_overlay = s.overlay.update_overlay(state, si);
+            state.observe_panels(si, s.overlay.grid());
             // a color pick reads this frame: leave the cursor out of it
             let cursor = (!crate::capture::picking(state, &s.output)).then_some(&*pointers);
             let elements = render::elements(state, si, renderer, &s.layer, show_overlay.then_some(&s.overlay), cursor);
