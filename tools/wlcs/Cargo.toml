@@ -1,0 +1,22 @@
+# wlcs (the Wayland conformance suite) loads a compositor as a shared
+# library through `wlcs_server_integration`. This one starts nande nested
+# on its own Xvfb for every test and hands wlcs client sockets to it; see
+# src/lib.rs for what it cannot do yet.
+[package]
+name = "nande-wlcs"
+version = "0.2.0"
+edition = "2021"
+description = "NaN desktop's integration module for the wlcs conformance suite"
+license = "MIT"
+publish = false
+
+[lib]
+name = "nande_wlcs"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+libc = "0.2"
+
+[lints]
+workspace = true
