@@ -23,6 +23,7 @@
 # automount = true             # mount USB sticks and SD cards when plugged in
 # theme = "nan"                # nan | light | amber | ice | mono | contrast | ~/.config/nande/theme.toml
 # vrr = "off"                  # off | on | games (fullscreen windows: smoother games, less lag)
+# xwayland = "satellite"       # X11 apps: satellite (xwayland-satellite, sharp on HiDPI) | off
 # desk = "tree"                # the desktop folder: tree (left edge) | graph (live, whole desktop) | off
 # desk_pin = false             # keep windows off it (the desk_pin action toggles)
 # daily = true                 # the day's passage under the clock and in the calendar

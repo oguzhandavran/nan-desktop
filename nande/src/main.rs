@@ -325,7 +325,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::env::set_var("WAYLAND_DISPLAY", &state.socket_name);
     std::env::remove_var("DISPLAY");
     std::env::set_var("XDG_SESSION_TYPE", "wayland");
-    if let Some(x) = xwayland::start() {
+    if let Some(x) = xwayland::set(xwayland::Mode::parse(state.config.general.xwayland.as_deref())) {
         std::env::set_var("DISPLAY", x);
     }
     std::env::set_var("XDG_CURRENT_DESKTOP", "NaNDE");
@@ -946,6 +946,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     event_loop.run(None, &mut state, |state| state.close_failed_panels())?;
+    xwayland::stop();
     // quitting or restarting with unsaved editor text: keep it aside
     for e in state.editor.iter_mut().chain(state.editor_tabs.iter_mut()) {
         e.write_recovery();

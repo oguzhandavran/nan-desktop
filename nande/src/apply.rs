@@ -78,6 +78,16 @@ impl Nan {
             let px = self.config.font_px();
             crate::apptheme::apply(self.config.general.theme_apps, self.config.general.font.as_deref().map(|f| (f, px * 0.75)));
         }
+        if old.is_some_and(|o| o.general.xwayland != self.config.general.xwayland) {
+            // X11 on or off while running: new children see the new DISPLAY
+            match crate::xwayland::set(crate::xwayland::Mode::parse(self.config.general.xwayland.as_deref())) {
+                Some(d) => std::env::set_var("DISPLAY", d),
+                None => std::env::remove_var("DISPLAY"),
+            }
+            if !crate::NESTED.load(std::sync::atomic::Ordering::Relaxed) {
+                self.spawn(&["sh".into(), "-c".into(), "dbus-update-activation-environment --systemd DISPLAY".into()]);
+            }
+        }
         if old.is_some_and(|o| o.outputs != self.config.outputs) {
             self.outputs_changed = true;
         }

@@ -142,6 +142,7 @@ pub const ITEMS: &[Item] = &[
     it("display", "night light from", "night_light.from", Kind::Text(""), ""),
     it("display", "night light to", "night_light.to", Kind::Text(""), ""),
     it("display", "variable refresh (vrr)", "general.vrr", Kind::Choice(&["off", "on", "games"], 0), ""),
+    it("display", "x11 apps", "general.xwayland", Kind::Choice(&["satellite", "off"], 0), ""),
     it("display", "screens", "", Kind::Open("displays"), ""),
     it("accessibility", "color filter", "accessibility.color_filter", Kind::Choice(&["none", "protanopia", "deuteranopia", "tritanopia"], 0), ""),
     it("accessibility", "filter mode", "accessibility.filter_mode", Kind::Choice(&["correct", "simulate"], 0), ""),
