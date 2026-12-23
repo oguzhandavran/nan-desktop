@@ -10,6 +10,7 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- Ekran klavyesi: bir harfe basılı tutunca (450 ms) aksanlı biçimleri üstünde bir şeritte açılır (a → à á â ä ã å æ, s → ş ß, i → ı î ï í …); parmağı birinin üstünde bırakmak ya da ona dokunmak onu yazar. Düzende olmayan harfler de yazılır (geçici tuş eşlemiyle; GTK ve Qt'de denendi). Betikler için `nande msg osk_down <etiket>` / `osk_up [etiket]`.
 - Ekran klavyesi etkin klavye düzeninin harflerini gösteriyor (Türkçe düzende ç ş ğ ü ö ı; düzen değişince güncellenir).
 - Masaüstü widget'ları: boş çalışma alanının sağ alt köşesinde ay takvimi ve sistem durumu (işlemci, bellek, disk, pil, sıcaklık, çalışma süresi); saatle ve pasaj kartıyla çakışırsa gizlenir. Ayarlar → masaüstü, `desk_widgets`.
 - nanterm: bağlı harfler (`ligatures = false` ya da `NANTERM_LIGATURES=0` kapatır), renkli emoji, `font_fallback` listesi; kitty grafiklerinde dosyadan, geçici dosyadan ve paylaşılan bellekten aktarım, zlib, resim numaraları ve animasyon (`kitten icat` GIF oynatır).
@@ -157,6 +158,7 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 - GitHub Actions: clippy (`-D warnings`), testler, IPC fuzz testi.
 
 ### Düzeltilenler
+- Ekran klavyesi: Türkçede h tuşu "sa" gösteriyordu; artık yalnızca sözcük etiketleri çevriliyor.
 - `nande msg` soketi 0600, klasörü kullanıcıya ait olmalı; `XDG_RUNTIME_DIR` yoksa `/tmp/nande-<uid>`; istek satırı 64 KiB ile sınırlı.
 - Ekran yakalama: istemcinin seçtiği arabellek konumu artık sınır dışını göstermiyor.
 - Görev yöneticisi, PID başka sürece geçtiyse yanlış süreci sonlandırmıyor; dosyalar panelinde `chown` `-` ile başlayan adları seçenek saymıyor.

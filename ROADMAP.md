@@ -93,9 +93,9 @@ istenen (EN 301 549, Section 508) kısmı:
 - [x] **P1** Klavyeyle tam kullanım denetimi: her panelin her işlevi fare olmadan erişilebilir mi
   (otomatik test: her panel için klavye yolu listesi)
 - [x] **P2** Yapışkan tuşlar, yavaş tuşlar, sıçrama tuşları (xkb erişilebilirlik özellikleri), fare tuşları
-- [ ] **P2** Ekran klavyesi: giriş alanına odaklanınca kendiliğinden açılma (`text-input-v3`), klavye
+- [x] **P2** Ekran klavyesi: giriş alanına odaklanınca kendiliğinden açılma (`text-input-v3`), klavye
   düzenine göre tuş etiketleri (bugün ABD düzeni), uzun basışta aksanlı harfler
-  — kendiliğinden açılma yapıldı (`osk_auto`); düzene göre etiketler ve uzun basışta aksanlı harfler kaldı
+  — kendiliğinden açılma (`osk_auto`), etkin düzenin etiketleri, uzun basışta aksan şeridi (düzende olmayan harf geçici tuş eşlemiyle yazılır)
 - [x] **P2** Renk körlüğü filtreleri (protanopi, döteranopi, tritanopi) ve renkleri ters çevirme
 - [x] **P3** Büyüteçte odağı ve metin imlecini takip etme
 
