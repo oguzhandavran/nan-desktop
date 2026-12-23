@@ -137,6 +137,8 @@ pub struct Nan {
     pub cursor_status: CursorImageStatus,
     /// Set by the TTY backend; used for VT switching.
     pub session: Option<LibSeatSession>,
+    /// `nande --headless`: the VNC socket viewers reach the session on.
+    pub vnc_socket: Option<std::path::PathBuf>,
 
     pub launcher: Option<Launcher>,
     pub dashboard: bool,
@@ -465,6 +467,7 @@ impl Nan {
             pointer_loc: (0.0, 0.0).into(),
             cursor_status: CursorImageStatus::default_named(),
             session: None,
+            vnc_socket: None,
             launcher: None,
             dashboard: false,
             notifications: Vec::new(),

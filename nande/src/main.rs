@@ -126,6 +126,8 @@ mod graph;
 mod tablet;
 mod vpointer;
 mod seat;
+mod headless;
+mod vnc;
 
 use std::time::Duration;
 
@@ -144,11 +146,17 @@ const HELP: &str = "\
 nande - NaN desktop environment
 
 usage: nande [-c COMMAND]...
+       nande --headless [--size WxH] [--vnc SOCKET|none] [-c COMMAND]...
        nande msg REQUEST   (nande msg help)
        nande autostart [user|all]   list XDG autostart entries (starts nothing)
        nande check         check config.toml (and the theme it names)
 
   -c COMMAND   run COMMAND at startup (repeatable)
+  --headless   no monitor: one virtual screen for remote viewers, drawn on a
+               GPU render node; starts locked (see docs/REMOTE.md)
+  --size WxH   the headless screen's size (default 1280x800)
+  --vnc PATH   the headless VNC socket (default $XDG_RUNTIME_DIR/<display>-vnc.sock,
+               mode 0600, never TCP); none: no VNC server
   -h, --help   show this help
 
 env:
@@ -157,7 +165,8 @@ env:
   NANDE_FONT       path to a monospace .ttf
   NANDE_FONT_SIZE  pixels (default 24 for VT323, else 16)
   NANDE_XKB_LAYOUT keyboard layout (default: XKBLAYOUT from /etc/vconsole.conf)
-  NANDE_DRM_DEVICE GPU to use on the TTY, e.g. /dev/dri/card1 (must be on the session's seat)";
+  NANDE_DRM_DEVICE GPU to use on the TTY, e.g. /dev/dri/card1 (must be on the session's seat)
+  NANDE_RENDER_NODE render node for --headless (default: the first /dev/dri/renderD*)";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
@@ -172,6 +181,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     install_crash_hook();
 
     let mut autostart = Vec::new();
+    let mut headless: Option<headless::Options> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -215,6 +225,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return Ok(());
             }
             "-c" | "--command" => autostart.extend(args.next()),
+            "--headless" => {
+                headless.get_or_insert_with(Default::default);
+            }
+            "--size" => {
+                let v = args.next().unwrap_or_default();
+                let (w, h) = headless::parse_size(&v).ok_or_else(|| format!("--size: '{v}' is not WxH (64 to 8192)"))?;
+                let o = headless.get_or_insert_with(Default::default);
+                (o.width, o.height) = (w, h);
+            }
+            "--vnc" => {
+                let v = args.next().ok_or("--vnc needs a socket path or none")?;
+                let o = headless.get_or_insert_with(Default::default);
+                o.vnc_default = false;
+                o.vnc = (v != "none").then(|| v.into());
+            }
             // nande --preview-wallpaper out.ppm [WxH]: render the ASCII wallpaper without a session
             "--preview-wallpaper" => {
                 let out = args.next().ok_or("--preview-wallpaper needs an output path")?;
@@ -288,7 +313,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     state.font_px = font_px;
     state.font_px_default = font_px;
 
-    if nested {
+    if let Some(opts) = &headless {
+        headless::init(&mut event_loop, &mut state, font_px, opts)?;
+    } else if nested {
         winit::init(&mut event_loop, &mut state, font_px)?;
     } else {
         udev::init(&mut event_loop, &mut state, font_px)?;
