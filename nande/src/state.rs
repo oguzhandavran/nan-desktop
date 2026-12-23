@@ -137,6 +137,8 @@ pub struct Nan {
     pub cursor_status: CursorImageStatus,
     /// Set by the TTY backend; used for VT switching.
     pub session: Option<LibSeatSession>,
+    /// `nande --headless`: the VNC socket viewers reach the session on.
+    pub vnc_socket: Option<std::path::PathBuf>,
 
     pub launcher: Option<Launcher>,
     pub dashboard: bool,
@@ -420,7 +422,7 @@ impl Nan {
         crate::colormgmt::init(&dh);
         let activation_state = XdgActivationState::new::<Self>(&dh);
         let mut seat_state = SeatState::new();
-        let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
+        let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, crate::seat::from_env());
         let xkb = XkbConfig {
             layout: &config.xkb_layout,
             variant: &config.xkb_variant,
@@ -465,6 +467,7 @@ impl Nan {
             pointer_loc: (0.0, 0.0).into(),
             cursor_status: CursorImageStatus::default_named(),
             session: None,
+            vnc_socket: None,
             launcher: None,
             dashboard: false,
             notifications: Vec::new(),

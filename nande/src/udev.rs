@@ -87,12 +87,19 @@ type Err = Box<dyn std::error::Error>;
 pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> Result<(), Err> {
     // ── session ──
     let (mut session, notifier) = LibSeatSession::new().map_err(|e| format!("libseat: {e}"))?;
+    // libseat opened the session on logind's seat for us (XDG_SEAT); every
+    // device below is looked up on that seat only (udev ID_SEAT, see seat.rs)
     let seat = session.seat();
+    tracing::info!("seat {seat}");
     state.session = Some(session.clone());
 
     // ── gpu ──
     let gpu: PathBuf = match std::env::var("NANDE_DRM_DEVICE") {
-        Ok(p) => p.into(),
+        Ok(p) => {
+            let p = PathBuf::from(p);
+            crate::seat::check_gpu(&p, &seat)?;
+            p
+        }
         Err(_) => primary_gpu(&seat)?
             .or_else(|| all_gpus(&seat).ok()?.into_iter().next())
             .ok_or("no GPU found")?,

@@ -74,6 +74,10 @@ put 644 dist/pam.d-nande "$SYSCONFDIR/pam.d/nande"
 # it) and NaNDE as a service for unit-based session managers
 put 644 dist/systemd/nande-session.target "$PREFIX/lib/systemd/user/nande-session.target"
 put_fixed 644 dist/systemd/nande.service "$PREFIX/lib/systemd/user/nande.service"
+# the headless session for remote viewers (docs/REMOTE.md); nothing is
+# enabled: `systemctl --user enable --now nande-vnc.socket`
+put_fixed 644 dist/systemd/nande-headless.service "$PREFIX/lib/systemd/user/nande-headless.service"
+put 644 dist/systemd/nande-vnc.socket "$PREFIX/lib/systemd/user/nande-vnc.socket"
 
 # desktop entries: nanterm, and NaNDE's files, image viewer and editor as
 # the default apps in NaNDE only
@@ -93,6 +97,10 @@ put 644 dist/nande.portal "$PORTALS_DIR/portals/nande.portal"
 put 644 nande/data/config.toml "$SHARE/config.toml"
 put 644 nande/data/theme.example.toml "$SHARE/theme.example.toml"
 put_fixed 644 dist/greetd-config.toml "$SHARE/greetd-config.toml"
+# a second seat (docs/MULTISEAT.md): samples only, copied by hand to /etc
+put_fixed 644 dist/greetd-seat1-config.toml "$SHARE/multiseat/greetd-seat1-config.toml"
+put 644 dist/pam.d-greetd-seat1.sample "$SHARE/multiseat/pam.d-greetd-seat1.sample"
+put_fixed 644 dist/systemd/greetd-seat1.service "$SHARE/multiseat/greetd-seat1.service"
 put 644 dist/xdpw-config "$SHARE/xdpw-config"
 put 644 dist/nande-mimeapps.list "$SHARE/nande-mimeapps.list"
 put 644 nandm/config.example.toml "$SHARE/nandm-config.example.toml"

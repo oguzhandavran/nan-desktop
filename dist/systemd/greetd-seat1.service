@@ -1,0 +1,20 @@
+# /etc/systemd/system/greetd-seat1.service: greetd for seat1 (docs/MULTISEAT.md).
+# logind keeps `loginctl attach seat1 ...` across boots (udev rules in
+# /etc/udev/rules.d/72-seat-*.rules); this waits up to 10 s for the seat.
+[Unit]
+Description=Greeter daemon for seat1
+Documentation=man:greetd(1)
+After=systemd-user-sessions.service systemd-logind.service
+Conflicts=shutdown.target
+
+[Service]
+Type=simple
+ExecStartPre=/bin/sh -c 'for i in $(seq 50); do [ -e /run/systemd/seats/seat1 ] && exit 0; sleep 0.2; done; echo "no seat1"; exit 1'
+ExecStart=/usr/bin/greetd --config /etc/greetd/seat1.toml
+Restart=always
+IgnoreSIGPIPE=no
+SendSIGHUP=yes
+KillMode=process
+
+[Install]
+WantedBy=graphical.target

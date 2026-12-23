@@ -1,0 +1,20 @@
+# The headless NaNDE session's VNC socket (docs/REMOTE.md). Private to the
+# user (0600 in the 0700 runtime directory) and never on the network: reach
+# it over ssh, which does the login:
+#
+#   ssh -N -L 5901:/run/user/$(id -u)/nande-vnc.sock you@host
+#   vncviewer localhost:5901        # then the lock screen asks the password
+#
+# The first viewer starts nande-headless.service.
+#   systemctl --user enable --now nande-vnc.socket
+[Unit]
+Description=NaNDE headless session (VNC socket)
+Documentation=man:nande(1)
+
+[Socket]
+ListenStream=%t/nande-vnc.sock
+SocketMode=0600
+Service=nande-headless.service
+
+[Install]
+WantedBy=sockets.target
