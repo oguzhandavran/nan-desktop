@@ -29,6 +29,14 @@ box_title = "login"
 # double | single | rounded | thick
 border = "double"
 
+# Keyboard layouts and languages offered for the session (F3 / F4, or
+# the keyboard / language rows). "default" always comes first and keeps
+# the system's (or the user's own) setting. Empty lists: the system layout
+# plus "us", and the locales generated in /etc/locale.gen.
+# A variant goes in parentheses: "tr(f)".
+#layouts = ["tr", "tr(f)", "us", "de"]
+#languages = ["tr_TR.UTF-8", "en_US.UTF-8", "de_DE.UTF-8"]
+
 [security]
 # Wrong passwords before the LOCKDOWN screen (0 = off).
 lock_after = 3
@@ -39,3 +47,17 @@ lockout_max_secs = 900
 effects = true
 # Terminal bell (PC speaker beep on the VT).
 beep = true
+
+[accessibility]
+# Start in high contrast (white / yellow on black, no rain, no effects).
+# F5 toggles it at the login screen; the last choice is remembered in
+# /var/cache/nandm/state. true here turns it on at every start.
+high_contrast = false
+# Start with large text: a big console font through setfont (F6 toggles).
+large_text = false
+# Font for large text. Empty: the first found of ter-v32b, ter-132b,
+# ter-v28b, ter-128b (pacman -S terminus-font), latarcyrheb-sun32, solar24x32.
+large_font = ""
+# "auto": keep the screen still (no rain, no glitches) when the speakup
+# screen reader is loaded (espeakup); "on" / "off" force it.
+screen_reader = "auto"

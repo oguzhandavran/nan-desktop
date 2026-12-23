@@ -13,6 +13,8 @@ pub struct Info {
     /// ~/.face, when there is one, and a small copy to show
     pub picture: Option<PathBuf>,
     pub thumb: Option<(u32, u32, Vec<[u8; 3]>)>,
+    /// who greetd logs in at boot without a password (its initial_session)
+    pub autologin: Option<String>,
 }
 
 /// The name part of a GECOS field: "Ali Veli,,," → "Ali Veli".
@@ -45,7 +47,48 @@ pub fn read() -> Info {
         (w, h, small.pixels().map(|p| p.0).collect())
     });
     info.picture = face.exists().then_some(face);
+    info.autologin = autologin_user(&std::fs::read_to_string(GREETD_CONFIG).unwrap_or_default());
     info
+}
+
+const GREETD_CONFIG: &str = "/etc/greetd/config.toml";
+
+/// initial_session's user in greetd's config.
+pub fn autologin_user(greetd_config: &str) -> Option<String> {
+    let t: toml::Table = greetd_config.parse().ok()?;
+    t.get("initial_session")?.get("user")?.as_str().map(str::to_string)
+}
+
+/// The installed nandm, which writes greetd's initial_session for us
+/// (`nandm --autologin`, run as root through pkexec: it only ever sets
+/// the caller's own account and an installed session).
+fn nandm_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).map(|d| d.join("nandm")).collect::<Vec<_>>())
+        .unwrap_or_default()
+        .into_iter()
+        .chain([std::path::PathBuf::from("/usr/local/bin/nandm"), std::path::PathBuf::from("/usr/bin/nandm")])
+        .find(|p| p.is_file())
+}
+
+/// This session's id for greetd ("nande"), from what NaNDM passed.
+fn session_id() -> String {
+    std::env::var("XDG_SESSION_DESKTOP")
+        .ok()
+        .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)))
+        .unwrap_or_else(|| "nande".into())
+}
+
+/// Log in at boot without a password (on), or ask again (off).
+pub fn set_autologin(on: bool) -> Result<(), String> {
+    let nandm = nandm_path().ok_or_else(|| crate::i18n::t("nandm is not installed").to_string())?;
+    let nandm = nandm.to_string_lossy().into_owned();
+    let id = session_id();
+    if on {
+        pkexec(&[&nandm, "--autologin", "on", &id])
+    } else {
+        pkexec(&[&nandm, "--autologin", "off"])
+    }
 }
 
 /// AccountsService's object for a user, and a call on it (polkit may ask).
@@ -196,6 +239,14 @@ mod tests {
         assert_eq!(passwd_error(wrong), "the current password is wrong");
         let weak = "Current password: New password: BAD PASSWORD: The password is shorter than 8 characters\nRetype new password: passwd: password unchanged\n";
         assert_eq!(passwd_error(weak), "The password is shorter than 8 characters");
+    }
+
+    #[test]
+    fn greetd_autologin() {
+        let conf = "[default_session]\ncommand = \"nandm\"\nuser = \"greeter\"\n\n[initial_session]\ncommand = \"nande\"\nuser = \"ali\"\n";
+        assert_eq!(autologin_user(conf).as_deref(), Some("ali"));
+        assert_eq!(autologin_user("[default_session]\ncommand = \"nandm\"\n"), None);
+        assert_eq!(autologin_user("not toml ["), None);
     }
 
     #[test]

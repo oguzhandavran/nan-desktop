@@ -1,0 +1,32 @@
+#%PAM-1.0
+# Sample /etc/pam.d/greetd with a security key, a smartcard or a one-time
+# code, based on Arch's greetd file. NaNDM shows every prompt and message
+# these modules send (see docs/nandm.md).
+#
+# Uncomment ONE line marked "before" or "after". Keep a root shell open on
+# another TTY while you try it: a broken PAM file can lock everyone out.
+
+auth       required     pam_securetty.so
+auth       requisite    pam_nologin.so
+
+# --- before the password: a key or card INSTEAD of it (password still works)
+# pam_u2f (pacman -S pam-u2f; register: pamu2fcfg > ~/.config/Yubico/u2f_keys).
+# "cue" makes it say "Please touch the device." - NaNDM highlights that.
+#auth      sufficient   pam_u2f.so cue
+# pam_pkcs11 smartcard: asks "Smart card PIN:", may say "insert your smart card".
+#auth      sufficient   pam_pkcs11.so
+
+auth       include      system-local-login
+
+# --- after the password: a SECOND factor --------------------------------
+# security key touch:
+#auth      required     pam_u2f.so cue
+# FIDO2 key with its PIN (NaNDM never answers a PIN prompt with the password):
+#auth      required     pam_u2f.so cue pinverification=1
+# one-time code (pacman -S oath-toolkit): "One-time password (OATH) for `user':"
+#auth      required     pam_oath.so usersfile=/etc/users.oath window=20
+
+auth       optional     pam_gnome_keyring.so
+account    include      system-local-login
+session    include      system-local-login
+session    optional     pam_gnome_keyring.so auto_start

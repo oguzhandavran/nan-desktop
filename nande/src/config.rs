@@ -485,7 +485,14 @@ impl Config {
         let (sys_layout, sys_variant, sys_options) = system_keyboard();
         let kb = &file.keyboard;
         let xkb_layout = env("NANDE_XKB_LAYOUT").or(kb.layout.clone()).unwrap_or(sys_layout);
-        let xkb_variant = env("NANDE_XKB_VARIANT").or(kb.variant.clone()).unwrap_or(sys_variant);
+        // a layout picked at login (NaNDM sets NANDE_XKB_LAYOUT) comes with its
+        // own variant, or none: the system's variant belongs to the system layout
+        let login_layout = env("NANDE_XKB_LAYOUT").is_some();
+        let xkb_variant = match env("NANDE_XKB_VARIANT") {
+            Some(v) => v,
+            None if login_layout => String::new(),
+            None => kb.variant.clone().unwrap_or(sys_variant),
+        };
         let xkb_options = env("NANDE_XKB_OPTIONS").or(kb.options.clone()).or(sys_options).filter(|s| !s.is_empty());
         if !(1000..=10000).contains(&file.night_light.temperature) {
             return Err(format!("night_light.temperature {} (1000..10000 kelvin)", file.night_light.temperature));

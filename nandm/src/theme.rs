@@ -106,6 +106,19 @@ impl Theme {
         })
     }
 
+    /// High contrast: white and bright yellow on black, colors the NaN VT
+    /// palette leaves alone (it remaps gray and green).
+    pub fn high_contrast() -> Self {
+        Self {
+            fg: Color::White,
+            accent: Color::LightYellow,
+            dim: Color::White,
+            line: Color::White,
+            error: Color::LightRed,
+            ok: Color::LightCyan,
+        }
+    }
+
     /// Everything turns red while an alarm is up.
     pub fn alarm() -> Self {
         Self {

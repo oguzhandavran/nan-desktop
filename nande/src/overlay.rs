@@ -1406,7 +1406,12 @@ fn settings_sub(g: &mut Grid, r: CellRect, left: i32, right: i32, sub: &crate::s
                 },
                 None => t("(none)").to_string(),
             };
-            let rows: [(&str, String); 3] = [("full name", real), ("password", "••••••••".into()), ("picture", pic)];
+            let login = match &p.info.autologin {
+                Some(u) if *u == p.info.user => t("automatic, no password at boot").to_string(),
+                Some(u) => crate::i18n::tf("automatic login as {}", &[u]),
+                None => t("asks for the password").to_string(),
+            };
+            let rows: [(&str, String); 4] = [("full name", real), ("password", "••••••••".into()), ("picture", pic), ("login screen", login)];
             for (k, (label, value)) in rows.iter().enumerate() {
                 let y = top + k as i32;
                 let on = k == *sel;
@@ -1418,9 +1423,9 @@ fn settings_sub(g: &mut Grid, r: CellRect, left: i32, right: i32, sub: &crate::s
                 g.text(left, y, t(label), if on { BG } else { MID }, bg, left + 16);
                 g.text(left + 16, y, value, if on { BG } else { FG }, bg, right);
             }
-            g.text(left, top + 4, &crate::i18n::tf("login name: {}   uid {}", &[&p.info.user, &p.info.uid.to_string()]), DIM, None, right);
+            g.text(left, top + 5, &crate::i18n::tf("login name: {}   uid {}", &[&p.info.user, &p.info.uid.to_string()]), DIM, None, right);
             if let Some(th) = &p.info.thumb {
-                half_blocks(g, CellRect::new(left, top + 6, 16, 8), th);
+                half_blocks(g, CellRect::new(left, top + 7, 16, 8), th);
             }
             if let Some((msg, bad)) = &p.msg {
                 g.text(left, r.y + r.h - 3, msg, if *bad { crate::desktop::ORANGE } else { ACCENT }, None, right);
