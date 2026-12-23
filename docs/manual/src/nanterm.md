@@ -36,6 +36,16 @@ font_fallback = ["/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"]
 ligatures = true
 ```
 
+## Drawing with the GPU
+
+nanterm draws with the GPU (EGL and OpenGL ES 2 on the Wayland surface)
+when it can: the glyphs go into one texture, each frame is a few batched
+draws, and pictures are textures. Text, emoji, ligatures and pictures look
+the same as in software. Where libEGL is missing, or the driver refuses,
+nanterm draws in software as before; `renderer = "software"` in the config
+file or `NANTERM_RENDERER=software` asks for software anyway.
+`NANTERM_FRAME_STATS=1` prints how long frames take, on stderr.
+
 ## Pictures
 
 nanterm shows sixel pictures and the kitty graphics protocol, so
