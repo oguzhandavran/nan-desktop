@@ -72,8 +72,10 @@ impl Nan {
                 self.toast("theme", &e, true);
             }
         }
-        if old.is_some_and(|o| o.general.theme_apps != self.config.general.theme_apps) || (theme_changed && self.config.general.theme_apps) {
-            crate::apptheme::apply(self.config.general.theme_apps);
+        let font_changed = old.is_some_and(|o| o.general.font != self.config.general.font || o.general.font_size != self.config.general.font_size);
+        if old.is_some_and(|o| o.general.theme_apps != self.config.general.theme_apps) || ((theme_changed || font_changed) && self.config.general.theme_apps) {
+            let px = self.config.font_px();
+            crate::apptheme::apply(self.config.general.theme_apps, self.config.general.font.as_deref().map(|f| (f, px * 0.75)));
         }
         if old.is_some_and(|o| o.outputs != self.config.outputs) {
             self.outputs_changed = true;

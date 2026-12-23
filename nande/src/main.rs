@@ -261,7 +261,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Err(e) = theme::set(config.general.theme.as_deref()) {
         tracing::warn!("{e}");
     }
-    apptheme::apply(config.general.theme_apps);
+    apptheme::LIVE.store(!nested, std::sync::atomic::Ordering::Relaxed);
+    apptheme::apply(config.general.theme_apps, config.general.font.as_deref().map(|f| (f, font_px * 0.75)));
     autostart.splice(0..0, config.autostart.iter().cloned());
 
     let mut event_loop: EventLoop<Nan> = EventLoop::try_new()?;

@@ -99,7 +99,7 @@ istenen (EN 301 549, Section 508) kısmı:
   ortam değişkenlerinin `dbus-update-activation-environment` ile aktarılması, temiz kapanış
 - [x] **P1** Bildirimler: eylemli ve satır içi yanıtlı bildirimler (`inline-reply`), bildirim gruplama,
   rahatsız etme modu zamanlaması, uygulama başına izin
-- [ ] **P2** Ayarlar ile GTK 4/libadwaita ve Qt 6 temalarının tam eşlenmesi (vurgu rengi, yazı tipi,
+- [x] **P2** Ayarlar ile GTK 4/libadwaita ve Qt 6 temalarının tam eşlenmesi (vurgu rengi, yazı tipi,
   imleç teması ve boyutu, `gsettings` + `kdeglobals`)
 - [ ] **P2** Global arama (başlatıcıdan): dosya içerikleri (yerel dizin), ayarlar sayfaları, hesap makinesi
   ve birim çevirme, pencereler; eklenti arayüzü
