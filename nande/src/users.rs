@@ -189,9 +189,18 @@ pub fn submit(p: &Shared, q: Prompt) -> Option<Prompt> {
             apply(p, "user added", move || create(&name, &real, &pw, admin));
             None
         }
-        "u-delete" if t == "yes" || t == "all" || t == crate::i18n::t("yes") || t == crate::i18n::t("all") => {
+        // removing the home folder too cannot be undone: the login name must be typed as well
+        "u-delete" if t == "all" || t == crate::i18n::t("all") => {
             let name = q.parts[0].clone();
-            let files = t == "all" || t == crate::i18n::t("all");
+            Some(q.then("u-delete-all", &crate::i18n::tf("this removes {}'s files for good: type the login name to go on: ", &[&name])))
+        }
+        "u-delete-all" if t != q.parts[0] => {
+            say(p, crate::i18n::t("the name did not match: nothing was deleted"), true);
+            None
+        }
+        "u-delete" | "u-delete-all" if t == "yes" || t == crate::i18n::t("yes") || q.tag == "u-delete-all" => {
+            let name = q.parts[0].clone();
+            let files = q.tag == "u-delete-all";
             let uid = match &p.lock().unwrap().data {
                 Some(Data::Users(u)) => u.iter().find(|u| u.name == name)?.uid as i64,
                 _ => return None,
@@ -206,6 +215,20 @@ pub fn submit(p: &Shared, q: Prompt) -> Option<Prompt> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deleting_with_files_needs_the_name() {
+        let p: Shared = std::sync::Arc::new(std::sync::Mutex::new(crate::syspage::Page { kind: crate::syspage::Kind::Users, data: None, msg: None, busy: false }));
+        let q = Prompt { parts: vec!["ayse".into()], text: "all".into(), ..Prompt::new("u-delete", "") };
+        let next = submit(&p, q).expect("asks for the name");
+        assert_eq!(next.tag, "u-delete-all");
+        assert_eq!(next.parts, ["ayse", "all"]);
+        let wrong = Prompt { text: "ali".into(), ..next };
+        assert!(submit(&p, wrong).is_none());
+        let page = p.lock().unwrap();
+        assert!(!page.busy, "nothing ran");
+        assert!(page.msg.as_ref().is_some_and(|m| m.1));
+    }
 
     #[test]
     fn login_names() {
