@@ -217,6 +217,23 @@ impl Scroll {
     pub fn new(time: u32, source: AxisSource) -> Self {
         Self { time, source, amount: [0.0; 2], v120: [None; 2], stop: [false; 2] }
     }
+
+    /// The scrolling as one wl_pointer axis frame.
+    pub fn frame(&self) -> AxisFrame {
+        let mut frame = AxisFrame::new(self.time).source(self.source);
+        for (i, axis) in [Axis::Horizontal, Axis::Vertical].into_iter().enumerate() {
+            if self.amount[i] != 0.0 {
+                frame = frame.value(axis, self.amount[i]);
+                if let Some(v) = self.v120[i] {
+                    frame = frame.v120(axis, v as i32);
+                }
+            }
+            if self.stop[i] {
+                frame = frame.stop(axis);
+            }
+        }
+        frame
+    }
 }
 
 fn vt_switch(sym: Keysym) -> Option<i32> {
@@ -653,51 +670,56 @@ impl Nan {
         let pointer = self.seat.get_pointer().unwrap();
         let serial = SERIAL_COUNTER.next_serial();
         if pressed && !pointer.is_grabbed() {
-            if let Some(si) = self.screen_at(pointer.current_location()) {
-                if si != self.active {
-                    self.active = si;
-                    self.relayout();
-                }
-            }
-            let pos = pointer.current_location();
-            use smithay::wayland::shell::wlr_layer::Layer;
-            let front = self.layer_surface_under(pos, &[Layer::Overlay, Layer::Top]);
-            let hit = if front.is_some() {
-                None
-            } else {
-                self.space.element_under(pos).map(|(w, _)| w.clone())
-            };
-            let layer_hit = front.or_else(|| {
-                if hit.is_some() {
-                    None
-                } else {
-                    self.layer_surface_under(pos, &[Layer::Bottom, Layer::Background])
-                }
-            });
-            match layer_hit {
-                Some((s, _)) => {
-                    self.layer_clicked(&s);
-                }
-                None if self.layer_focus.is_some() => {
-                    self.layer_focus = None;
-                    self.relayout();
-                }
-                None => {}
-            }
-            if let Some(w) = hit {
-                let ws = self.ws_mut();
-                if let Some(i) = ws.windows.iter().position(|x| *x == w) {
-                    if ws.focus != i {
-                        ws.focus = i;
-                        self.relayout();
-                    }
-                }
-            }
+            self.click_focus(pointer.current_location());
         }
         pointer.button(self, &ButtonEvent { button, state, serial, time });
         pointer.frame(self);
         if !pressed {
             self.sticky_after_click(time);
+        }
+    }
+
+    /// A press at `pos` focuses what is there: its screen, a layer surface
+    /// that takes keys, or the window. Remote seats' clicks focus the same way.
+    pub fn click_focus(&mut self, pos: Point<f64, Logical>) {
+        if let Some(si) = self.screen_at(pos) {
+            if si != self.active {
+                self.active = si;
+                self.relayout();
+            }
+        }
+        use smithay::wayland::shell::wlr_layer::Layer;
+        let front = self.layer_surface_under(pos, &[Layer::Overlay, Layer::Top]);
+        let hit = if front.is_some() {
+            None
+        } else {
+            self.space.element_under(pos).map(|(w, _)| w.clone())
+        };
+        let layer_hit = front.or_else(|| {
+            if hit.is_some() {
+                None
+            } else {
+                self.layer_surface_under(pos, &[Layer::Bottom, Layer::Background])
+            }
+        });
+        match layer_hit {
+            Some((s, _)) => {
+                self.layer_clicked(&s);
+            }
+            None if self.layer_focus.is_some() => {
+                self.layer_focus = None;
+                self.relayout();
+            }
+            None => {}
+        }
+        if let Some(w) = hit {
+            let ws = self.ws_mut();
+            if let Some(i) = ws.windows.iter().position(|x| *x == w) {
+                if ws.focus != i {
+                    ws.focus = i;
+                    self.relayout();
+                }
+            }
         }
     }
 
@@ -712,20 +734,8 @@ impl Nan {
         if !self.locked() && self.bar_scroll(v) || (!self.locked() && v != 0.0 && (self.app_wheel(v) || self.image_wheel(v, self.seat.get_keyboard().is_some_and(|k| k.modifier_state().ctrl)) || self.editor_wheel(v) || self.files_wheel(v) || self.settings_wheel(v) || self.tasks_wheel(v) || self.calendar_wheel(v) || self.drawer_wheel(v) || self.desk_wheel(v))) {
             return;
         }
-        let mut frame = AxisFrame::new(scroll.time).source(scroll.source);
-        for (i, axis) in [Axis::Horizontal, Axis::Vertical].into_iter().enumerate() {
-            if scroll.amount[i] != 0.0 {
-                frame = frame.value(axis, scroll.amount[i]);
-                if let Some(v) = scroll.v120[i] {
-                    frame = frame.v120(axis, v as i32);
-                }
-            }
-            if scroll.stop[i] {
-                frame = frame.stop(axis);
-            }
-        }
         let pointer = self.seat.get_pointer().unwrap();
-        pointer.axis(self, frame);
+        pointer.axis(self, scroll.frame());
         pointer.frame(self);
     }
 

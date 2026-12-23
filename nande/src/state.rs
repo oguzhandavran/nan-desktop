@@ -125,6 +125,8 @@ pub struct Nan {
     pub primary_selection_state: PrimarySelectionState,
     pub activation_state: XdgActivationState,
     pub seat: Seat<Self>,
+    /// Seats made by remote desktop servers (ext-transient-seat-v1).
+    pub transient_seats: Vec<crate::tseat::Transient>,
 
     pub config: Config,
     pub workspaces: Vec<Workspace>,
@@ -418,6 +420,7 @@ impl Nan {
         let protocols = crate::protocols::Protocols::new(&dh, event_loop.handle(), &primary_selection_state);
         let tablets = crate::tablet::Tablets::new(&dh);
         crate::vpointer::init(&dh);
+        crate::tseat::init(&dh);
         crate::toplevel_drag::init(&dh);
         crate::colormgmt::init(&dh);
         let activation_state = XdgActivationState::new::<Self>(&dh);
@@ -458,6 +461,7 @@ impl Nan {
             primary_selection_state,
             activation_state,
             seat,
+            transient_seats: Vec::new(),
             config,
             workspaces: (0..WORKSPACES).map(|_| Workspace::default()).collect(),
             screens: Vec::new(),

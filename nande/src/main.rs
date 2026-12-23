@@ -125,6 +125,7 @@ mod imagecopy;
 mod graph;
 mod tablet;
 mod vpointer;
+mod tseat;
 mod seat;
 mod headless;
 mod vnc;

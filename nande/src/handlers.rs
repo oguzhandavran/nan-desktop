@@ -48,14 +48,20 @@ impl SeatHandler for Nan {
     fn seat_state(&mut self) -> &mut SeatState<Nan> {
         &mut self.seat_state
     }
-    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
-        self.cursor_status = image;
+    fn cursor_image(&mut self, seat: &Seat<Self>, image: CursorImageStatus) {
+        // a transient seat's pointer is not drawn: its cursor is not ours
+        if seat == &self.seat {
+            self.cursor_status = image;
+        }
     }
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let dh = &self.display_handle;
         let client = focused.and_then(|s| dh.get_client(s.id()).ok());
         set_data_device_focus(dh, seat, client);
-        self.access_focus_changed(focused);
+        if seat == &self.seat {
+            self.access_focus_changed(focused);
+            self.transient_follow(focused);
+        }
     }
 }
 delegate_seat!(Nan);
