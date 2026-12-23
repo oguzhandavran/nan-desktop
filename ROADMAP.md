@@ -112,13 +112,14 @@ istenen (EN 301 549, Section 508) kısmı:
 
 GDM/SDDM ile karşılaştırınca eksikler:
 
-- [ ] **P1** PAM sohbetinin tamamı: süresi dolan parolayı girişte değiştirme, "hesap kilitlendi" ve
+- [x] **P1** PAM sohbetinin tamamı: süresi dolan parolayı girişte değiştirme, "hesap kilitlendi" ve
   kalan deneme mesajları, OTP/2FA (pam_oath, pam_u2f) soruları
-- [ ] **P1** Girişte klavye düzeni ve dil seçimi; seçilen oturuma aktarılması
-- [ ] **P2** Erişilebilirlik: yüksek karşıtlık, büyük yazı, ekran okuyucu ile giriş (speakup/espeakup)
-- [ ] **P2** Otomatik giriş ve misafir oturumu ayarı (NaNDE ayarlarından, polkit ile)
-- [ ] **P2** Akıllı kart / YubiKey ile giriş (pam_pkcs11, pam_u2f)
-- [ ] **P2** Plymouth'tan titremesiz geçiş, HiDPI konsolda yazı boyutu
+  (greetd 0.10 `pam_chauthtok` çağırmıyor: yerel hesapta süresi dolan parola için nandm yalnızca ne yapılacağını anlatır; SSSD gibi kimlik doğrulama içinde soran yığınlarda değişim çalışır)
+- [x] **P1** Girişte klavye düzeni ve dil seçimi; seçilen oturuma aktarılması
+- [x] **P2** Erişilebilirlik: yüksek karşıtlık, büyük yazı, ekran okuyucu ile giriş (speakup/espeakup)
+- [ ] **P2** Otomatik giriş ve misafir oturumu ayarı (NaNDE ayarlarından, polkit ile) — otomatik giriş yapıldı (`nandm --autologin`, ayarlar → hesap); misafir oturumu parolasız bir PAM kuralı gerektirdiği için yalnızca belgelendi (docs/nandm.md)
+- [x] **P2** Akıllı kart / YubiKey ile giriş (pam_pkcs11, pam_u2f)
+- [x] **P2** Plymouth'tan titremesiz geçiş, HiDPI konsolda yazı boyutu
 - [ ] **P3** Çoklu koltuk (multi-seat, logind seat'leri) ve uzaktan giriş (XDMCP yerine RDP: gnome-remote-desktop benzeri)
 
 ## 5. Araçlar ve yerleşik uygulamalar

@@ -99,6 +99,12 @@ see [nande/data/config.toml](nande/data/config.toml)). `NANDE_*` environment var
   (`sudo nandm --set-pattern`), with escalating lockouts and an incident log.
   Note: this gate only protects the greeter, not other TTYs or ssh.
 
+**NaNDM login extras.** NaNDM shows the whole PAM conversation: password-change prompts, PINs,
+one-time codes, "touch your security key", and lockout messages, which stay on screen. F3/F4 pick
+the keyboard layout and language for the session; F5 high contrast, F6 large text (remembered).
+Automatic login is a row on NaNDE's account settings page (`pkexec nandm --autologin`). See
+[docs/nandm.md](docs/nandm.md); try it with `nandm --demo` (users `expired`, `locked`, `otp`, `key`, `pin`).
+
 ## Build and install
 
 Arch Linux packages: `rust greetd xwayland-satellite` (plus `wpctl`, `brightnessctl`,

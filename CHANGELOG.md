@@ -10,6 +10,10 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- NaNDM: PAM sohbetinin tamamı: parola değiştirme soruları (mevcut / yeni / tekrar), PIN ve tek kullanımlık kod soruları, "hesap kilitlendi" ve kalan süre mesajları ekranda kalır; giriş parolası PIN ya da kod sorusuna asla gönderilmez. Güvenlik anahtarı / akıllı kart için "anahtara dokunun" uyarısı vurgulanır. Süresi dolan parola, süresi dolan hesap ve hesap kuralı reddi ayrı ayrı anlatılır.
+- NaNDM: girişte klavye düzeni (F3) ve dil (F4) seçimi; oturuma XKB_DEFAULT_LAYOUT, NANDE_XKB_LAYOUT ve LANG ile aktarılır, hatırlanır. Yüksek karşıtlık (F5) ve büyük yazı (F6, setfont); speakup/espeakup açıkken ekran durgun kalır. Koltuk (XDG_SEAT) farkındalığı.
+- NaNDM: `nandm --autologin on|off|status` (yalnızca çağıranın kendi hesabı ve kurulu bir oturum); NaNDE ayarlar → hesap → "giriş ekranı" satırı pkexec ile açıp kapatır.
+- Belgeler: docs/nandm.md, örnek greetd PAM dosyası (u2f, pkcs11, oath), titremesiz Plymouth geçişi için plymouth-quit eki. Parolalar ve PAM yanıtları gönderildikten sonra bellekte sıfırlanır.
 - Ekran kaydı menüsü (ctrl+Print): tüm ekran, sürüklenen bölge ya da odaktaki pencere; ses kaynağı masaüstü / mikrofon / yok (`record_audio`, hatırlanır). Süre sayacı barda kalır, ctrl+Print ya da bara tık durdurur.
 - Ayarlar → uygulamalar → pencere kuralları: uygulama (ve isteğe bağlı başlık) için çalışma alanı, yüzen, tam ekran, her alanda ve boyut; `a` odaktaki uygulamayla başlar. Kurallara yeni `size = "100x30"` alanı (hücre olarak, ortada yüzer). Bildirimler sayfasında sessiz saatler (`dnd_from`/`dnd_to`).
 - Resim görüntüleyici AVIF, HEIC, SVG, TIFF ve RAW açıyor (kurulu araçlarla: heif-convert, rsvg-convert, dcraw_emu, dwebp, magick); JPEG/PNG/WebP EXIF yönüne göre dönüyor; `i` EXIF bilgi kutusunu gösteriyor. `e` ile basit düzenleme: sürükleyerek kırpma, `[`/`]` boyut, `b`/`B` parlaklık, `c`/`C` karşıtlık, enter ile yeni adla kaydetme.
