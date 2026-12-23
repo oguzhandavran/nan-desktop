@@ -44,6 +44,9 @@ pub struct Accessibility {
     pub speech: bool,
     /// The program that speaks (gets the text as its last argument).
     pub speech_command: String,
+    /// Publish NaNDE's panels on the AT-SPI bus, for Orca (idle unless an
+    /// assistive technology is running).
+    pub atspi: bool,
 }
 
 impl Default for Accessibility {
@@ -56,6 +59,7 @@ impl Default for Accessibility {
             osk_auto: false,
             speech: false,
             speech_command: "spd-say".into(),
+            atspi: true,
         }
     }
 }
@@ -418,6 +422,8 @@ pub struct State {
     /// The on-screen keyboard was opened by a text field (so it also closes
     /// with it); a keyboard opened by hand stays.
     pub osk_auto_opened: bool,
+    /// The AT-SPI bridge (Orca and other assistive technologies).
+    pub atspi: Option<Atspi>,
     /// The bar, desktop folder or a drawer has the keyboard (mod+F6).
     pub region: Option<crate::keynav::Focus>,
     /// text-input-v3 objects of clients, as far as NaNDE follows them.
@@ -453,6 +459,11 @@ impl crate::state::Nan {
         let a = self.config.accessibility.clone();
         if old.is_none_or(|o| o.accessibility.filter() != a.filter()) {
             self.set_filter(a.filter());
+        }
+        if a.atspi && self.access.atspi.is_none() {
+            self.access.atspi = Some(Atspi::new());
+        } else if !a.atspi {
+            self.access.atspi = None;
         }
         if old.is_none_or(|o| o.accessibility.speech != a.speech || o.accessibility.speech_command != a.speech_command) {
             set_speech(a.speech, &a.speech_command);
@@ -504,6 +515,89 @@ impl crate::state::Nan {
             // said either way, so turning it off is heard too
             speak(label);
         }
+    }
+}
+
+// ── AT-SPI: the open panel and its focused item as an accessible tree ──
+
+/// What the tree shows: the open panel's name and its focused item.
+type Snapshot = Option<(String, String)>;
+
+pub struct Atspi {
+    adapter: accesskit_unix::Adapter,
+    shared: std::sync::Arc<std::sync::Mutex<Snapshot>>,
+}
+
+struct Initial(std::sync::Arc<std::sync::Mutex<Snapshot>>);
+impl accesskit::ActivationHandler for Initial {
+    fn request_initial_tree(&mut self) -> Option<accesskit::TreeUpdate> {
+        Some(tree(&self.0.lock().unwrap()))
+    }
+}
+struct NoActions;
+impl accesskit::ActionHandler for NoActions {
+    fn do_action(&mut self, _request: accesskit::ActionRequest) {}
+}
+struct Quiet;
+impl accesskit::DeactivationHandler for Quiet {
+    fn deactivate_accessibility(&mut self) {}
+}
+
+const ROOT: accesskit::NodeId = accesskit::NodeId(1);
+const PANEL: accesskit::NodeId = accesskit::NodeId(2);
+
+/// A node id per item text: a new item is a new node, so the screen reader
+/// hears a focus change.
+fn item_id(text: &str) -> accesskit::NodeId {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    accesskit::NodeId(16 + (h.finish() >> 8))
+}
+
+/// The whole tree: the NaNDE window, the open panel (a dialog) and its
+/// focused item (a list item), which has the focus.
+pub fn tree(snap: &Snapshot) -> accesskit::TreeUpdate {
+    use accesskit::{Node, Role, TreeId, TreeInfo, TreeUpdate};
+    let mut root = Node::new(Role::Window);
+    root.set_label("NaNDE");
+    let mut nodes = Vec::new();
+    let mut focus = ROOT;
+    if let Some((panel, item)) = snap {
+        root.set_children(vec![PANEL]);
+        let mut p = Node::new(Role::Dialog);
+        p.set_label(panel.clone());
+        focus = PANEL;
+        if !item.is_empty() {
+            let id = item_id(item);
+            let mut i = Node::new(Role::ListItem);
+            i.set_label(item.clone());
+            p.set_children(vec![id]);
+            nodes.push((id, i));
+            focus = id;
+        }
+        nodes.push((PANEL, p));
+    }
+    nodes.push((ROOT, root));
+    let mut info = TreeInfo::new(ROOT);
+    info.toolkit_name = Some("NaNDE".into());
+    info.toolkit_version = Some(env!("CARGO_PKG_VERSION").into());
+    TreeUpdate { nodes, tree: Some(info), tree_id: TreeId::ROOT, focus }
+}
+
+impl Atspi {
+    pub fn new() -> Self {
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let adapter = accesskit_unix::Adapter::new(Initial(shared.clone()), NoActions, Quiet);
+        Atspi { adapter, shared }
+    }
+
+    /// A panel opened, closed or moved its focus.
+    pub fn show(&mut self, snap: Snapshot) {
+        let open = snap.is_some();
+        *self.shared.lock().unwrap() = snap.clone();
+        self.adapter.update_if_active(|| tree(&snap));
+        self.adapter.update_window_focus_state(open);
     }
 }
 
@@ -691,7 +785,11 @@ impl crate::state::Nan {
                 (crate::i18n::t(f.region.name()).to_string(), row)
             }
             (None, None) => {
-                self.access.spoken = None;
+                if self.access.spoken.take().is_some() {
+                    if let Some(a) = self.access.atspi.as_mut() {
+                        a.show(None);
+                    }
+                }
                 return;
             }
         };
@@ -702,6 +800,9 @@ impl crate::state::Nan {
         }
         let new_panel = self.access.spoken.as_ref().is_none_or(|(p, _)| *p != name);
         self.access.spoken = Some(now);
+        if let Some(a) = self.access.atspi.as_mut() {
+            a.show(Some((name.clone(), item.clone())));
+        }
         if speech_on() {
             let line = if new_panel && !item.is_empty() { format!("{name}. {item}") } else if new_panel { name } else { item };
             speak(&line);
@@ -991,6 +1092,17 @@ mod tests {
     fn clean_reads_check_boxes_and_drops_frames() {
         assert_eq!(clean("│ invert colors      [x] on │"), "invert colors checked on");
         assert_eq!(clean("theme   < nan >"), "theme nan");
+    }
+
+    #[test]
+    fn the_accessible_tree_focuses_the_item() {
+        let t = tree(&None);
+        assert_eq!(t.focus, ROOT);
+        let t = tree(&Some(("settings".into(), "theme nan".into())));
+        assert_eq!(t.focus, item_id("theme nan"));
+        assert_eq!(t.nodes.len(), 3);
+        let t = tree(&Some(("weather".into(), String::new())));
+        assert_eq!(t.focus, PANEL);
     }
 
     #[test]

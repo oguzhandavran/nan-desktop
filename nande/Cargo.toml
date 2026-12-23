@@ -18,6 +18,8 @@ serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 toml_edit = "0.22"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+accesskit = "0.25"
+accesskit_unix = "0.24"
 
 [dependencies.smithay]
 version = "0.7"

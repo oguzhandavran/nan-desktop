@@ -129,3 +129,4 @@
 # osk_auto = false               # on-screen keyboard opens for text fields
 # speech = false                 # speak NaNDE's panels (mod+ctrl+r)
 # speech_command = "spd-say"
+# atspi = true                   # NaNDE's panels on the AT-SPI bus, for Orca
