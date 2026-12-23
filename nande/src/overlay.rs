@@ -2710,6 +2710,25 @@ fn osk(g: &mut Grid, o: &crate::osk::Osk) {
             hits.push((CellRect::new(x0, y, w, 2), ri, i));
         }
     }
+    // a held letter's accented forms, in a strip over its key
+    let mut strip_hits = o.strip_hits.borrow_mut();
+    strip_hits.clear();
+    if let Some(st) = o.strip.as_ref() {
+        let Some(key) = hits.iter().find(|h| h.1 == st.row && h.2 == st.i).map(|h| h.0) else { return };
+        const CELL: i32 = 4;
+        let w = st.forms.len() as i32 * CELL + 2;
+        let x = key.x.min(g.cols - w).max(0);
+        let y = (key.y - 3).max(0);
+        let frame = CellRect::new(x, y, w, 3);
+        g.fill(frame, ' ', FG, BG);
+        g.frame(frame, Line::Single, ACCENT);
+        for (n, form) in st.forms.iter().enumerate() {
+            let cx = x + 1 + n as i32 * CELL;
+            g.fill(CellRect::new(cx, y + 1, CELL - 1, 1), ' ', BG, ACCENT);
+            g.text(cx + 1, y + 1, form, BG, Some(ACCENT), cx + CELL - 1);
+            strip_hits.push((CellRect::new(cx, y, CELL, 3), n));
+        }
+    }
 }
 
 // ── floating window frames ──

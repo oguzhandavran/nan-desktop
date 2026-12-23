@@ -184,6 +184,30 @@ impl Nan {
                 }
                 "ok".into()
             }
+            // the on-screen keyboard under a finger (scripts, tests): "osk_down a"
+            // presses the key (or accented form) showing "a", "osk_up" lets go
+            // there, "osk_up à" lets go over another
+            _ if line.starts_with("osk_down ") || line == "osk_up" || line.starts_with("osk_up ") => {
+                let mut it = line.split_whitespace();
+                let down = it.next() == Some("osk_down");
+                let label = it.next();
+                let pos = match label {
+                    Some(l) => match self.osk_point(l) {
+                        Some(p) => p,
+                        None => return format!("error: no key shows '{l}'"),
+                    },
+                    None => match self.osk.as_ref().and_then(|o| o.last_press) {
+                        Some(p) => p,
+                        None => return "error: nothing pressed".into(),
+                    },
+                };
+                if down {
+                    self.osk_press(pos);
+                } else {
+                    self.osk_release(Some(pos));
+                }
+                "ok".into()
+            }
             // a real key press, through the same path as the keyboard:
             // "key Down", "key d alt", "key Return ctrl shift"
             _ if line.starts_with("key ") => {
@@ -359,6 +383,7 @@ actions:         any [[bind]] action from the config, for example
                  disks | archive <file> | font <file>
 keys:            press <keysym> [ctrl] [shift]   (the open tour, picture, editor, files, clocks, kanban, reminders, tasks or tool panel)
                  key <keysym> [ctrl] [shift] [alt] [super]   (a key as if typed)
+                 osk_down <label>, osk_up [label]   (a finger on the on-screen keyboard; hold for accents)
 ";
 
 #[cfg(test)]

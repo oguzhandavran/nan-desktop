@@ -400,6 +400,11 @@ impl Nan {
             }
             InputEvent::TouchMotion { event, .. } => {
                 if self.touch_swallowed.contains(&event.slot()) {
+                    // a finger sliding over the accented forms
+                    let pos = self.touch_pos(&event);
+                    if let Some(o) = self.osk.as_mut() {
+                        o.last_press = Some(pos);
+                    }
                     return;
                 }
                 let pos = self.touch_pos(&event);
@@ -411,6 +416,8 @@ impl Nan {
             InputEvent::TouchUp { event, .. } => {
                 if let Some(i) = self.touch_swallowed.iter().position(|s| *s == event.slot()) {
                     self.touch_swallowed.remove(i);
+                    // a held letter types, or picks the accented form under the finger
+                    self.osk_release(None);
                     return;
                 }
                 if let Some(t) = self.seat.get_touch() {
@@ -623,6 +630,11 @@ impl Nan {
             if taken {
                 return;
             }
+        }
+        // a letter held on the on-screen keyboard: its release types it (or
+        // picks the accented form under the pointer)
+        if !pressed && self.osk_release(Some(self.pointer_loc)) {
+            return;
         }
         // a release ends a drag and is still forwarded, so a client's implicit grab ends too
         if !pressed {
