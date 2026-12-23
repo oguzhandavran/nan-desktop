@@ -257,6 +257,14 @@ colour picker (Screenshot), allow/deny questions (Access), dark preference and a
 (Settings) and app shortcuts that work everywhere, after you allow them (GlobalShortcuts).
 xdg-desktop-portal and PipeWire need to be installed; building needs libpipewire headers and clang.
 
+**Accessibility.** Colour-blind filters (protanopia, deuteranopia, tritanopia; correct or
+simulate) and colour inversion over the whole screen (mod+ctrl+c, mod+ctrl+i); a magnifier that
+follows the pointer, keyboard focus, text cursor and the selected panel row; an on-screen keyboard
+that can open by itself for text fields; NaNDE's panels read aloud through speech-dispatcher
+(mod+ctrl+r) and published on AT-SPI for Orca; sticky, slow, bounce and mouse keys; and full
+keyboard use, with mod+F6 moving the keys to the bar, desktop folder and drawers
+([docs/KEYBOARD.md](docs/KEYBOARD.md)). Settings: `[accessibility]` or settings > accessibility.
+
 ## Languages
 
 NaNDE speaks English, Turkish, German, Spanish and French. It follows `LANG`, or set

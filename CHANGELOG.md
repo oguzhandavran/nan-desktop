@@ -10,6 +10,10 @@ sürüm master'a birleşince `git tag -a v0.2.0 -m 'NaNDE 0.2.0' && git push ori
 ([docs/ROADMAP-2.md](docs/ROADMAP-2.md)). Üçüncü aşama planı [ROADMAP.md](ROADMAP.md) içinde.
 
 ### Eklenenler
+- Renk körlüğü filtreleri (protanopi, döteranopi, tritanopi; düzeltme veya benzetim) ve renkleri ters çevirme, tüm ekrana: mod+ctrl+c / mod+ctrl+i, ayarlar > erişilebilirlik, `[accessibility]`.
+- Büyüteç klavye odağını, metin imlecini (text-input-v3) ve panellerde seçili satırı takip eder; ekran klavyesi bir metin alanına odaklanınca kendiliğinden açılır (`osk_auto`).
+- Ekran okuyucu: NaNDE panellerinin odaktaki öğesi speech-dispatcher ile okunur (mod+ctrl+r, `speech`); paneller AT-SPI üzerinden Orca'ya yayınlanır (accesskit).
+- Klavyeyle tam kullanım: mod+F6 ile çubuk, masaüstü klasörü ve yan çekmeceler; bildirim merkezinde 1-9 düğmeler; yapışkan notlar ctrl+oklarla taşınır/boyutlanır; renk seçici ve ekran görüntüsü bölgesi oklarla. Denetim tablosu: docs/KEYBOARD.md. `nande msg key <tuş> [ctrl] [shift] [alt] [super]`.
 - NaNDE artık kendi xdg-desktop-portal arka ucu: ekran paylaşımı (ScreenCast) PipeWire üzerinden ve NaNDE'nin kendi ekran/pencere seçicisiyle; ekran görüntüsü ve renk seçici (Screenshot), izin soruları (Access), görünüm ayarları (Settings: koyu tema, vurgu rengi) ve genel kısayollar (GlobalShortcuts: uygulama her yerde çalışan tuş ister, kullanıcı onaylar; NaNDE'nin kendi kısayolları önce gelir). xdg-desktop-portal-wlr yedek olarak kalıyor.
 - Tarayıcıda sekmeyi pencereden koparıp sürükleme (xdg-toplevel-drag-v1).
 - wp-color-management-v1: NaNDE ekranın sRGB olduğunu doğru bildiriyor (HDR çıkışı henüz yok).

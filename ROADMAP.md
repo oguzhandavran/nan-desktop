@@ -88,15 +88,16 @@ Endüstri standardı bir masaüstünün en büyük eksiği; GNOME ve KDE'nin yas
 istenen (EN 301 549, Section 508) kısmı:
 
   — xwayland-satellite 0.8 ölçeği kendisi yapıyor (Xft.dpi, keskin); X11 sürükle-bırak köprüsü satellite'ta yok
-- [ ] **P1** Ekran okuyucu (Orca): NaNDE'nin kendi panelleri (bar, başlatıcı, ayarlar, dosyalar...)
+- [x] **P1** Ekran okuyucu (Orca): NaNDE'nin kendi panelleri (bar, başlatıcı, ayarlar, dosyalar...)
   AT-SPI2 üzerinden erişilebilir ağaç yayınlasın; odak değişimi, seçili satır, düğme adları okunsun
-- [ ] **P1** Klavyeyle tam kullanım denetimi: her panelin her işlevi fare olmadan erişilebilir mi
+- [x] **P1** Klavyeyle tam kullanım denetimi: her panelin her işlevi fare olmadan erişilebilir mi
   (otomatik test: her panel için klavye yolu listesi)
 - [x] **P2** Yapışkan tuşlar, yavaş tuşlar, sıçrama tuşları (xkb erişilebilirlik özellikleri), fare tuşları
 - [ ] **P2** Ekran klavyesi: giriş alanına odaklanınca kendiliğinden açılma (`text-input-v3`), klavye
   düzenine göre tuş etiketleri (bugün ABD düzeni), uzun basışta aksanlı harfler
-- [ ] **P2** Renk körlüğü filtreleri (protanopi, döteranopi, tritanopi) ve renkleri ters çevirme
-- [ ] **P3** Büyüteçte odağı ve metin imlecini takip etme
+  — kendiliğinden açılma yapıldı (`osk_auto`); düzene göre etiketler ve uzun basışta aksanlı harfler kaldı
+- [x] **P2** Renk körlüğü filtreleri (protanopi, döteranopi, tritanopi) ve renkleri ters çevirme
+- [x] **P3** Büyüteçte odağı ve metin imlecini takip etme
 
 ## 3. NaNDE kabuğu
 
