@@ -103,6 +103,12 @@ impl Nan {
         match line {
             "" | "help" => HELP.trim().to_string(),
             "version" => env!("CARGO_PKG_VERSION").to_string(),
+            // frame times since the start or the last "perf reset" (tools/bench.py)
+            "perf" => pretty(crate::perf::report()),
+            "perf reset" => {
+                crate::perf::reset();
+                "ok".into()
+            }
             "workspaces" => pretty(self.ipc_workspaces()),
             "windows" => pretty(self.ipc_windows()),
             "outputs" => pretty(self.ipc_outputs()),
@@ -147,7 +153,9 @@ impl Nan {
                 if sym.raw() == 0 {
                     return format!("error: unknown key '{name}'");
                 }
-                if !self.portal.picks.is_empty() {
+                if self.tour.is_some() {
+                    self.run(crate::input::Action::TourKey(sym));
+                } else if !self.portal.picks.is_empty() {
                     self.portal_key(sym);
                 } else if self.reply.is_some() {
                     self.reply_key(sym, sym.key_char());
@@ -343,13 +351,13 @@ pub fn client(args: Vec<String>) -> ! {
 const HELP: &str = "
 nande msg <request>
 
-queries (JSON):  workspaces  windows  outputs  focused  version
+queries (JSON):  workspaces  windows  outputs  focused  version  perf [reset]
 actions:         any [[bind]] action from the config, for example
                  workspace 3 | move_to 2 | cycle_layout | terminal | launcher
                  lock | scratchpad | caffeine | focus_left | close | fullscreen
-                 files [path] | view <picture> | edit [file]
+                 files [path] | view <picture> | edit [file] | tour
                  disks | archive <file> | font <file>
-keys:            press <keysym> [ctrl] [shift]   (the open picture, editor, files, clocks, kanban, reminders, tasks or tool panel)
+keys:            press <keysym> [ctrl] [shift]   (the open tour, picture, editor, files, clocks, kanban, reminders, tasks or tool panel)
                  key <keysym> [ctrl] [shift] [alt] [super]   (a key as if typed)
 ";
 

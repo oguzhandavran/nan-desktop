@@ -223,6 +223,8 @@ pub struct Nan {
     /// Power menu open, with the selected row.
     pub power: Option<usize>,
     pub help: bool,
+    /// the first-run tour (tour.rs), when showing
+    pub tour: Option<crate::tour::Tour>,
     pub net: crate::net::Slot,
     /// Do not disturb: notifications go to the history without a toast.
     pub dnd: bool,
@@ -511,6 +513,7 @@ impl Nan {
             weather_panel: false,
             power: None,
             help: false,
+            tour: None,
             net: Default::default(),
             dnd: false,
             loop_handle: event_loop.handle(),
@@ -1010,6 +1013,7 @@ impl Nan {
         self.launcher.is_some()
             || self.dashboard
             || self.help
+            || self.tour.is_some()
             || self.power.is_some()
             || self.weather_panel
             || self.calendar.is_some()

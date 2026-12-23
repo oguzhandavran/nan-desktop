@@ -130,6 +130,9 @@ pub enum Action {
     Weather,
     Power,
     Help,
+    /// Show the first-run tour again (or close it).
+    Tour,
+    TourKey(Keysym),
     PowerKey(Keysym),
     /// Wi-Fi (0), Bluetooth (1) or sound (2) panel.
     Net(usize),
@@ -896,6 +899,14 @@ impl Nan {
                         FilterResult::Intercept(Action::Focus(0))
                     };
                 }
+                if state.tour.is_some() && !matches!(bound, Some(Action::Tour)) {
+                    let typed = handle.modified_sym();
+                    return if pressed {
+                        FilterResult::Intercept(Action::TourKey(typed))
+                    } else {
+                        FilterResult::Intercept(Action::Focus(0))
+                    };
+                }
                 if state.power.is_some() && !matches!(bound, Some(Action::Power)) {
                     let typed = handle.modified_sym();
                     return if pressed {
@@ -1458,6 +1469,25 @@ impl Nan {
             }
             Action::Help => {
                 self.help = !self.help;
+                return;
+            }
+            Action::Tour => {
+                self.tour = match self.tour {
+                    Some(_) => {
+                        crate::tour::seen();
+                        None
+                    }
+                    None => Some(crate::tour::Tour::default()),
+                };
+                return;
+            }
+            Action::TourKey(sym) => {
+                if let Some(t) = &mut self.tour {
+                    if t.key(sym) == crate::tour::Step::Done {
+                        self.tour = None;
+                        crate::tour::seen();
+                    }
+                }
                 return;
             }
             Action::Power => {

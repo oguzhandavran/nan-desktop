@@ -34,6 +34,7 @@ mod emoji;
 mod gamma;
 mod printers;
 mod theme;
+mod perf;
 mod tasks;
 mod sysmon;
 mod tags;
@@ -42,6 +43,7 @@ mod apps;
 mod disktool;
 mod archive;
 mod fontview;
+mod tour;
 mod ipc;
 mod polkit;
 mod portal;
@@ -882,6 +884,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     state.apply_config(None);
+    if tour::at_start(nested) {
+        state.tour = Some(tour::Tour::default());
+    }
     if let Some(msg) = take_crash_marker() {
         state.toast("NaNDE crashed last time", &format!("{msg}\nlog: ~/.local/state/nande/crash.log"), true);
     }

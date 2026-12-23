@@ -43,3 +43,86 @@ jobs:
         with:
           name: screens
           path: target/screens/
+
+  # frame time, key-to-screen latency, idle CPU and memory in a nested session
+  # on Xvfb (tools/bench.py); red when a number passes 3x the stored baseline
+  # (tests/bench/baseline.json; refresh it from this job's bench.json)
+  bench:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libudev-dev libinput-dev \
+            libgbm-dev libxkbcommon-dev libseat-dev libpam0g-dev libdrm-dev libdbus-1-dev \
+            libwayland-dev xvfb fonts-dejavu-core libegl1 libgl1-mesa-dri libwayland-server0 \
+            libwayland-client0 libwayland-egl1 libwayland-cursor0 libxcursor1 libxi6 libxrandr2 libx11-xcb1 libxkbcommon-x11-0 \
+            xkb-data
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - name: build
+        run: cargo build -p nande -p nan-bench
+      - name: bench
+        run: python3 tools/bench.py --runs 3 --factor 3
+      - name: numbers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench
+          path: target/bench.json
+
+  # line coverage of the unit tests (cargo-llvm-cov): a summary on the run
+  # page and lcov.info as an artifact
+  coverage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libudev-dev libinput-dev \
+            libgbm-dev libxkbcommon-dev libseat-dev libpam0g-dev libdrm-dev libdbus-1-dev \
+            libwayland-dev fonts-dejavu-core
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - uses: Swatinem/rust-cache@v2
+      - name: coverage
+        run: |
+          cargo llvm-cov --workspace --lcov --output-path target/lcov.info
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cargo llvm-cov report --summary-only >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: target/lcov.info
+
+  # real clients (GTK 3/4, Qt, terminals) open, draw and close in a nested
+  # session (tools/clients.py); X11 ones only where xwayland-satellite exists
+  clients:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: system libraries and clients
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libudev-dev libinput-dev \
+            libgbm-dev libxkbcommon-dev libseat-dev libpam0g-dev libdrm-dev libdbus-1-dev \
+            libwayland-dev xvfb fonts-dejavu-core libegl1 libgl1-mesa-dri libwayland-server0 \
+            libwayland-client0 libwayland-egl1 libwayland-cursor0 libxcursor1 libxi6 libxrandr2 libx11-xcb1 libxkbcommon-x11-0 \
+            dbus grim foot alacritty kitty gtk-4-examples gtk-3-examples zenity qt6-wayland kcalc x11-apps
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - name: build
+        run: cargo build -p nande -p nanterm
+      - name: clients
+        run: python3 tools/clients.py
+      - name: screenshots and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clients
+          path: target/clients/

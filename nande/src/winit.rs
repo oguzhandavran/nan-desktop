@@ -52,6 +52,12 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
     // dev aid: NANDE_SHOT=/path.ppm dumps one frame ~3s after start
     let mut shot = std::env::var("NANDE_SHOT").ok();
     let mut frames: u64 = 0;
+    // frames are paced to 60 per second: a host without vsync (Xvfb in CI)
+    // would otherwise have us redraw in a busy loop
+    let backend = std::rc::Rc::new(std::cell::RefCell::new(backend));
+    let paced = backend.clone();
+    let due = std::rc::Rc::new(std::cell::Cell::new(false));
+    let handle = event_loop.handle();
 
     event_loop.handle().insert_source(winit, move |event, _, state| match event {
         WinitEvent::Resized { size, .. } => {
@@ -61,6 +67,8 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
         WinitEvent::Input(event) => state.process_input_event(event),
         WinitEvent::Redraw => {
             let Some(si) = state.screen_of(&output) else { return };
+            let mut backend = backend.borrow_mut();
+            let started = std::time::Instant::now();
             if std::mem::take(&mut state.outputs_changed) {
                 state.rescale();
             }
@@ -99,6 +107,7 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
                 }
             }
             let _ = backend.submit(Some(&[Rectangle::from_size(size)]));
+            crate::perf::frame(started.elapsed());
             // presentation-time: the host gives no vblank times, "now" is close enough
             {
                 use smithay::reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback::Kind;
@@ -116,7 +125,20 @@ pub fn init(event_loop: &mut EventLoop<Nan>, state: &mut Nan, font_px: f32) -> R
             state.space.refresh();
             state.popups.cleanup();
             let _ = state.display_handle.flush_clients();
-            backend.window().request_redraw();
+            const FRAME: std::time::Duration = std::time::Duration::from_micros(16_667);
+            let left = FRAME.saturating_sub(started.elapsed());
+            if left.is_zero() {
+                backend.window().request_redraw();
+            } else if !due.get() {
+                due.set(true);
+                let (paced, due) = (paced.clone(), due.clone());
+                let timer = smithay::reexports::calloop::timer::Timer::from_duration(left);
+                let _ = handle.insert_source(timer, move |_, _, _| {
+                    due.set(false);
+                    paced.borrow().window().request_redraw();
+                    smithay::reexports::calloop::timer::TimeoutAction::Drop
+                });
+            }
         }
         WinitEvent::CloseRequested => state.loop_signal.stop(),
         _ => {}

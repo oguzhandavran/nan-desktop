@@ -6,6 +6,8 @@
 //! ```toml
 //! font = "~/.local/share/fonts/VT323-Regular.ttf"
 //! font_size = 20
+//! font_fallback = ["/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"]  # tried before fontconfig
+//! ligatures = true         # "->" and "!=" as one shape when the font has them
 //! history = 10000          # lines of scrollback
 //! shell = "/usr/bin/fish"
 //! restore_tabs = false     # reopen the last window's tabs and folders
@@ -31,6 +33,8 @@ use serde::Deserialize;
 pub struct Config {
     pub font: Option<String>,
     pub font_size: Option<f32>,
+    pub font_fallback: Vec<String>,
+    pub ligatures: Option<bool>,
     pub history: Option<usize>,
     pub shell: Option<String>,
     pub restore_tabs: bool,
@@ -148,5 +152,7 @@ mod tests {
         assert!(parse("[colors]\npalette = [\"#000000\"]\n").is_err());
         assert!(parse("fontsize = 3\n").is_err());
         assert!(parse("").unwrap().keys.font_size);
+        let c = parse("ligatures = false\nfont_fallback = [\"~/a.ttf\"]\n").unwrap();
+        assert_eq!((c.ligatures, c.font_fallback.len()), (Some(false), 1));
     }
 }

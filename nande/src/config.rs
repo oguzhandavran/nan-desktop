@@ -722,6 +722,7 @@ pub fn parse_action(name: &str) -> Option<Action> {
         "bluetooth" => Action::Net(1),
         "sound" => Action::Net(2),
         "help" | "keys" => Action::Help,
+        "tour" => Action::Tour,
         "power" => Action::Power,
         "lock" => Action::Lock,
         "restart" => Action::Restart,
